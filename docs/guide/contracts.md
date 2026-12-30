@@ -12,7 +12,11 @@ ordinary `s"…"` type literal — the same type language as `type:`
 annotations — apply it where the data comes in, and get back a precise
 account of what does not conform.
 
-```eu,notest
+<!-- doctest file=config.yaml
+name: web
+port: 80
+-->
+```eu
 { import: ["contract.eu", "cfg=config.yaml"] }
 
 schema: s"{ name: string, port: number, tags?: [string] }"
@@ -51,7 +55,7 @@ Both take the receiver last, so both read naturally in a pipeline:
 
 Import them with:
 
-```eu,notest
+```eu
 { import: "contract.eu" }
 ```
 
@@ -59,7 +63,7 @@ Import them with:
 
 Given `servers.yaml`:
 
-```yaml
+```yaml,file=servers.yaml
 servers:
   - host: "a.example.com"
     port: 8080
@@ -73,7 +77,7 @@ debug: true
 
 and the spec:
 
-```eu,notest
+```eu
 { import: ["contract.eu", "data=servers.yaml"] }
 
 schema: s"{ servers: [{ host: string, port: number }] }"
@@ -81,21 +85,24 @@ schema: s"{ servers: [{ host: string, port: number }] }"
 report: data validate(schema)
 ```
 
-`report` is:
+the output is:
 
 ```yaml
-- path: "servers[2].port"
-  kind: type-mismatch
-  expected: "number"
-  found: "string"
-- path: "servers[3]"
-  kind: missing
-  expected: "host"
-  found: absent
-- path: ""
-  kind: unexpected
-  expected: closed
-  found: [debug]
+schema: "{servers: [{host: string, port: number}]}"
+report:
+  - path: "servers[2].port"
+    kind: type-mismatch
+    expected: number
+    found: string
+  - path: "servers[3]"
+    kind: missing
+    expected: host
+    found: absent
+  - path: ""
+    kind: unexpected
+    expected: closed
+    found:
+      - debug
 ```
 
 Three separate faults, three separate entries — every violation is
@@ -138,13 +145,16 @@ source: a path containing an index does not evaluate as written, because
 indexing. To navigate to the offending value, translate the path — a field
 step is `.name` or `lookup(:name)`, and an index step is `nth(2)`:
 
-```eu,notest
+<!-- doctest setup
+data: { servers: [{ port: 1 }, { port: 2 }, { port: "7070" }] }
+-->
+```eu
 { import: "lens.eu" }
 
 # For the path "servers[2].port" — note the parentheses, since `.` binds
 # tighter than catenation.
-v: (data.servers nth(2)).port
-l: data view(‹:servers 2 :port›)
+v: (data.servers nth(2)).port     # => "7070"
+l: data view(‹:servers 2 :port›)  # => "7070"
 ```
 
 An index-free path *is* a usable `.`-chain (`server.port`), which is why
@@ -158,15 +168,27 @@ looks the same with or without the check.
 
 When the data does not conform it raises:
 
-```text
+<!-- doctest file=deploy.eu
+{ import: "contract.eu" }
+
+schema: s"{name: string, port: number}"
+
+# The `debug` key is not in the schema, and the port is a string
+
+config: { name: "web", port: "8080", debug: true } ensure(schema)
+-->
+```console,fails
+$ eu deploy.eu
 error[EU-EVAL-CONTRACT]: contract violation: 2 violations against {name: string, port: number}
-  ┌─ deploy.eu:7:39
+  ┌─ deploy.eu:7:52
   │
-7 │ config: { name: "web", port: "8080" } ensure(schema)
-  │                                       ^^^^^^^^^^^^^^
+7 │ config: { name: "web", port: "8080", debug: true } ensure(schema)
+  │                                                    ^^^^^^^^^^^^^^
   │
   = port: expected number, found string
   = (root): unexpected keys: debug
+  = while evaluating (outermost first):
+    - config at deploy.eu:7:52
 ```
 
 Two locators, doing two different jobs. The **source location** is meant to
@@ -192,13 +214,15 @@ branch is lazy, so nothing is rendered when there is nothing to report.
 A spec literal means the **same thing** statically and at runtime. In both,
 `s"{a: number}"` is a closed record, which rejects any field it does not name:
 
-```eu,notest
+```eu
 { import: "contract.eu" }
 
 data: { a: 1, b: 2 }
 
-closed: data validate(s"{a: number}")       # one :unexpected entry for b
-open:   data validate(s"{a: number, ..}")   # []
+# One :unexpected entry, for b
+closed: data validate(s"{a: number}") map(.kind)  # => [:unexpected]
+
+open: data validate(s"{a: number, ..}")  # => []
 ```
 
 Adding `..` — or a named row variable, `..r`, which means the same thing to
@@ -210,26 +234,33 @@ the open form unless you genuinely want to be told about extras.
 
 `k?: T` means *absent is fine, present must match*:
 
-```eu,notest
+```eu
 { import: "contract.eu" }
 
 schema: s"{ host: string, port?: number }"
 
-a: { host: "x" }              validate(schema)   # [] — absence is conformant
-b: { host: "x", port: 80 }    validate(schema)   # [] — present and correct
-c: { host: "x", port: "80" }  validate(schema)   # one :type-mismatch at "port"
+# Absence is conformant
+a: { host: "x" } validate(schema)  # => []
+
+# Present and correct
+b: { host: "x", port: 80 } validate(schema)  # => []
+
+# One :type-mismatch, at "port"
+c: { host: "x", port: "80" } validate(schema) map(.kind)  # => [:type-mismatch]
 ```
 
 A field that is there and may be null is `k: T?`. `T?` means null or `T`, here as
 in an annotation:
 
-```eu,notest
+```eu
 { import: "contract.eu" }
 
 schema: s"{ host: string, port: number? }"
 
-a: { host: "x", port: null }  validate(schema)   # []
-b: { host: "x" }              validate(schema)   # one :missing entry for port
+a: { host: "x", port: null } validate(schema)  # => []
+
+# One :missing entry, for port
+b: { host: "x" } validate(schema) map(.kind)  # => [:missing]
 ```
 
 `T!`, a `T` whose evaluation may fail, is checked as `T`: if the evaluation does
@@ -265,10 +296,14 @@ A typo in a *schema* is a program bug, not a data problem, so it must not
 appear in the report — otherwise it would send you to inspect the wrong
 file. `validate` raises when its first argument is not a type spec at all:
 
-```eu,notest
+```eu,fails
 { import: "contract.eu" }
 r: { a: 1 } validate({ not: "a spec" })
-# error: validate: not a type spec
+```
+
+```text
+error: validate: not a type spec
+...
 ```
 
 That is a different error from a contract violation, distinguishable both
@@ -286,11 +321,18 @@ the program runs. The type checker reports it, as `unknown type 'nubmer'`
 `as-spec` and `match?` are unchanged and still available. The difference is
 what you get back:
 
-```eu,notest
+<!-- doctest setup
+data: { a: 1 }
+spec: s"{a: number}"
+-->
+```eu
 { import: "contract.eu" }
 
-data match?(spec as-spec)   # a bare boolean
-data validate(spec)         # a located account of what is wrong
+# A bare boolean
+data match?(spec as-spec)  # => true
+
+# A located account of what is wrong, which here is nothing
+data validate(spec)  # => []
 ```
 
 `match?` is the right tool for a branch; `validate` is the right tool for a

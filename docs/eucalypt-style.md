@@ -24,10 +24,14 @@ Don't mix idioms on the same context. If you use `second(xs)`, use `first(xs)` n
   disjunctions and conjunctions: `cond ∧ x`, `cond ∨ x`, etc.
   Use block bindings or parentheses to keep `∧`/`∨` separated from
   catenation pipelines:
-  ```
+  <!-- doctest setup
+  xs: [1, 2]
+  f(x): x + 1
+  -->
+  ```eu
   { ok: xs non-nil?
     result: xs map(f) sum
-  }.(ok ∧ result > 0)
+  }.(ok ∧ result > 0)   # => true
   ```
 
 ### Multi-way conditionals: `cond`
@@ -36,12 +40,12 @@ Use `cond` for three or more branches instead of nesting `if`. The `=>`
 operator (precedence 15, left-associative; Unicode alias `⇒`) builds a
 clause pair. The last list element is the default:
 
-```eu,notest
+```eu
 # Prefer: cond for multi-way dispatch
 classify(n): cond[n < 0 => "negative", n > 100 => "huge", "normal"]
 
 # Avoid: nested if
-classify(n): if(n < 0, "negative", if(n > 100, "huge", "normal"))
+nested-classify(n): if(n < 0, "negative", if(n > 100, "huge", "normal"))
 ```
 
 Rules:
@@ -151,13 +155,13 @@ A function added to it follows this one:
 - **Dynamic generalised lookup**: a function can return a block whose names are then used as a namespace for subsequent pipelines, e.g. `prepare(w, data).(edges take(k) ...)` (`examples/aoc25/day08.eu`). Use very sparingly — it can defeat static analysis. Never nest or stack dynamic lookups.
 - **Monadic blocks in lookup chains**: a monadic block after `.` gets implicit return and sees the LHS bindings. Use parens if you need an explicit return expression in lookup position: `ctx.(({ :let ... }.(expr)))`.
 - **Capture scope with local bindings**: when helpers share parameters, move them inside a block so they capture from scope rather than threading parameters explicitly:
-  ```eu,notest
+  ```eu
   # Before: f threaded through every helper
   helper(f, x): f(x) + 1
-  go(f, xs): xs map(helper(f))
+  before(f, xs): xs map(helper(f))
 
   # After: f captured from enclosing block
-  go(f, xs): {
+  after(f, xs): {
     helper(x): f(x) + 1
   }.(xs map(helper))
   ```
@@ -167,7 +171,10 @@ A function added to it follows this one:
   loops when the shadowed name is in function position, e.g. `{ f: f(x) }`). To
   transform a value and keep its name, use a sequential **`:let`** block, whose
   RHS sees the *outer* scope and prior bindings, not itself:
-  ```eu,notest
+  <!-- doctest setup
+  clean: str.to-lower
+  -->
+  ```eu
   normalise(xs): { :let xs: xs map(clean) }.xs   # RHS xs is the parameter
   ```
   Otherwise just pick a different local name: `{ cleaned: xs map(clean) }.cleaned`.
@@ -175,14 +182,20 @@ A function added to it follows this one:
 - **Defaulting values from an options block**: to fill in specific
   missing keys in a block from a defaults/options block, use
   `select` + merge rather than repeated `lookup-or` calls:
-  ```eu,notest
+  <!-- doctest setup
+  config: { db: "main" port: 80 }
+  defaults: { host: "localhost" port: 8080 level: 1 }
+  -->
+  ```eu
   # Good: select the keys you want defaulted, merge under the input
   defaults select[:host, :port] config
+  # => { host: "localhost" port: 80 db: "main" }
 
   # Avoid: verbose and repetitive
   { host: config lookup-or(:host, defaults.host)
     port: config lookup-or(:port, defaults.port)
     db: config.db }
+  # => { host: "localhost" port: 80 db: "main" }
   ```
   The pattern is `defaults select[<keys-to-default>] input` — `select`
   restricts the defaults block to the keys you want, then merge
@@ -195,11 +208,15 @@ A function added to it follows this one:
   an existing key keeps its position, a new key goes at the end. Name the
   old value through the outer block, and parenthesise it before an infix
   operator (which would bind tighter than the catenation):
-  ```eu,notest
-  st { buf: (st lookup-or(:buf, [])) ++ [ch] }
+  <!-- doctest setup
+  st: { buf: ["a"] n: 1 }
+  ch: "b"
+  -->
+  ```eu
+  st { buf: (st lookup-or(:buf, [])) ++ [ch] }   # => { buf: ["a", "b"] n: 1 }
 
   # Avoid for a fixed key
-  st update-value-or(:buf, _ ++ [ch], [ch])
+  st update-value-or(:buf, _ ++ [ch], [ch])   # => { buf: ["a", "b"] n: 1 }
   ```
   Catenate `{ ... }`, not `<<` (which merges deeply).
 - **Computed key: `set-value` / `update-value`.** When the key is a value
@@ -210,24 +227,32 @@ A function added to it follows this one:
 ## Prefer `when` over `if` for conditional transforms
 
 - `when(pred?, f, x)` applies `f` when `pred?` matches, otherwise passes `x` through unchanged. Cleaner than `if(pred?(x), f(x), x)` which repeats `x`.
-  ```eu,notest
+  <!-- doctest setup
+  x: 5
+  -->
+  ```eu
   # Before: x repeated in both branches
-  if(x number?, x + 1, x)
+  if(x number?, x + 1, x)   # => 6
 
   # After
-  x when(number?, + 1)
+  x when(number?, + 1)   # => 6
   ```
 
 ## Prefer point-free composition
 
 - Use `bimap`, `compose` (`;`), and partial application to eliminate intermediate named functions:
-  ```eu,notest
+  <!-- doctest setup
+  blk: { a: 1 b: 2 }
+  rename(k): "new-{k}" sym
+  process(v): v * 10
+  -->
+  ```eu
   # Before: named function to combine two transforms on a pair
   transform[k, v]: [rename(k), process(v)]
-  blk map-elements(transform)
+  blk map-elements(transform)   # => { new-a: 10 new-b: 20 }
 
   # After: bimap composes the two directly
-  blk map-elements(bimap(rename, process))
+  blk map-elements(bimap(rename, process))   # => { new-a: 10 new-b: 20 }
   ```
 
 ## Avoid nested `if` for type dispatch
@@ -240,13 +265,17 @@ A function added to it follows this one:
 ## Sets for membership
 
 - Use sets (`set.of`) for repeated membership testing, not `any(= x)` over a list. Faster and reads better with `∈`:
-  ```eu,notest
+  <!-- doctest setup
+  v: :a
+  f: str.of
+  -->
+  ```eu
   # Before
-  allowed: [:a, :b, :c]
-  allowed any(= v)
+  options: [:a, :b, :c]
+  options any(= v)   # => true
 
   # After
   allowed: set.of[:a, :b, :c]
-  v ∈ allowed            # as expression
-  v when(∈ allowed, f)   # section as predicate
+  v ∈ allowed            # => true
+  v when(∈ allowed, f)   # => "a"
   ```

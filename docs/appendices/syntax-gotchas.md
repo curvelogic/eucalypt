@@ -43,18 +43,24 @@ first, and *that unit* — not `objects` — is what gets applied. It is
 parsed as `head.id(objects)`, rather than `(objects head).id`.
 
 **Example**:
-```eu,notest
+```eu,fails
 objects: range(0, 5) map{ id: • }
-
-# This doesn't work as expected:
 result: objects head.id  # Parsed as: head.id(objects)
-
-# Correct syntax requires parentheses:
-result: (objects head).id  # Explicitly groups the field access
 ```
 
-**Error Message**: here, `cannot look up a key on a function value`,
-pointing at `head`.
+```text
+error: cannot look up a key on a function value
+...
+```
+
+Correct syntax requires parentheses:
+
+```eu
+objects: range(0, 5) map{ id: • }
+result: (objects head).id  # => 0
+```
+
+The error points at `head`.
 
 **Solution**: Always use parentheses to group the expression you want to
 access fields from:
@@ -79,27 +85,36 @@ of the whole pipeline.
 `xs`.
 
 **Example**:
-```eu,notest
+<!-- doctest setup
+xs: [1, 2, 3]
+-->
+```eu,fails
 # WRONG — fails at runtime:
 n: xs foldl(+, 0) + 1        # Means: xs (foldl(+, 0) + 1)
+```
 
-# CORRECT — use parentheses:
-n: (xs foldl(+, 0)) + 1      # Explicit grouping
+```text
+...
+error[EU-EVAL-TYPE]: type mismatch: expected number, found a function
+...
+  = note: 'xs foldl(+, 0) + 1' was read as 'xs (foldl(+, 0) + 1)'; parenthesise the pipeline: '(xs foldl(+, 0)) + 1'
+...
+```
 
-# CORRECT — split into two bindings:
+Use parentheses, or split it into two bindings:
+
+```eu
+n: (xs foldl(+, 0)) + 1  # => 7
+
 m: xs foldl(+, 0)
-n: m + 1
+total: m + 1  # => 7
 ```
 
 **Error Messages**: the error is raised at the operator — `type mismatch:
 expected number, found a function` when it receives the partial
 application, or `tried to call the number … as a function`, naming the
-number, when its result is called with the pipeline. Either way it carries a note stating the parse,
-for example:
-
-```
-note: 'xs foldl(+, 0) + 1' was read as 'xs (foldl(+, 0) + 1)'; parenthesise the pipeline: '(xs foldl(+, 0)) + 1'
-```
+number, when its result is called with the pipeline. Either way it carries a
+note stating the parse, as here.
 
 The note is shown only when the step's function is likely to be what the
 operator received: not when the step starts with a literal (`xs 1 + 2`),
@@ -130,6 +145,7 @@ up an existing `x`, discards it, and gives `x + 1`. With no `x` in scope it
 is the error `unresolved variable 'x'`.
 
 **Invalid Examples**:
+<!-- notest: none of it is eucalypt -->
 ```eu,notest
 # NONE of these create functions in Eucalypt:
 map(\x -> x + 1)     # Invalid syntax
@@ -140,33 +156,34 @@ filter(x -> x > 0)   # -> makes a const function, not a lambda!
 
 **Correct Approach**: Use sections, anaphora (`_`, `_0`, `_1`), named
 functions, or partial application:
-```eu,notest
+```eu
 # Operator sections (preferred for simple cases):
-map(+ 1)             # Section: adds 1
-map(^ 2)             # Section: squares
-filter(> 0)          # Section: positive?
+[1, 2] map(+ 1)         # => [2, 3]
+[1, 2] map(^ 2)         # => [1, 4]
+[-1, 2] filter(> 0)     # => [2]
 
 # Identity anaphor — passes an identity function:
-map(_)               # Same as map(identity)
+[1, 2] map(_)           # => [1, 2]
 
 # Anaphora in expressions:
-map(_ + 1)           # Anonymous single-parameter function
-filter(_ > 0)        # Anonymous predicate
+[1, 2] map(_ + 1)       # => [2, 3]
+[-1, 2] filter(_ > 0)   # => [2]
 
 # Multiple `_` — each is a separate parameter:
-f: (_ * _)           # f is a 2-arg multiply function
-f(3, 4)              # => 12
+f: (_ * _)
+f(3, 4)                 # => 12
 
 # Numbered anaphora for same-param reuse:
-sq: (_0 * _0)        # sq(5) => 25
+sq: (_0 * _0)
+sq(5)                   # => 25
 
 # Using named function + partial application:
 add-one(x): x + 1
-map(add-one)
+[1, 2] map(add-one)     # => [2, 3]
 
 # For multi-parameter needs, define a named helper:
 has-y(y, h): first(h) = y
-filter(has-y(target-y))   # Partial application
+[[1, :a], [2, :b]] filter(has-y(2))   # => [[2, :b]]
 ```
 
 **Important**: Each `_` introduces a **separate** parameter. `_ * _`
@@ -180,7 +197,8 @@ not the identity: it is a function of two or three parameters returning
 its last, but it is still a function, not a value.) When a function then arrives
 where a value was wanted, the error carries a note stating it:
 
-```
+<!-- notest: one line of a message -->
+```text,notest
 note: in 'nth(_)', '_' is the whole argument, so the argument is the identity function: an expression anaphor's scope ends at the parentheses round it
 ```
 
@@ -213,7 +231,11 @@ expression.
    groups inside a section are opaque as usual.
 
 **Examples**:
-```eu,notest
+<!-- doctest setup
+tag(x): x
+xs: [1]
+-->
+```eu
 # Parens opaque — paren group forms its own lambda:
 (_ + 1)               # λ(a). a + 1
 (_ * _)               # λ(a, b). a * b
@@ -223,9 +245,7 @@ expression.
 _ + 1                 # λ(a). a + 1   (same result here)
 _ * _                 # λ(a, b). a * b
 
-# Parens opaque breaks cross-operator average:
-(_0 + _1) / 2         # (λ(a,b). a+b) / 2  — type error!
-# Correct idiom (no parens):
+# Without parens it is one lambda, though not an average:
 _0 + _1 / 2           # λ(a, b). a + b/2  — note: b is halved, not sum
 
 # Subsumption: outer _ makes inner (_ * _) transparent:
@@ -247,9 +267,9 @@ _ map(+ 1)            # λ(xs). xs map(λ(a). a + 1)  ✓
 averaging function. Under the opaque parens model, `(_0 + _1)` forms
 its own lambda and `/ 2` tries to divide that lambda by 2 — a type
 error. Use a named helper instead:
-```eu,notest
+```eu
 avg2(a, b): (a + b) / 2
-zip-with(avg2, xs, ys)
+zip-with(avg2, [1, 2], [3, 4])  # => [2, 3]
 ```
 
 **Expanding scope with subsumption**: The subsumption rule can be
@@ -257,10 +277,11 @@ exploited to make the outer expression anaphoric, causing inner paren
 groups to become transparent.  A common idiom is to place a direct
 anaphor — such as a not-nil check `_0✓` — at the outer level:
 
-```eu,notest
+```eu
 # _0✓ makes the whole expression anaphoric in _0,
 # so _0 inside count(_0) is subsumed — both refer to the same parameter.
-_0✓ && count(_0) >= 4    # λ(a). a != null && count(a) >= 4
+long?: _0✓ && count(_0) >= 4    # λ(a). a != null && count(a) >= 4
+long?([1, 2, 3, 4])             # => true
 ```
 
 Without the outer `_0✓`, the `_0` inside `count(_0)` would form a
@@ -281,33 +302,39 @@ the string a **function of 43 arguments**, referencing the 43rd.
 function value, and functions are not rendered — so the whole binding just
 vanishes from the output with no error:
 
-```eu,notest
+```eu
 answer: "the answer is {42}"   # answer is now a 43-arg function
 other: 1
 ```
 
-```text
-$ eu example.eu
----
+```yaml
 other: 1
 ```
 
-`answer` produced no output at all. Forcing the value (e.g. with `eu -e
-'"{42}"'`) turns the silence into a crash instead:
+`answer` produced no output at all. Forcing the value turns the silence into
+an error instead:
 
-```text
+```console,fails
+$ eu -e '"{42}"'
 error: this partial application supplies 1 and leaves 42 of 43 arguments, but the limit is 16 of each
+ = pass the remaining arguments in the same call, or take some of them together in a list or block
 ```
 
 **Fixes**:
 
-```eu,notest
+```eu
 # Literal braces — double them
-answer: "the answer is {{42}}"   # => "the answer is {42}"
+answer: "the answer is {{42}}"   
 
-# Interpolate a *value* named 42 — bind it to a name first
+# Interpolate the number 42 — bind it to a name first
 n: 42
-answer: "the answer is {n}"      # => "the answer is 42"
+answer-n: "the answer is {n}"
+```
+
+```yaml
+answer: "the answer is {42}"
+n: 42
+answer-n: the answer is 42
 ```
 
 **Rule**: a number inside interpolation braces is always an anaphor index,
@@ -328,14 +355,29 @@ it causes a parse error, often reported at an unexpected location
 (e.g., line 1).
 
 **Example**:
-```eu,notest
-# WRONG — dangling metadata with nothing to attach to:
-` "This is not a comment"
+```eu,fails
+config: {
+  port: 80
+  ` "This is not a comment"
+}
+```
 
-# CORRECT — use # for comments:
+```text
+error: empty expression where a value was expected
+  ┌─ example.eu:3:3
+  │
+3 │   ` "This is not a comment"
+  │   ^
+  │   │
+  │   missing ':' after declaration head
+  │   malformed declaration head
+```
+
+Use `#` for comments, and attach metadata to a declaration:
+
+```eu
 # This is a comment
 
-# CORRECT — metadata attached to a declaration:
 ` "Documentation for my-fn"
 my-fn(x): x + 1
 ```
@@ -360,7 +402,7 @@ developers might expect `'text'` to be a string literal.
 - String literals use double quotes (`"`) only
 
 **Examples**:
-```eu,notest
+```eu
 # Single quotes create identifiers (variable names):
 'my-file.txt': "content"     # Creates identifier: my-file.txt
 home: {
@@ -370,11 +412,11 @@ home: {
 }
 
 # Access using lookup:
-z: home.'notes.txt'          # Looks up identifier: notes.txt
+z: home.'notes.txt'          # => true
 
-# NOT string literals:
-'hello' = 'hello'            # Compares two variable references (not strings)
-"hello" = "hello"            # Compares two string literals (correct)
+# NOT string literals: this compares two references to a variable
+hello: 1
+same: ('hello' = hello)      # => true
 ```
 
 ## Hyphens and Digits Are Identifier Characters — `x-2` Is One Name
@@ -385,23 +427,28 @@ character, a name may contain hyphens, digits and `*`, among others
 So `x-2` is not `x - 2` — it lexes as a **single identifier**
 named `x-2`:
 
-```eu,notest
+```eu,fails
 x: 10
 r: x-2        # r is not 8 — 'x-2' is one name
 ```
 
 ```text
 error: unresolved variable 'x-2'
+...
 ```
 
 **Gotcha**: this is asymmetric with the other arithmetic operators,
 because `+`, `/`, `<`, `>`, `=` and friends are **not** identifier
 characters, but `-` and `*` **are**:
 
-```eu,notest
-r: x+1        # => x + 1   (+ is not an identifier character)
-r: x-1        # => identifier 'x-1'   (- IS an identifier character)
-r: x*2        # => identifier 'x*2'   (* IS an identifier character)
+```eu
+x: 10
+x-1: "one name"
+x*2: "also one name"
+
+x+1        # => 11
+x-1        # => "one name"
+x*2        # => "also one name"
 ```
 
 Leading digits also disambiguate — a name cannot start with a digit, so
@@ -409,10 +456,20 @@ Leading digits also disambiguate — a name cannot start with a digit, so
 space after the hyphen forces the operator reading, but a space *before*
 it makes the `-2` a negative literal in catenation position:
 
-```eu,notest
-r: 2-x        # => 2 - x   (subtraction — identifiers can't start with a digit)
-r: x - 2      # => x - 2   (spaces on both sides — subtraction, the fix)
-r: x -2       # => catenation of x and the literal -2 (calls -2 as a function)
+```eu
+x: 10
+2-x        # => -8
+x - 2      # => 8
+```
+
+```eu,fails
+x: 10
+r: x -2
+```
+
+```text
+error: tried to call the number -2 as a function
+...
 ```
 
 **Rule**: put spaces around `-` (and `*`) whenever you mean the arithmetic
@@ -431,9 +488,9 @@ division), not precise division.
 **Gotcha**: `7 / 2` evaluates to `3`, not `3.5`.
 
 **Example**:
-```eu,notest
-7 / 2    # => 3 (floor division)
-7 ÷ 2    # => 3.5 (exact division)
+```eu
+7 / 2    # => 3
+7 ÷ 2    # => 3.5
 ```
 
 **Rule**: Use `÷` for exact/precise division. Use `/` only when you
@@ -444,12 +501,19 @@ want integer (floor) division.
 The `[h : t]` cons pattern is only valid in a **function parameter position**.
 In a list literal the colon is an error:
 
-```eu,notest
+```eu
 # Valid — cons pattern in a function parameter
 list-head([h : t]): h
+list-head([1, 2])   # => 1
+```
 
-# WRONG — a list is not a pattern
-bad: [1 : [2, 3]]   # error: a list cannot contain ':'
+```eu,fails
+bad: [1 : [2, 3]]
+```
+
+```text
+error: a list cannot contain ':'
+...
 ```
 
 In expression context, use the `‖` cons operator (precedence 55) or the
@@ -457,10 +521,10 @@ In expression context, use the `‖` cons operator (precedence 55) or the
 
 ```eu
 xs: [1, 2, 3]
-first: xs head         # = 1
-rest: xs tail          # = [2, 3]
-built: 1 ‖ [2, 3]     # = [1, 2, 3]
-also: cons(1, [2, 3])  # = [1, 2, 3]
+first: xs head         # => 1
+rest: xs tail          # => [2, 3]
+built: 1 ‖ [2, 3]     # => [1, 2, 3]
+also: cons(1, [2, 3])  # => [1, 2, 3]
 ```
 
 ## Block-Dot Lookup Applies to Any Block Literal
@@ -469,28 +533,32 @@ The generalised lookup syntax `{...}.field` and `{...}.(expr)` works on any
 block literal, not only IO monadic blocks.  The dot binds the lookup to the
 block immediately to its left:
 
-```eu,notest
+```eu
 # Field lookup on a plain block
-{ x: 1, y: 2 }.x          # → 1
+{ x: 1, y: 2 }.x          # => 1
 
 # Parenthesised expression scoped over the block's bindings
-{ x: 1, y: 2 }.(x + y)    # → 3
+{ x: 1, y: 2 }.(x + y)    # => 3
 
-# The same syntax is used for IO monadic block return expressions
+```
+
+The same syntax is used for the return expression of an IO monadic block:
+
+```eu,io
 { :io r: io.shell("echo hello") }.(r.stdout)
-{ :io r: io.shell("echo hello") }.r.stdout
+{ :io r: io.shell("echo hello") }.r
 ```
 
 **Precedence**: `.` binds tightly (precedence 90), so the lookup attaches to
 the block literal, not to the result of any surrounding expression.  Use
 parentheses when you need to apply a lookup to a computed value:
 
-```eu,notest
-# Parsed as: list (head.name)  — probably not what you want
-list head.name
-
-# Correct: (list head).name
-(list head).name
+<!-- doctest setup
+list: [{ name: "a" }]
+-->
+```eu
+# `list head.name` is parsed as `list (head.name)`, which is not wanted
+(list head).name  # => "a"
 ```
 
 **IO monadic block desugaring**: `{ :io r: cmd }.(expr)` desugars to
@@ -501,7 +569,7 @@ part of the general block-dot syntax, not IO-specific.
 expression (no outer `key:` declaration) is supported when the expression
 starts with a block literal `{...}`:
 
-```eu,notest
+```eu,io
 # This works as a standalone .eu file:
 { :io r: io.shell("echo hello") }.(r.stdout)
 ```
@@ -514,25 +582,23 @@ right-hand side.  The name on the left of `:` immediately shadows any outer
 binding with the same name, so `{x: x}` does **not** copy an outer `x` into the
 block — it creates a self-referential binding that refers to itself:
 
-```eu,notest
-# WRONG — an error: cmd refers to itself, not the function parameter
+```eu,fails
+# WRONG — cmd refers to itself, not the function parameter
 shell-spec(cmd): {:io-shell cmd: cmd, timeout: 30}
 ```
 
-Running `eu -e '{cmd: cmd}'` gives `error: binding 'cmd' refers to itself —
-this will always diverge`.
+```text
+error: binding 'cmd' refers to itself — this will always diverge
+...
+```
 
 **Why it bites functions**: When a function parameter has the same name as a
 block field you want to populate, the RHS expression sees the block's own
-binding rather than the parameter:
-
-```eu,notest
-fn(cmd): {cmd: cmd}   # cmd: cmd is self-reference — fn's parameter is invisible
-```
+binding rather than the parameter.
 
 **Fix**: Use a different name for the function parameter so it is not shadowed:
 
-```eu,notest
+```eu
 # Correct: parameter c is not shadowed by the block field cmd
 shell-spec(c): {:io-shell cmd: c, timeout: 30}
 ```
@@ -602,7 +668,7 @@ A file has one unit metadata expression — whatever comes before its first
 declaration. If you need multiple imports, list them in that
 single block. Do NOT write separate blocks for each import.
 
-```eu,notest
+```eu
 # WRONG — two blocks side by side are a catenation, not a metadata block
 { import: "state.eu" }
 { import: "lens.eu" }
@@ -648,10 +714,16 @@ pass-through(x): x
 
 A plain `"…"` string also works, but there `{` starts an interpolation:
 
-```eu,notest
-# WRONG — error: unresolved variable 'string, ..'
+```eu,fails
+# WRONG — the braces start an interpolation
 ` { type: "{name: string, ..} -> string" }
 greet(p): "Hello, {p.name}!"
+```
+
+```text
+...
+error: unresolved variable 'string, ..'
+...
 ```
 
 You may see such types with doubled braces, `"{{name: string, ..}} ->
@@ -688,36 +760,43 @@ not warn on a key typo. This is the `!{{…}}` you may see in the
 An `s"…"` string rejects the `!`, so an asserted type is written in a plain
 string, with record braces doubled:
 
-```eu,notest
+```eu,fails
 ` { type: "!{{name: string, age: number}}" }
 person: { name: "Alice", age: 30 }
 
-lookup(:naem, person)   # now warns: unknown record key :naem
+name: person lookup(:naem)
+```
+
+```text
+warning: unknown record key :naem
+...
 ```
 
 **Gotcha**: because the body is not checked, an asserted annotation
 **silences a genuine mismatch**. A plain annotation catches it; adding `!`
 makes the warning disappear:
 
-```eu,notest
+```eu,file=plain.eu,warns
 # Plain annotation — the checker verifies the body and WARNS:
 ` { type: s"number" }
-x: "hello"                # warning: expected number, found "hello"
-
-# Asserted — the checker trusts the annotation and stays SILENT:
-` { type: "!number" }
-x: "hello"                # no warning, even though x is a string
+x: "hello"
 ```
 
-```text
+```eu,file=asserted.eu
+# Asserted — the checker trusts the annotation and stays SILENT:
+` { type: "!number" }
+x: "hello"
+```
+
+```console
 $ eu check plain.eu
 warning: expression type does not match annotation
-  ┌─ plain.eu:2:1
-  ...
-        expected number, found "hello"
+  ┌─ plain.eu:3:1
+  │
+3 │ x: "hello"
+  │ ^^^^^^^^^^ expected number, found "hello"
 
 $ eu check asserted.eu
-# (no output — asserted annotation trusted)
 ```
 
 **Rule**: reach for `!` only to *supply* a type the checker cannot verify
@@ -756,40 +835,54 @@ body is exactly `if(condition, true-branch, false-branch)` with
 arguments forwarded in order.  A wrapper that ignores one branch, reorders
 arguments, or adds logic is treated as an opaque function:
 
-```eu,notest
+```eu
 # STRUCTURAL — recognised as If-shaped; narrowing fires
 my-if(c, t, f): if(c, t, f)
 
 ` { type: s"(number | string) → number" }
-safe-add(x): my-if(x number?, x + 1, 0)   # no warning
+safe-add(x): my-if(x number?, x + 1, 0)
+```
 
+```eu,warns
 # NON-STRUCTURAL — not a brancher; narrowing does NOT fire
 always-true(c, t, _f): t
 
 ` { type: s"(number | string) → number" }
-safe2(x): always-true(x number?, x + 1, 0)   # x is still number|string in body
+safe2(x): always-true(x number?, x + 1, 0)
 ```
 
-The second example does not produce false-positive warnings because
-`always-true` is not narrowing-aware — `x` retains its declared type
-`number | string` throughout the body, which is type-safe here.
+```text
+warning: type mismatch calling '+': no matching overload
+...
+```
+
+The second example warns because `x` keeps its declared type,
+`number | string`, throughout the body: `always-true` does evaluate `x + 1`
+when `x` is a string.
 
 ## `head` on an Empty List Produces a Type Warning
 
 The type checker tracks list emptiness.  `[]` synthesises as `List(Never)`,
 which means `head []` is flagged as a potential error:
 
-```eu,notest
+```eu,fails
 # WARNING — [] is List(Never); head on an empty list
 bad: [] head
+```
 
+```text
+warning: head of empty list
+...
+```
+
+```eu
 # OK — non-empty literal is Tuple([number]); head gives number
-ok: [42] head
+ok: [42] head  # => 42
 ```
 
 To use `head` safely on a list of unknown size, guard with `nil?`:
 
-```eu,notest
+```eu
 ` { type: s"[number] → number" }
 safe-head(xs): if(xs nil?, 0, xs head)   # xs is NonEmpty([number]) in the false branch
 ```
@@ -803,22 +896,31 @@ non-emptiness.
 the binding's **value**. Reference that value somewhere else and the field
 it lands in silently disappears too.
 
-```eu,notest
+```eu
 # WRONG — log4j is suppressed, so the @id field it feeds is dropped
 ` :suppress
 log4j: "pkg:maven/log4j-core@2.17.1"
 
-entry: { '@id': log4j }     # renders as {} — @id silently gone
+entry: { '@id': log4j }
+```
+
+```yaml
+entry: {}
 ```
 
 Suppress a **block** rather than a value you reference; members looked up
 out of it are clean:
 
-```eu,notest
+```eu
 ` :suppress
 purls: { log4j: "pkg:maven/log4j-core@2.17.1" }
 
-entry: { '@id': purls.log4j }   # => { "@id": "pkg:maven/log4j-core@2.17.1" }
+entry: { '@id': purls.log4j }
+```
+
+```yaml
+entry:
+  "@id": "pkg:maven/log4j-core@2.17.1"
 ```
 
 **Rule**: only `` ` :suppress `` a binding you don't reference elsewhere; to
@@ -833,17 +935,17 @@ hide values you *do* reference, group them in a block and suppress that.
 Idiot brackets always collect their contents into a **list** before
 calling the function, even when there is only one item:
 
-```eu,notest
+```eu
 ⟦ xs ⟧: xs        # xs is always a list
 
-single: ⟦ 42 ⟧   # calls ⟦⟧([42]), not ⟦⟧(42)
-# single => [42], not 42
+# Calls ⟦⟧([42]), not ⟦⟧(42)
+single: ⟦ 42 ⟧   # => [42]
 ```
 
 If you expect a scalar, extract the head or use a named parameter with
 destructuring:
 
-```eu,notest
+```eu
 # Extract the head to use a single item as a scalar
 ⌈ [x] ⌉: x ceiling   # destructure the single element
 ⌈ 3.7 ⌉              # => 4
@@ -861,7 +963,7 @@ parameter can never match, and `⟦{m}⟧: …` is reported as an error
 To destructure a single block item, put the block pattern in a list
 pattern:
 
-```eu,notest
+```eu
 ⟦ [{m}] ⟧: m
 ⟦ {m: 1} ⟧   # => 1
 ```
@@ -872,19 +974,22 @@ Items inside idiot brackets are separated where a pipeline would have a
 catenation. Operators bind more tightly than that, so an operator
 expression is one item without parentheses:
 
-```eu,notest
+```eu
 ⟦ xs ⟧: xs
 
-⟦ 1 + 2 3 * 4 ⟧     # => [3, 12]: two items
-⟦ x + 1 ⟧           # => one item, the value of x + 1
+x: 1
+⟦ 1 + 2 3 * 4 ⟧     # => [3, 12]
+⟦ x + 1 ⟧           # => [2]
 ```
 
 A pipeline is split into its steps, so parenthesise one that should be a
 single item:
 
-```eu,notest
-⟦ [3, 4] count 5 ⟧     # three items: [3, 4], the function count, and 5
-⟦ ([3, 4] count) 5 ⟧   # => [2, 5]: two items
+```eu
+⟦ xs ⟧: xs count
+
+⟦ [3, 4] count 5 ⟧     # => 3
+⟦ ([3, 4] count) 5 ⟧   # => 2
 ```
 
 ### Juxtaposed Call After a Bracket Expression
@@ -894,8 +999,10 @@ A bracket expression can be followed immediately by `[args]` or
 syntax, but be aware that the `[...]` is **not** parsed as list syntax
 here — it is a juxtaposed call with a list argument:
 
-```eu,notest
-⟦ g ⟧[xs]    # evaluate ⟦g⟧, then call the result with list xs
+```eu
+⟦ [f] ⟧: f ∘ reverse
+
+⟦ head ⟧[1, 2, 3]    # => 3
 ```
 
 ---
@@ -908,14 +1015,19 @@ A monadic block needs at least one declaration to bind. An empty one is the
 error `monadic block must contain at least one declaration`, and an empty
 bracket pair is the error `empty expression where a value was expected`:
 
-```eu,notest
-# ERROR
-result: ⟦⟧.42
+```eu,fails
 result: { :io }.42
+```
 
-# CORRECT — at least one declaration
-result: ⟦ x: some-action ⟧.x
-result: { :io r: io.return(42) }.r
+```text
+error: monadic block must contain at least one declaration
+...
+```
+
+With at least one declaration it is correct:
+
+```eu,io
+{ :io r: io.return(42) }.r  # => 42
 ```
 
 ---
@@ -928,12 +1040,21 @@ In a block pattern, as in a block literal, a declaration's body runs
 until the next comma or declaration. Without a comma, a shorthand field
 written after a rename becomes part of the rename's body:
 
-```eu,notest
-# WRONG — the body of `y` is `height x`, which is not a pattern: an error
+```eu,fails
+# WRONG — the body of `y` is `height x`, which is not a pattern
 describe{y: height x}: "x={x} h={height}"
+```
 
-# CORRECT — a comma ends the rename
+```text
+error: block pattern field 'y' does not bind a name, list or block pattern
+...
+```
+
+A comma ends the rename:
+
+```eu
 describe{y: height, x}: "x={x} h={height}"
+describe{x: 1 y: 2}  # => "x=1 h=2"
 ```
 
 Before the first declaration, commas between shorthand fields are

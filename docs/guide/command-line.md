@@ -9,12 +9,15 @@ In this chapter you will learn:
 
 ## Command Structure
 
-```sh
+```text
 eu [GLOBAL_OPTIONS] [SUBCOMMAND] [SUBCOMMAND_OPTIONS] [FILES...]
 ```
 
 When no subcommand is given, `run` is assumed:
 
+<!-- doctest file=file.eu
+x: { a: 1 }
+-->
 ```sh
 eu file.eu          # same as: eu run file.eu
 ```
@@ -40,6 +43,35 @@ eu file.eu          # same as: eu run file.eu
 
 Specify one or more files to process:
 
+<!-- doctest file=data.yaml
+users:
+  - name: Ann
+    active: true
+-->
+<!-- doctest file=transform.eu
+n: users count
+-->
+<!-- doctest file=data.txt
+a: 1
+-->
+<!-- doctest file=settings.yaml
+port: 80
+-->
+<!-- doctest file=data.eu
+a: 1
+-->
+<!-- doctest file=config.yaml
+database: main
+-->
+<!-- doctest file=data.json
+{ "name": "a", "items": [{ "name": "a" }, { "name": "b" }] }
+-->
+<!-- doctest file=template.eu
+n: random.int(6, io.random).value
+-->
+<!-- doctest file=deploy.eu
+n: 1
+-->
 ```sh
 eu data.yaml transform.eu
 ```
@@ -67,20 +99,30 @@ curl -s https://api.example.com/data | eu -e 'items count'
 Override the assumed format with a `format@` prefix:
 
 ```sh
-eu yaml@data.txt json@-
+echo '{ "b": 2 }' | eu yaml@data.txt json@-
 ```
 
 ### Named Inputs
 
 Prefix with `name=` to make the input available under a name:
 
+<!-- doctest file=app.eu
+port: config.port
+-->
 ```sh
 eu config=settings.yaml app.eu
 ```
 
+```yaml
+port: 80
+```
+
 In `app.eu`, the YAML content is available as `config`:
 
-```eu,notest
+<!-- doctest setup
+config: { port: 80 }
+-->
+```eu
 port: config.port
 ```
 
@@ -139,6 +181,10 @@ names:
 eu data.yaml -e 'users filter(.active) count'
 ```
 
+```yaml
+1
+```
+
 Multiple `-e` flags are allowed; the last one determines the output.
 
 ### Quick Expressions
@@ -161,10 +207,13 @@ eu data.json -e 'items map(.name) reverse'
 Declarations annotated with `:target` metadata can be selected for
 rendering:
 
-```eu,notest
+```eu,file=multi-output.eu
 # multi-output.eu
+` :suppress
+items: [{ name: "a" }, { name: "b" }]
+
 ` { target: :summary }
-summary: { count: items count }
+summary: { total: items count }
 
 ` { target: :detail }
 detail: items
@@ -180,6 +229,10 @@ Select a target:
 
 ```sh
 eu -t summary multi-output.eu
+```
+
+```yaml
+total: 2
 ```
 
 A target named `main` is rendered by default. If no `:main` target
@@ -200,7 +253,7 @@ eu -e 'io.args' -- hello world
 
 Use in scripts:
 
-```eu
+```eu,file=greet.eu
 # greet.eu
 name: io.args head-or("World")
 greeting: "Hello, {name}!"
@@ -211,7 +264,7 @@ eu greet.eu -e greeting -- Alice
 ```
 
 ```yaml
-Hello, Alice!
+"Hello, Alice!"
 ```
 
 Arguments are strings. Use `num` to convert:
@@ -324,7 +377,8 @@ eu version
 
 Start a Language Server Protocol server for editor integration:
 
-```sh
+<!-- notest: it runs until the editor stops it -->
+```sh,notest
 eu lsp
 ```
 

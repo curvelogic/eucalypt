@@ -18,6 +18,9 @@ Because `io.random` is seeded from the system clock by default, it
 produces different values on each run. Use `--seed` for reproducible
 results:
 
+<!-- doctest file=example.eu
+roll: random.int(6, io.random).value
+-->
 ```sh
 eu --seed 42 example.eu
 ```
@@ -48,15 +51,17 @@ The `random` namespace is a state monad. A random stream is provided
 at startup as `io.random`. Each operation takes a stream and returns
 a `{value, rest}` block:
 
-```eu,notest
+```eu
+` :suppress
 result: random.int(6, io.random)
+
 die-roll: result.value    # a number from 0 to 5
 ```
 
 For multiple random values, propagate `.rest` into the next call — or
 use the random monad to handle threading automatically:
 
-```eu,notest
+```eu
 # Monadic block — no manual threading
 dice: { :random
   a: random.int(6)
@@ -68,18 +73,18 @@ result: dice(io.random).value
 
 `random.sequence` and `random.map-m` also handle threading:
 
-```eu,notest
+```eu
 two-dice: random.sequence([random.int(6), random.int(6)], io.random).value
 ```
 
 ## Shuffling and Sampling
 
-```eu,notest
+```eu
 deck: range(1, 53)
 hand: random.shuffle(deck, io.random).value take(5)
 ```
 
-```eu,notest
+```eu
 colours: ["red", "green", "blue", "yellow", "purple"]
 two-colours: random.sample(2, colours, io.random).value
 ```
@@ -89,12 +94,15 @@ two-colours: random.sample(2, colours, io.random).value
 For reproducible output (useful in tests), use `--seed` on the
 command line or create a stream from a fixed seed:
 
+<!-- doctest file=my-template.eu
+roll: random.int(6, io.random).value
+-->
 ```sh
 eu --seed 42 my-template.eu
 ```
 
-```eu,notest
+```eu
+` :suppress
 stream: random.stream(12345)
-x: random.int(100, stream)
-# x.value is always the same for seed 12345
+random.int(100, stream).value  # => 44
 ```
