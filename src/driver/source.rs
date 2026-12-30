@@ -133,6 +133,7 @@ impl FsInput {
 /// shares its position.
 #[cfg(unix)]
 fn is_stdin(path: &Path) -> bool {
+    use std::fs::File;
     use std::os::fd::AsFd;
     use std::os::unix::fs::MetadataExt;
 
@@ -140,23 +141,27 @@ fn is_stdin(path: &Path) -> bool {
     if names.iter().any(|name| path == Path::new(name)) {
         return true;
     }
-    let stdin = || {
-        let stdin = io::stdin().as_fd().try_clone_to_owned()?;
-        std::fs::File::from(stdin).metadata()
-    };
-    let duplicates = opening_duplicates_descriptor(path);
-    let file = if duplicates {
-        std::fs::File::open(path).and_then(|file| file.metadata())
-    } else {
-        path.metadata()
-    };
-    match (file, stdin()) {
-        (Ok(file), Ok(stdin)) => {
-            (duplicates || !file.is_file())
-                && (file.dev(), file.ino()) == (stdin.dev(), stdin.ino())
+    let is_stdin = || -> io::Result<bool> {
+        let mut stdin = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+        let mut opened = if opening_duplicates_descriptor(path) {
+            Some(File::open(path)?)
+        } else {
+            None
+        };
+        let file = match &opened {
+            Some(opened) => opened.metadata()?,
+            None => path.metadata()?,
+        };
+        let input = stdin.metadata()?;
+        if (file.dev(), file.ino()) != (input.dev(), input.ino()) {
+            return Ok(false);
         }
-        _ => false,
-    }
+        match &mut opened {
+            Some(opened) if file.is_file() => share_position(opened, &mut stdin),
+            _ => Ok(!file.is_file()),
+        }
+    };
+    is_stdin().unwrap_or(false)
 }
 
 /// Whether opening `path` duplicates an open descriptor, as `/dev/fd/7` does on
@@ -168,6 +173,22 @@ fn opening_duplicates_descriptor(path: &Path) -> bool {
     let in_dev_fd = |path: &Path| path.starts_with("/dev/fd");
     cfg!(not(target_os = "linux"))
         && (in_dev_fd(path) || path.canonicalize().is_ok_and(|path| in_dev_fd(&path)))
+}
+
+/// Whether to read from one of two descriptors of a regular file moves the
+/// other. Both are left where they were.
+#[cfg(unix)]
+fn share_position(a: &mut std::fs::File, b: &mut std::fs::File) -> io::Result<bool> {
+    use std::io::{Seek, SeekFrom};
+
+    let at = a.stream_position()?;
+    if b.stream_position()? != at {
+        return Ok(false);
+    }
+    a.seek(SeekFrom::Start(at + 1))?;
+    let moved = b.stream_position()? != at;
+    a.seek(SeekFrom::Start(at))?;
+    Ok(moved)
 }
 
 #[cfg(not(unix))]
@@ -1647,6 +1668,24 @@ pub mod tests {
     use super::*;
     use std::fs;
     use std::path::Path;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_duplicate_descriptor_shares_its_position_and_one_opened_apart_does_not() {
+        use std::io::{Seek, SeekFrom};
+
+        let mut file = fs::File::open("Cargo.toml").unwrap();
+        let mut duplicate = file.try_clone().unwrap();
+        let mut apart = fs::File::open("Cargo.toml").unwrap();
+        for at in [0, 5] {
+            file.seek(SeekFrom::Start(at)).unwrap();
+            apart.seek(SeekFrom::Start(at)).unwrap();
+            assert!(share_position(&mut file, &mut duplicate).unwrap());
+            assert!(!share_position(&mut file, &mut apart).unwrap());
+            assert_eq!(file.stream_position().unwrap(), at);
+            assert_eq!(apart.stream_position().unwrap(), at);
+        }
+    }
 
     fn eu_paths() -> Vec<PathBuf> {
         let mut paths = vec![];

@@ -281,6 +281,21 @@ fn an_expression_leaves_a_redirected_file_to_an_import_of_its_descriptor() {
     assert_prints(&output, "2");
 }
 
+/// The two are opened apart, so each has a position of its own.
+#[cfg(unix)]
+#[test]
+fn an_expression_reads_a_redirected_file_as_well_as_an_import_of_it() {
+    let dir = project(&[("in", b"a: 1\n")]);
+    let script = r#"exec "$0" -x text -e "$1" <in 7<in"#;
+    let expression = "{ { import: \"s=yaml@/dev/fd/7\" } v: a + s.a }.v";
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", script, env!("CARGO_BIN_EXE_eu"), expression])
+        .current_dir(dir.path());
+    let output = run_with_deadline(command, HANG_DEADLINE).expect("eu does not hang");
+    assert_prints(&output, "2");
+}
+
 #[cfg(unix)]
 #[test]
 fn an_expression_reads_standard_input_as_well_as_another_pipe() {
