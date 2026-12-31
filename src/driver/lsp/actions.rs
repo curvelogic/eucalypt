@@ -23,6 +23,7 @@ use rowan::ast::AstNode;
 use rowan::{TextRange, TextSize};
 
 use crate::common::sourcemap::SourceMap;
+use crate::core::anaphora::BLOCK_ANAPHORA;
 use crate::core::metadata::{named_precedence, DEFAULT_PRECEDENCE, LOOKUP_PRECEDENCE};
 use crate::core::metadata_keys::{shorthand, ShorthandValue};
 use crate::core::typecheck::error::TypeWarning;
@@ -662,7 +663,9 @@ fn collect_let_block_toggle_actions(actions: &mut Actions, block: &Block, resolv
         },
     };
     // A `:let` block does not keep the metadata of what it declares, nor
-    // `_`.
+    // `_`. With a `•`, both blocks are functions, but a `.name` after a plain
+    // one looks in the function, and after a `:let` one it is what that
+    // function returns.
     let is_lost = |declaration: &Declaration| {
         let name = property_name(declaration);
         declaration.meta().is_some() || name.is_some_and(|n| n.text() == "_")
@@ -674,7 +677,10 @@ fn collect_let_block_toggle_actions(actions: &mut Actions, block: &Block, resolv
         !metadata_keys(declaration).is_some_and(|keys| keys.iter().all(is_kept))
     };
     let mut inside = block.syntax().descendants().filter_map(Declaration::cast);
-    if block.declarations().any(|d| is_lost(&d))
+    let has_anaphor = scope::all_names(block.syntax())
+        .any(|token| scope::name_text(&token).is_some_and(|n| BLOCK_ANAPHORA.is_anaphor(n)));
+    if has_anaphor
+        || block.declarations().any(|d| is_lost(&d))
         || inside.any(|d| is_lost_inside(&d))
         || !binds_in_order(block, resolver)
     {
@@ -941,6 +947,11 @@ mod tests {
             // What a `:let` block does not keep.
             "x: { ` :suppress a: 1 b: 2 }\n",
             "x: { _: 1 b: 2 }\n",
+            // Block anaphora.
+            "x: { a: • }\n",
+            "x: { a: \"{•1}\" }\n",
+            "x: { a: • b: a + 1 }.b(2)\n",
+            "x: { :let a: • b: a + 1 }.b(2)\n",
             "x: { a: { ` { target: :foo } b: 1 } }\n",
             "x: { a: { c: { ` :target b: 1 } } }\n",
             "x: { a: { ` m b: 1 } }\n",
