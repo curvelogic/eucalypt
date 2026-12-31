@@ -140,9 +140,7 @@ streams-kept(context): {
       expected: otherwise the target would pass (eu-oaz72.89)."
     verify: [:failure-reported] }
 expect-error-hides-nothing: {
-  ` :suppress
-  check: 1 //= 2
-  held: [check, panic("end")] //=! "end"
+  held: [1 //= 2, panic("end")] //=! "end"
 }
 
 failure-reported(context): {
