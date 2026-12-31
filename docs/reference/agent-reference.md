@@ -2251,7 +2251,7 @@ the values inside `e` stays.
 
 | Form | Description |
 |------|-------------|
-| `▶ v` | Print `v` to stderr and return it transparently. Prefix operator, precedence 50, so `▶ x + 1` traces `x + 1`. |
+| `▶ v` | Print `v` to stderr and return it transparently. Prefix operator, precedence 89, so `▶ x + 1` traces `x`; write `▶(x + 1)` to trace the sum. |
 | `v dbg{}` | Print `v` to stderr and return it transparently. |
 | `v dbg{label: "x"}` | Print `x: <repr>` to stderr and return `v` transparently. |
 

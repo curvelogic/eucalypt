@@ -22,7 +22,7 @@
 |----------|-------------|
 | `panic(s)` | Raise runtime error with message string `s` |
 | `dbg(opts, v)` | Print value `v` to stderr and return `v` unchanged. `opts` is a block; the only key used is `label` (string), prefixed to the output. See also `▶` |
-| `▶ v` | Debug-trace a value or function. On a value, prints it to stderr and returns it unchanged. On a function, returns a wrapped version that traces each output, so `▶ f` can replace `f` in a pipeline. See also `dbg` |
+| `▶ v` | Debug-trace a value or function. On a value, prints it to stderr and returns it unchanged. On a function, returns a wrapped version that traces each output, so `▶ f` can replace `f` in a pipeline. Binds tightly: `▶ x + 1` prints `x`. See also `dbg` |
 
 ## Boolean Logic
 
