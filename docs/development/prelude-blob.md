@@ -173,7 +173,7 @@ locally with `eu build.eu -t build-meta`, marks a local blob stale until
 ## What this means in practice
 
 - **Released binaries embed the blob.** `cargo xtask prelude-compile` runs
-  before every release build (`.github/workflows/build-rust.yaml`).
+  before every release build (`.github/workflows/nightly.yaml`).
 - **A plain `cargo build` or `cargo test` in a fresh checkout** has no blob and
   compiles the prelude from source at each run. Run `cargo xtask
   prelude-compile` and build again before you measure anything: startup time
