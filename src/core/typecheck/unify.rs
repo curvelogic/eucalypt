@@ -401,7 +401,10 @@ fn unify_types(
         (Type::LiteralSymbol(_), Type::Symbol) | (Type::Symbol, Type::LiteralSymbol(_)) => Ok(()),
         (Type::LiteralString(_), Type::String) | (Type::String, Type::LiteralString(_)) => Ok(()),
 
-        // Constructor name — must match exactly (handled by `t1 == t2` above for same name;
+        // A lens is a traversal, so it solves the variables of one that is wanted.
+        (Type::Con(wanted), Type::Con(found)) if wanted == "Traversal" && found == "Lens" => Ok(()),
+
+        // Constructor name — otherwise must match exactly (handled by `t1 == t2` above for same name;
         // different names are a mismatch).
         (Type::Con(a), Type::Con(b)) if a != b => Err(UnifyError::Mismatch(t1.clone(), t2.clone())),
 

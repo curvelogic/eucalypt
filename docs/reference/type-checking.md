@@ -454,6 +454,10 @@ warning: unknown record key :naem
 - **Open record + absent key** → `any`, no warning (the key may be present at runtime).
 - **`block(V)` + any literal key** → `V`.
 - **Non-literal key** → `any` (key value unknown at check time; may fail at runtime).
+- **A value that is never a block**, such as a number, a list or an
+  `IO(T)` → `any` + a warning, for `lookup` and for a dot. A dot on a value that
+  may be a block, such as a `{a: number}?`, gives none, nor does one on a function
+  whose type a block fits, such as `block → block`.
 
 ### block(T)
 
@@ -1079,24 +1083,38 @@ Composition of lenses via `∘` chains optic types:
 - `Lens(a, b) ∘ Lens(b, c)` → `Lens(a, c)`
 - `Lens(a, b) ∘ Traversal(b, c)` → `Traversal(a, c)`
 
-The checker warns when a lens is used on data of another type. It does not
-yet check that the two sides of a `∘` fit together:
+The checker warns when a lens is used on data of another type, and when two
+lenses are composed but the focus of one is not a source for the next:
 
 ```eu,fails
 { import: "lens.eu" }
 
-host: at(:server) ∘ at(:host)
-wrong: { a: 1 } view(ix(0))
+` { type: s"Lens({age: number}, number)" }
+age: at(:age)
+
+wrong-data: { a: 1 } view(ix(0))
+wrong-lenses: age ∘ ix(0)
 ```
 
 ```text
 warning: argument type does not match function parameter
-  ┌─ example.eu:4:8
+  ┌─ example.eu:6:13
   │
-4 │ wrong: { a: 1 } view(ix(0))
-  │        ^^^^^^^^ expected [a], found {a: number, ..}
+6 │ wrong-data: { a: 1 } view(ix(0))
+  │             ^^^^^^^^ expected [a], found {a: number, ..}
+
+warning: type mismatch calling '∘': no matching overload
+  ┌─ example.eu:7:21
+  │
+7 │ wrong-lenses: age ∘ ix(0)
+  │                     ^^^^^ expected Lens(number, a) | Traversal(number, a), found Lens([a], a)
 ...
 ```
+
+`at(key)` does not say what it focuses on, so give a lens a type to have what
+follows it checked. After a lens that may focus on null, such as a
+`Lens(a, {x: number}?)`, a plain `at(:x)` warns, as `view(at(:x))` does on such a
+value.
 
 ---
 

@@ -1,0 +1,60 @@
+{ doc: "A field read with a dot from a value that is never a block fails when the program runs, so it warns, as `lookup` does (eu-xind0.29)." }
+
+` { type: s"IO(block)" }
+annotated: io.shell("echo hi")
+
+action: io.shell("echo hi")
+items: [1, 2]
+
+` { type: s"dict(symbol, number)" }
+table: dict.of([[:a, 1]])
+
+` { type: s"IO(block)!" }
+fallible: action
+
+wrong: {
+  from-action: action.stdout
+  from-call: (io.shell("echo hi")).stdout
+  from-annotated: annotated.stdout
+  from-list: items.first
+  from-function: inc.name
+  from-dict: table.a
+  from-field: { x: 1 }.x.y
+  from-fallible-number: (items nth(0)).a
+  from-fallible-action: fallible.stdout
+}
+
+` { doc: "Each of these may be a block." type: s"{a: number}?" }
+nullable: { a: 1 }
+
+` { type: s"number | {a: number}" }
+either: { a: 1 }
+
+` { type: s"block(number)" }
+scores: { a: 1 }
+
+` { type: s"{a: number}!" }
+fallible-block: { a: 1 }
+
+` { doc: "A block is a function from block to block." type: s"block → block" }
+defaults: { a: 1 }
+
+` { type: s"({..} → {..}) → any" }
+of-merge(g): g.a
+
+` { type: s"a → any" }
+of-any-type(x): x.a
+
+unannotated(x): x.a
+
+accepted: [
+  nullable.a,
+  either.a,
+  scores.a,
+  fallible-block.a,
+  defaults.a,
+  of-merge(defaults),
+  of-any-type(scores),
+  unannotated(scores),
+  action io.map(_.stdout)
+]

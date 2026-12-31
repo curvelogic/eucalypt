@@ -43,8 +43,8 @@ easy to make and hard to debug:
   `number`, and `f(x, y)` cannot be a `number -> number`.
 - **Passing an IO action where a plain value is expected.** `io.shell`
   returns an `IO({..})`, not a block. Passing the action itself to a
-  function that wants a block or a string warns. Looking up `.stdout` on it
-  with a dot does not warn yet: that is an error when the program runs.
+  function that wants a block or a string warns, and so does reading
+  `.stdout` from it.
 - **Accessing a missing or misspelled field on a block.** If you have
   a block typed as `{name: string, age: number}`, accessing `.naem` is
   a warning.
