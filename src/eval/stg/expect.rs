@@ -152,8 +152,12 @@ impl Rooted for ExpectError {
             }
         };
         if met {
-            // An assertion that failed on the way was part of the error.
-            cx.forget_diagnostics(reported);
+            // An assertion that failed on the way was the error, or part of
+            // it. Not in test mode, where it gave `false` instead: its value
+            // may be read again, and its report is not made twice.
+            if !cx.test_mode() {
+                cx.forget_diagnostics(reported);
+            }
         } else {
             let expected = if text.is_empty() {
                 "an error".to_string()

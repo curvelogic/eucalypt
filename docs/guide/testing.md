@@ -157,11 +157,12 @@ other assertions do: it reports `EXPECT FAILED` with what it found, and gives
   the error expected: they stop the run.
 - The text is matched against the message as `eu` prints it. It starts with
   `panic: ` only for a call to `panic` in your own code.
-- At most 10,000 of these checks may wait on one another, as when a function
-  that uses `//=!` calls itself on the left of it. More is an error that stops
-  the run.
+- `//=!` can be nested about 10,000 deep, as when a function that uses it
+  calls itself on the left of it. Some built-in functions that evaluate their
+  arguments count towards that too. Any deeper is an error that stops the run.
 - Another assertion on the left, such as `(1 //= 2) //=! ""`, raises an error
-  only outside test mode. In test mode it gives `false`, so the check fails.
+  only outside test mode. In test mode it gives `false`, so the check fails,
+  and it is still reported if it fails itself.
 - A mistake found before the program runs, such as an unknown name, still
   stops the file.
 - An IO action is not performed, so the error it would raise is not seen.

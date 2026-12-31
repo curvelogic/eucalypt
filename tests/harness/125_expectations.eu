@@ -133,3 +133,18 @@ streams-kept(context): {
   r: context.result
   RESULT: [context.exit = 0, not(r.no-error), r.still-there = 3, r.first-read, r.second-read, r.counted, r.in-dict] all-true? then(:PASS, :FAIL)
 }.RESULT
+
+` { target: :test-expect-error-hides-nothing
+    doc: "An assertion that fails on the left of a `//=!` that holds is still
+      reported in test mode, where it gives `false` and is not the error
+      expected: otherwise the target would pass (eu-oaz72.89)."
+    verify: [:failure-reported] }
+expect-error-hides-nothing: {
+  ` :suppress
+  check: 1 //= 2
+  held: [check, panic("end")] //=! "end"
+}
+
+failure-reported(context): {
+  RESULT: [context.exit = 0, context.result.held, context.stderr = ["EXPECT FAILED: expected 2, got 1"]] all-true? then(:PASS, :FAIL)
+}.RESULT

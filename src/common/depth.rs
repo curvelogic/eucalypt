@@ -86,7 +86,8 @@ pub const MAX_OUTPUT_DEPTH: usize = limit(10_000, 1_500, 1_500);
 pub const MAX_PARALLEL_DEPTH: usize = limit(10_000, 400, 50);
 
 /// The most evaluations that may be waiting on a `//=!`, each for the value of
-/// something it needs: `f(n): f(n - 1) //=! "…"` adds one at each step.
+/// something it needs: `f(n): f(n - 1) //=! "…"` adds one at each step. So does
+/// any other built-in that evaluates what it is given while it runs.
 ///
 /// Each takes native stack, unlike a call: a release build overflows
 /// [`STACK_SIZE`] at a little over 100,000. A WASM build has 1/256 of that

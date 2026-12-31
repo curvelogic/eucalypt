@@ -1418,8 +1418,9 @@ pub enum ExecutionError {
     /// of lists, blocks and metadata than the codec takes.
     #[error("{1}: the value is nested too deeply: more than {MAX_PARALLEL_DEPTH} levels of lists and blocks")]
     ParallelValueTooDeep(Smid, String),
-    /// Evaluating the left side of one `//=!` needs another, and so on, too
-    /// many times over.
+    /// A `//=!` was reached with too many evaluations waiting on it. Those of
+    /// other `//=!`s count, and so do those of any built-in that evaluates
+    /// what it is given while it runs.
     #[error("'//=!' is nested too deeply: more than {MAX_EXPECTATION_DEPTH} evaluations are waiting on this one")]
     ExpectationsTooDeep(Smid),
     #[error("{}", format_unknown_format(.0))]
@@ -1676,8 +1677,9 @@ impl ExecutionError {
         }
     }
 
-    /// The message, as a diagnostic shows it. `is_user` says whether a location is in the user's own program: only there does a
-    /// message from `panic` keep its prefix (`to_diagnostic`).
+    /// The message, as a diagnostic shows it. `is_user` says whether a location
+    /// is in the user's own program: only there does a message from `panic`
+    /// keep its prefix (`to_diagnostic`).
     pub fn shown_message(&self, is_user: impl Fn(Smid) -> bool) -> String {
         match self {
             ExecutionError::Traced(inner, ..) => inner.shown_message(is_user),

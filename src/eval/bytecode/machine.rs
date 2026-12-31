@@ -1022,8 +1022,9 @@ fn change_captures(
 /// swallow the error and let the program go on, so the slot can be read again:
 /// left as it is, that would report a cycle where there is none. Evaluating
 /// the thunk again would at best fail in the same way, and a stream would go
-/// on past the record at fault, so the slot gets a hole over a frame listed in [`BcMachineState::failures`], and [`hole_error`]
-/// raises the error listed with it.
+/// on past the record at fault, so the slot gets a hole over a frame listed in
+/// [`BcMachineState::failures`], and [`hole_error`] raises the error listed
+/// with it.
 ///
 /// Skipped for an error that no intrinsic may swallow, and where there is no
 /// memory to do it: then the result is `false`.
