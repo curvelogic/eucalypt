@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error[EU-EVAL-TYPE]: a list nested more than 32 deep cannot be a set element: set elements must be numbers, strings or symbols, or lists of them
+error[EU-EVAL-TYPE]: a list nested more than 32 deep cannot be a set element: set elements must be numbers, strings, symbols, booleans or null, or lists of them
   ┌─ tests/harness/errors/478_set_element_depth.eu:5:23
   │
 5 │ result: [nest(33, 1)] set.from-list set.size

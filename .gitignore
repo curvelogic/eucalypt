@@ -41,8 +41,6 @@ editors/vscode/*.vsix
 # Local settings
 *.local.json
 
-# mdBook build output
-/book/
 #*#
 .playwright-mcp/
 # Emacs auto-save and lock files

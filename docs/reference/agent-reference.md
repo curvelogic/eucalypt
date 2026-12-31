@@ -1029,9 +1029,9 @@ with `**` still matches at any depth, as if it did: `foo` is `**.foo` and
 
 Build a collection from a list with `of`; `from-list` is an alias of it
 (the same function), pairing with `to-list`. Vec elements must be
-primitives (numbers, strings, symbols); set elements may also be lists of
-them, keyed as dict keys are (`[[1, 2]] set.of set.contains?([1, 2])` is
-true), ordered after scalars.
+primitives (numbers, strings, symbols, booleans, `null`); set elements may
+also be lists of them (`[[1, 2]] set.of set.contains?([1, 2])` is true). A
+set's order is `null`, `false`, `true`, numbers, strings, symbols, lists.
 
 ```eu
 s: [3, 1, 3, 2] set.of           # alias: set.from-list
@@ -1059,9 +1059,9 @@ v vec.nth(1)                     # => 20
 
 A dict is a persistent dictionary ordered by key, with O(log n) `get`,
 `assoc` and `dissoc`. Keys are numbers, strings, symbols, or lists of those
-(nested at most 32 deep); `1` and `1.0` are the same key. Values are lazy
-and computed at most once, so a dict can refer to itself as a memo table.
-Collection argument last, as for sets.
+(nested at most 32 deep), not booleans or `null`; `1` and `1.0` are the same
+key. Values are lazy and computed at most once, so a dict can refer to itself
+as a memo table. Collection argument last, as for sets.
 
 <!-- doctest setup
 d: [[:b, 2], [:a, 1]] dict.of

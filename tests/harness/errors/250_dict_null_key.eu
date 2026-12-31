@@ -1,0 +1,2 @@
+` "Null may be a set element but not a dict key (eu-oaz72.30)."
+result: dict.of[[null, 2]] dict.size

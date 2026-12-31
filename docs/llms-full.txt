@@ -6966,8 +6966,9 @@ blocks: ({ a: 1 b: 2 } = { b: 2 a: 1 }) //=> false
 # Sets
 
 
-Sets are collections of unique numbers, strings and symbols, and lists
-of them (such as `[x, y]` grid points), provided by the `set` namespace.
+Sets are collections of unique numbers, strings, symbols, booleans and
+`null`, and lists of them (such as `[x, y]` grid points), provided by the
+`set` namespace.
 The [prelude reference](../reference/prelude/sets.md) documents each
 function.
 
@@ -6975,10 +6976,11 @@ A set is held as a persistent balanced tree (the same structure as a
 [dict](dicts.md)), so `set.add`, `set.remove` and
 `set.contains?` take time logarithmic in the set's size, `set.size` is
 constant, and each new set shares most of its structure with the old
-one. `set.to-list` returns the elements in order: numbers first (by
-value), then strings, then symbols (by name), then lists (element by
-element, a shorter list first when one is a prefix of the other). List
-elements are compared exactly as [dict](dicts.md) keys are.
+one. `set.to-list` returns the elements in order: `null`, then `false`,
+then `true`, then numbers (by value), strings, symbols (by name) and
+lists (element by element, a shorter list first when one is a prefix of
+the other). Elements are compared exactly as [dict](dicts.md) keys are,
+but a dict key cannot be, or contain, a boolean or `null`.
 
 ```sh
 eu -e '[[2, 1], [1, 2], [1, 2]] set.of set.add([0, 5]) set.to-list'
@@ -6993,9 +6995,20 @@ eu -e '[[2, 1], [1, 2], [1, 2]] set.of set.add([0, 5]) set.to-list'
   - 1
 ```
 
-An element that is neither a number, string or symbol nor a list of
-them — a block, a boolean, a function, or a list holding one — is an
-error in `set.of`, `set.add` and `set.remove`, and simply not a member
+```sh
+eu -e '["a", 1, true, null, false, true] set.of set.to-list'
+```
+
+```yaml
+- ~
+- false
+- true
+- 1
+- a
+```
+
+Anything else — a block, a date-time, a function, or a list holding one —
+is an error in `set.of`, `set.add` and `set.remove`, and simply not a member
 for `set.contains?`.
 
 ## Creating Sets
@@ -9331,7 +9344,8 @@ steps: bfs(moves, = [6, 3], [0, 0]) //=> 17
 
 A state need not be a cell. When the puzzle depends on more than position
 (the direction you face, the keys you hold), make the state a list of all
-of it, such as `[x, y, dir]`; sets and dicts take any list of primitives.
+of it, such as `[x, y, dir]`. A set takes any list of primitives, and a dict
+any list of numbers, strings and symbols.
 
 ### Dijkstra's algorithm
 
@@ -12318,7 +12332,7 @@ character.
 |----------|-------------|
 | `set.of(xs)` | Create a set from list `xs` of primitive values or lists of them, in one pass (duplicates removed; of `1` and `1.0`, which are equal, the integer form is kept) |
 | `set.from-list(xs)` | Alias of `set.of`: create a set from list `xs` of primitive values or lists of them |
-| `set.to-list(s)` | Return sorted list of elements in set `s`: numbers, then strings, then symbols, then lists |
+| `set.to-list(s)` | Return sorted list of elements in set `s`: `null`, then `false`, `true`, numbers, strings, symbols and lists |
 | `set.add(e, s)` | Add element `e` to set `s`. If `s` holds an equal element, the integer form of the two is kept (`1` over `1.0`) |
 | `set.remove(e, s)` | Remove element `e` from set `s` |
 | `set.contains?(e, s)` | True if set `s` contains element `e` |
@@ -12530,7 +12544,7 @@ random.int(100, stream).value  # => 44
 
 ## Vecs
 
-> Functions for working with vecs — flat primitive sequences with O(1) indexed access.
+> Functions for working with vecs — flat sequences of primitive values (numbers, strings, symbols, booleans, null) with O(1) indexed access.
 
 | Function | Description |
 |----------|-------------|
@@ -17774,9 +17788,9 @@ with `**` still matches at any depth, as if it did: `foo` is `**.foo` and
 
 Build a collection from a list with `of`; `from-list` is an alias of it
 (the same function), pairing with `to-list`. Vec elements must be
-primitives (numbers, strings, symbols); set elements may also be lists of
-them, keyed as dict keys are (`[[1, 2]] set.of set.contains?([1, 2])` is
-true), ordered after scalars.
+primitives (numbers, strings, symbols, booleans, `null`); set elements may
+also be lists of them (`[[1, 2]] set.of set.contains?([1, 2])` is true). A
+set's order is `null`, `false`, `true`, numbers, strings, symbols, lists.
 
 ```eu
 s: [3, 1, 3, 2] set.of           # alias: set.from-list
@@ -17804,9 +17818,9 @@ v vec.nth(1)                     # => 20
 
 A dict is a persistent dictionary ordered by key, with O(log n) `get`,
 `assoc` and `dissoc`. Keys are numbers, strings, symbols, or lists of those
-(nested at most 32 deep); `1` and `1.0` are the same key. Values are lazy
-and computed at most once, so a dict can refer to itself as a memo table.
-Collection argument last, as for sets.
+(nested at most 32 deep), not booleans or `null`; `1` and `1.0` are the same
+key. Values are lazy and computed at most once, so a dict can refer to itself
+as a memo table. Collection argument last, as for sets.
 
 
 ```eu
@@ -20962,7 +20976,7 @@ either operand is an array. Scalar broadcasting is supported.
 | `a ∪ b` / `a ∩ b` / `a ∖ b` | Union / intersection / difference (`a` minus `b`; `∖` is U+2216) |
 | `a ⊆ b` / `a ⊇ b` | Subset / superset; `a set.subset?(b)` is `a ⊆ b` |
 | `∅` | The empty set |
-| `xs vec.of` / `xs vec.from-list` | Vec of primitives with O(1) indexed access (aliases) |
+| `xs vec.of` / `xs vec.from-list` | Vec of primitives (numbers, strings, symbols, booleans, `null`) with O(1) indexed access (aliases) |
 | `v vec.nth(n)` / `vec.len(v)` | Element at index `n` (0-based; a negative or non-integer `n` is an error) / length |
 
 ### IO

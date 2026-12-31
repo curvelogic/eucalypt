@@ -61,7 +61,7 @@ Options follow the fence name, separated by commas and without spaces:
 
 ## Comments
 
-These do not appear in the book.
+These do not appear on the website.
 
 A reason for a block that cannot run stands directly above it:
 

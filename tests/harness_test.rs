@@ -4387,6 +4387,18 @@ pub fn test_error_250_dict_bad_key() {
 }
 
 #[test]
+/// eu-oaz72.30: a set element may be a boolean, but a dict key may not.
+pub fn test_error_250_dict_boolean_key() {
+    run_error_test(&error_opts("250_dict_boolean_key.eu"));
+}
+
+#[test]
+/// eu-oaz72.30: a set element may be null, but a dict key may not.
+pub fn test_error_250_dict_null_key() {
+    run_error_test(&error_opts("250_dict_null_key.eu"));
+}
+
+#[test]
 /// eu-oaz72.21: list keys nested more than 32 deep are an error, not unbounded recursion.
 pub fn test_error_250_dict_key_depth() {
     run_error_test(&error_opts("250_dict_key_depth.eu"));

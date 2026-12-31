@@ -1,0 +1,3 @@
+exit: 1
+stderr: "invalid dict key: a boolean cannot be a key"
+location: 2:9

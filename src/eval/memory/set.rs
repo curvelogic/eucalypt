@@ -1,8 +1,8 @@
 //! Native set type for the eucalypt VM.
 //!
-//! A set's elements are numbers, strings and symbols, and lists of
-//! elements (design note OPEN 8), keyed and ordered exactly as dict keys
-//! are.
+//! A set's elements are null, booleans, numbers, strings and symbols, and
+//! lists of elements (design note OPEN 8). They are ordered as dict keys
+//! are, but a dict key may not be, or hold, null or a boolean.
 //!
 //! A set is a header over the dict's persistent ordered tree (eu-oaz72.21,
 //! design note §6): the elements are the tree's keys ([`DictKey`]) and
@@ -35,6 +35,8 @@ use crate::eval::error::ExecutionError;
 /// immutable `HeapString` in the GC heap.
 #[derive(Clone, Copy, Debug)]
 pub enum Primitive {
+    Null,
+    Bool(bool),
     Num(ExactNum),
     Str(RefPtr<HeapString>),
     Sym(SymbolId),
@@ -75,6 +77,8 @@ impl Primitive {
     /// The dict key for this element (sets store elements as keys).
     pub fn to_key(self) -> DictKey {
         match self {
+            Primitive::Null => DictKey::Null,
+            Primitive::Bool(b) => DictKey::Bool(b),
             Primitive::Num(n) => DictKey::Num(n),
             Primitive::Str(p) => DictKey::Str(p),
             Primitive::Sym(id) => DictKey::Sym(id),
@@ -86,7 +90,7 @@ impl Primitive {
     pub(crate) fn has_heap_pointer(&self) -> bool {
         match self {
             Primitive::Str(_) => true,
-            Primitive::Num(_) | Primitive::Sym(_) => false,
+            Primitive::Null | Primitive::Bool(_) | Primitive::Num(_) | Primitive::Sym(_) => false,
         }
     }
 
@@ -105,7 +109,7 @@ impl Primitive {
                 }
             }
             // No heap pointer.
-            Primitive::Num(_) | Primitive::Sym(_) => {}
+            Primitive::Null | Primitive::Bool(_) | Primitive::Num(_) | Primitive::Sym(_) => {}
         }
     }
 
@@ -119,7 +123,7 @@ impl Primitive {
                 }
             }
             // No heap pointer.
-            Primitive::Num(_) | Primitive::Sym(_) => {}
+            Primitive::Null | Primitive::Bool(_) | Primitive::Num(_) | Primitive::Sym(_) => {}
         }
     }
 }
@@ -302,6 +306,34 @@ mod tests {
         assert_eq!(e[3].str_in(&view), Some("b"));
         assert!(matches!(e[4], DictKey::Sym(id) if id == y));
         assert!(matches!(e[5], DictKey::Sym(id) if id == z));
+        d.check_invariants(s.root()).unwrap();
+    }
+
+    /// Null, then false, then true, come before every other element.
+    #[test]
+    fn null_and_booleans_come_first() {
+        let heap = Heap::new();
+        let view = MutatorHeapView::new(&heap);
+        let pool = SymbolPool::new();
+        let d = Dict::new(view, &pool);
+        let elems = vec![
+            Primitive::Bool(true),
+            num(-1.0),
+            Primitive::Null,
+            Primitive::Bool(false),
+            Primitive::Bool(true),
+            Primitive::Null,
+        ];
+        let s = HeapSet::from_elements(&d, elems).unwrap();
+        assert!(matches!(
+            s.elements(&d)[..],
+            [
+                DictKey::Null,
+                DictKey::Bool(false),
+                DictKey::Bool(true),
+                DictKey::Num(_)
+            ]
+        ));
         d.check_invariants(s.root()).unwrap();
     }
 

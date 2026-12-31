@@ -95,6 +95,8 @@ fn set_primitive_to_render_primitive(
     view: MutatorHeapView<'_>,
 ) -> Primitive {
     match prim {
+        SetPrimitive::Null => Primitive::Null,
+        SetPrimitive::Bool(b) => Primitive::Bool(*b),
         SetPrimitive::Num(n) => {
             Primitive::Num(n.to_number().unwrap_or_else(|| serde_json::Number::from(0)))
         }

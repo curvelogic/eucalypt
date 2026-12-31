@@ -34,7 +34,9 @@ use crate::{
 
 use super::{
     force::{SeqKey, SeqListThen},
-    support::{boxed_value, dict_arg, machine_return_bool, machine_return_num},
+    support::{
+        bool_value, boxed_value, dict_arg, machine_return_bool, machine_return_num, null_value,
+    },
     syntax::{
         dsl::{app, app_bif, block, force, lambda, let_, local, lref, thunk},
         LambdaForm,
@@ -175,10 +177,12 @@ fn key_arg(
     key_of(machine, view, &v, 0)
 }
 
-/// Render a key for an error message: numbers as they print, strings
-/// quoted, symbols as `:name`, lists bracketed.
+/// Render a key for an error message: null, booleans and numbers as they
+/// print, strings quoted, symbols as `:name`, lists bracketed.
 fn render_key(machine: &dyn IntrinsicMachine, view: MutatorHeapView<'_>, key: &DictKey) -> String {
     match key {
+        DictKey::Null => "null".to_string(),
+        DictKey::Bool(b) => b.to_string(),
         DictKey::Num(_) => key
             .to_number()
             .map_or_else(|| "NaN".to_string(), |n| n.to_string()),
@@ -196,14 +200,16 @@ fn render_key(machine: &dyn IntrinsicMachine, view: MutatorHeapView<'_>, key: &D
     }
 }
 
-/// Convert a stored key back to a eucalypt value: boxed scalars, and
-/// cons-lists for list keys.
+/// Convert a stored key back to a eucalypt value: scalars as a program
+/// sees them, and cons-lists for list keys.
 pub(crate) fn key_value(
     machine: &dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     key: &DictKey,
 ) -> Result<AbiClosure, ExecutionError> {
     let native = match key {
+        DictKey::Null => return null_value(machine, view),
+        DictKey::Bool(b) => return bool_value(machine, view, *b),
         DictKey::Num(_) => {
             let n = key.to_number().ok_or_else(|| {
                 ExecutionError::Panic(machine.annotation(), "NaN dict key".to_string())
@@ -917,7 +923,7 @@ fn entry_names(
     d.for_each(tree, |n| {
         let key = n.key();
         let name = match key {
-            DictKey::Num(_) => Some(render_key(m, view, &key)),
+            DictKey::Null | DictKey::Bool(_) | DictKey::Num(_) => Some(render_key(m, view, &key)),
             DictKey::Str(_) => key.str_in(&view).map(str::to_string),
             DictKey::Sym(id) => Some(m.symbol_pool().resolve(id).to_string()),
             DictKey::List(_) => None,

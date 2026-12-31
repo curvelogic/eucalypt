@@ -1103,9 +1103,9 @@ fn format_bad_format_string(detail: &str) -> String {
 /// also be lists of elements (design note OPEN 8); vec elements may not.
 fn format_invalid_element(collection: &IntrinsicType, found: &str) -> String {
     let allowed = if *collection == IntrinsicType::Set {
-        "numbers, strings or symbols, or lists of them"
+        "numbers, strings, symbols, booleans or null, or lists of them"
     } else {
-        "numbers, strings or symbols"
+        "numbers, strings, symbols, booleans or null"
     };
     format!("{found} cannot be a {collection} element: {collection} elements must be {allowed}")
 }
