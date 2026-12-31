@@ -76,6 +76,7 @@
 - [Error Messages Guide](reference/error-messages.md)
 - [Error Codes](reference/error-codes.md)
 - [Agent Reference](reference/agent-reference.md)
+- [Stability Policy](reference/stability-policy.md)
 
 # Understanding Eucalypt
 

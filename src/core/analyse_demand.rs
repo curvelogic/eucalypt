@@ -148,7 +148,7 @@ pub fn build_intrinsic_signatures() -> HashMap<String, DemandSignature> {
 /// Every signature is sound by construction, being the analysis' own
 /// result: the hand-written table this replaces claimed more strictness
 /// than the prelude has for 31 of its 64 entries
-/// (`docs/superpowers/reports/2026-11-13-prelude-demand-signatures-design.md`).
+/// (`internal/reports/2026-11-13-prelude-demand-signatures-design.md`).
 pub fn derive_top_level_signatures(expr: &RcExpr) -> HashMap<String, Option<DemandSignature>> {
     let split = crate::core::dependency::split_letrecs(expr);
     let mut analyser = DemandAnalyser::new();

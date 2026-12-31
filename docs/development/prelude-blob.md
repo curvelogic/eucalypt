@@ -100,7 +100,7 @@ lazy.
 
 The signatures replace a hand-written table that claimed more strictness
 than the prelude has for 31 of its 64 entries
-(`docs/superpowers/reports/2026-11-13-prelude-demand-signatures-design.md`).
+(`internal/reports/2026-11-13-prelude-demand-signatures-design.md`).
 Because they are derived, they cannot drift from the definitions. The
 blob's freshness hash covers the analysis sources
 (`DEMAND_ANALYSIS_PATHS` in `src/eval/stg/wire_format.rs`), so a blob whose

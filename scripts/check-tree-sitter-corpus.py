@@ -10,7 +10,7 @@ list of known/expected failures
 tests/harness/errors/ is deliberately excluded: the Rowan parser is
 lossless/error-tolerant and defers rejection of those fixtures to later
 compiler stages (verify/cook), so they are not meaningful tree-sitter
-grammar divergences — see docs/superpowers/reports/2026-07-13-parser-equivalence-audit.md
+grammar divergences — see internal/reports/2026-07-13-parser-equivalence-audit.md
 section 1 for the full rationale.
 
 Exit codes:
@@ -428,7 +428,7 @@ def main():
                 "# Files the tree-sitter grammar cannot currently parse, "
                 "even though the Rowan\n"
                 "# parser accepts them as valid eucalypt. Catalogued in\n"
-                "# docs/superpowers/reports/2026-07-13-parser-equivalence-audit.md.\n"
+                "# internal/reports/2026-07-13-parser-equivalence-audit.md.\n"
                 "# Regenerate with: python3 scripts/check-tree-sitter-corpus.py --write-expected\n"
                 "# Prune entries as the underlying grammar gaps are fixed.\n"
             )

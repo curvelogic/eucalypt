@@ -1,37 +1,8 @@
 //! Hand-written recursive descent parser for type annotation strings.
 //!
-//! Parses the type grammar defined in the gradual typing spec (section 4).
-//! This is entirely separate from the eucalypt expression parser — type
-//! annotations live in metadata strings and are parsed on demand.
-//!
-//! Grammar (summary):
-//! ```text
-//! type        ::= forall | union
-//! forall      ::= 'forall' binder+ '.' type         # rank-N quantification
-//! binder      ::= IDENT | '(' IDENT '::' kind ')'
-//! kind        ::= '*' | kind '->' kind | '(' kind ')'
-//! union       ::= arrow ( '|' arrow )*
-//! arrow       ::= application ( '->' application )*  # right-associative
-//! application ::= primary primary*                   # left-associative HKT app
-//! primary     ::= 'number' | 'string' | 'symbol' | 'bool' | 'null'
-//!              | 'datetime' | 'any' | 'top' | 'never'
-//!              | 'set' | 'vec' | 'array'
-//!              | 'dict' ( '(' type ',' type ')' )?   # ordered dict → App(App(Con("dict"), K), V); bare = dict(any, any)
-//!              | LOWER_IDENT                        # type variable (Star kind)
-//!              | '"' STRING '"'                     # literal string type
-//!              | '[' type ']'                       # list sugar → App(Con("List"), T)
-//!              | 'IO' '(' type ')'                  # IO sugar  → App(Con("IO"), T)
-//!              | 'Lens' '(' type ',' type ')'       # Lens sugar → App(App(Con("Lens"), A), B)
-//!              | 'Traversal' '(' type ',' type ')'  # Traversal sugar
-//!              | '{' row '}'                        # record
-//!              | '(' paren_body ')'                 # grouping / tuple
-//! paren_body  ::= type
-//!              | type ','
-//!              | type ( ',' type )+ ','?
-//! row         ::= field ( ',' field )* ( ',' ('..' IDENT?)? )?
-//!              | '..' IDENT?
-//! field       ::= IDENT ':' type
-//! ```
+//! `docs/development/type-system.md` gives the grammar. This is entirely
+//! separate from the eucalypt expression parser: type annotations live in
+//! metadata strings and are parsed on demand.
 
 use std::collections::BTreeMap;
 use std::fmt;

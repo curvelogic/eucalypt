@@ -21,9 +21,9 @@ description: Working on eucalypt's frontend — the Rowan parser, desugaring, co
 - `docs/reference/agent-reference.md` and
   `docs/appendices/syntax-gotchas.md` — before **any** `.eu` edit
 - `docs/eucalypt-style.md` — idiomatic style for library code
-- `docs/development/gradual-typing-spec.md` — before type-checker work
+- `docs/development/type-system.md` — before type-checker work
 - The bead (`bd show <id>`) and any spec it references in
-  `docs/superpowers/specs/`: every phase and success criterion must be met
+  `internal/specs/`: every phase and success criterion must be met
   before the work is called complete
 
 ## Rules

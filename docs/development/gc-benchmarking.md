@@ -41,7 +41,7 @@ affects. `eu test` prints ticks and allocations for a `bench-*` target.
    saved one, and compare medians. Then
    `cargo bench --bench benches -- gc --baseline before`.
 5. Put a summary in the pull request. A figure that compares execution
-   configurations follows `docs/superpowers/engine-ab/PROTOCOL.md`.
+   configurations follows `internal/engine-ab/PROTOCOL.md`.
 
 ## Interpreting results
 

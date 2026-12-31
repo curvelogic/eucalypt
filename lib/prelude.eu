@@ -2310,7 +2310,7 @@ split-on(pred, xs): {
 
 # `cond` would read better in the two helpers below, but makes a sort take
 # half as many ticks again
-# (docs/superpowers/reports/2026-12-26-inputs-out-of-proportion.md).
+# (internal/reports/2026-12-26-inputs-out-of-proportion.md).
 ` { doc: "`__merge(lt, l, r)` - internal: merge the sorted lists `l` and `r`, taking from `l` first where neither head is less."
     type: s"(a → a → bool) → [a] → [a] → [a]"
     export: :internal }

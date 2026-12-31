@@ -2,7 +2,7 @@
 
 Full-presentation regression snapshots for eucalypt's error diagnostics
 (0.14 diagnostics epic **eu-1tkk.7**, task **eu-1tkk.7.4**, design spec
-`docs/superpowers/specs/2026-07-21-diagnostics-overhaul-design.md` §5.3).
+`git show 0.16.4:docs/superpowers/specs/2026-07-21-diagnostics-overhaul-design.md` §5.3).
 
 Every corpus fixture's *entire rendered stderr* is checked in. A change to any
 diagnostic anywhere shows up as a reviewable diff.
@@ -140,9 +140,10 @@ possible: an `eu` binary from before the structured diagnostic model existed
 
 ## Baselines and release evidence
 
-`docs/superpowers/diagnostics-baselines/` holds frozen captures at specific
-refs, stored as single-file bundles so that comparing two points in history is
-one readable `diff`. See that directory's `README.md`.
+A capture is a single-file bundle, so that comparing two points in history is
+one readable `diff`. The captures made for the 0.14 release, and a `README.md`
+about them, are in the history: `git show
+0.16.4:docs/superpowers/diagnostics-baselines/README.md`.
 
 ```bash
 # Capture with any binary, including one built from a release tag

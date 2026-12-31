@@ -12,7 +12,12 @@
 //! - [`unify`] — first-order unification and polymorphic scheme instantiation
 //!
 //! Type issues are always reported as warnings — they never prevent evaluation.
-//! See `docs/development/gradual-typing-spec.md` for the full specification.
+//! `docs/development/type-system.md` describes the type system as it is.
+//!
+//! Comments here cite the specs that parts were built from. "§A" and "§B"
+//! codes are sections of specs that were deleted once built, and "design §2.1"
+//! to "§4.3" of the prefix-list design. `internal/README.md` says how to read
+//! them.
 
 pub mod aliases;
 pub mod check;

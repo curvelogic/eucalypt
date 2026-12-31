@@ -1,6 +1,6 @@
 //! Pre-decoded execution IR (lever a, BV2 folded in — bead eu-2sa6.13).
 //!
-//! Design: `docs/superpowers/specs/2026-07-13-predecoded-execution-ir-design.md`.
+//! Design: `git show 0.16.4:docs/superpowers/specs/2026-07-13-predecoded-execution-ir-design.md`.
 //!
 //! The byte stream (`BytecodeProgram::code`) is retained as the blob wire
 //! format, but for *execution* it is decoded **once**, at machine load, into a

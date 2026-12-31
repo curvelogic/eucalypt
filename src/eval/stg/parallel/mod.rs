@@ -3,8 +3,8 @@
 //!
 //! Each combinator is a pure performance advisory: it is byte-for-byte
 //! identical to its sequential form. The mechanism (spec
-//! `docs/superpowers/specs/2026-07-25-pp-parallelism-design.md`, gated by the
-//! fork-safety spike `docs/superpowers/reports/2026-07-25-pp-fork-safety-spike.md`)
+//! `git show 0.16.4:docs/superpowers/specs/2026-07-25-pp-parallelism-design.md`, gated by the
+//! fork-safety spike `internal/reports/2026-07-25-pp-fork-safety-spike.md`)
 //! is Unix copy-on-write `fork()`: the parent forces the spine of `xs`, forks
 //! W workers who inherit the entire heap COW (code and inputs for free), each
 //! evaluates its contiguous index chunk in its own COW heap and writes

@@ -79,6 +79,7 @@ evaluation and purely functional semantics.
 - [Import Formats](https://eucalypt.curvelogic.info/docs/reference/import-formats/): Import scopes, simple and git imports, YAML features (anchors, merge keys, timestamps), and streaming imports
 - [Export Formats](https://eucalypt.curvelogic.info/docs/reference/export-formats/): Supported export formats (YAML, JSON, TOML, EDN, text) and output options
 - [Error Messages Guide](https://eucalypt.curvelogic.info/docs/reference/error-messages/): Guide to understanding eucalypt error messages (under construction)
+- [Stability Policy](https://eucalypt.curvelogic.info/docs/reference/stability-policy/): What will not change without warning, what may, and what a version number promises
 
 ## Understanding Eucalypt
 

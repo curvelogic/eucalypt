@@ -1,7 +1,7 @@
 //! Type representation for eucalypt's gradual type system.
 //!
-//! This module defines the `Type` enum covering all type forms from the
-//! gradual typing spec, plus `TypeScheme` for polymorphic types.
+//! This module defines the `Type` enum, which covers every form of type, and
+//! `TypeScheme` for polymorphic types.
 //!
 //! ## Higher-kinded types (B1)
 //!

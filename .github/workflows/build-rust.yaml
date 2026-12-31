@@ -409,8 +409,9 @@ jobs:
       # EU_GC_VERIFY=2 are far too slow.
       - name: Generate prelude blob
         run: cargo run --package xtask -- prelude-compile
-      # The fork-safety spike (docs/superpowers/reports/2026-07-25-pp-fork-
-      # safety-spike.md, risk R7) validated the COW-fork mechanism only on
+      # The fork-safety spike
+      # (internal/reports/2026-07-25-pp-fork-safety-spike.md, risk R7)
+      # validated the COW-fork mechanism only on
       # macOS/aarch64. `test_pp_fork_path_equivalence_both_dispatch_configs`
       # spawns a fresh (single-threaded-at-fork) `eu` binary and forks W
       # workers under both bytecode dispatch configs (default pre-decoded AND
@@ -448,8 +449,7 @@ jobs:
       # Pre-decoded dispatch is the default within the bytecode engine as of
       # Phase 2 (eu-vcr8); the standard `test` job exercises it. The
       # byte-dispatch path is retained for the soak period ahead of Phase 3
-      # deletion (docs/superpowers/specs/2026-07-13-predecoded-execution-ir-
-      # design.md §6, Step D), so run the full harness on it too (behind
+      # deletion (eu-1hcw), so run the full harness on it too (behind
       # EU_PREDECODE=0) to keep it from silently rotting before deletion.
       - name: Run harness on byte-dispatch path
         run: ./target/release/eu test --allow-io tests/harness

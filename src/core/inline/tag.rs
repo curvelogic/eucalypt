@@ -9,7 +9,7 @@ use std::collections::HashSet;
 /// Maximum core-expr node count for a recursive higher-order combinator body to
 /// qualify for copy-specialisation. Guards against a single pathologically large
 /// recursive combinator bloating user code at each call site. See design §1.2
-/// (`docs/superpowers/specs/2026-07-13-recursive-combinator-copy-specialisation-design.md`).
+/// (`git show 0.16.4:docs/superpowers/specs/2026-07-13-recursive-combinator-copy-specialisation-design.md`).
 const MAX_COPY_BODY_NODES: usize = 48;
 
 /// Walk the expression tagging combinators and destructuring lambdas.

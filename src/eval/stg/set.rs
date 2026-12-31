@@ -5,8 +5,8 @@
 //! over the dict's persistent ordered tree (`memory::set::HeapSet`), so add,
 //! remove and membership are O(log n) and each operation shares the
 //! untouched parts of its input. Elements are numbers, strings, symbols
-//! and lists of elements (design note OPEN 8), keyed exactly as dict keys
-//! are.
+//! and lists of elements (dict design note, OPEN 8), keyed exactly as dict
+//! keys are.
 
 use std::collections::HashMap;
 

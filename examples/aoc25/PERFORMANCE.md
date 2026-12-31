@@ -2,7 +2,7 @@
 
 How the Advent of Code 2025 solutions perform on the present engine, and what
 limits them. The figures are the 0.16 baseline of 18 November 2026; the
-[report](../../docs/superpowers/reports/2026-11-18-aoc25-rebaseline.md) has the
+[report](../../internal/reports/2026-11-18-aoc25-rebaseline.md) has the
 method, the deviations and the raw data, and `stats/` the JSON of the median
 sequential runs.
 
