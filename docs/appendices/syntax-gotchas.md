@@ -481,13 +481,16 @@ want integer (floor) division.
 
 ## Cons Patterns vs Normal Lists
 
-The `[h : t]` cons pattern is only valid in a **function parameter position**.
-In a list literal the colon is an error:
+The `[h : t]` cons pattern is only valid as a **function parameter** or as the
+**head of a declaration**. In a list literal the colon is an error:
 
 ```eu
 # Valid — cons pattern in a function parameter
 list-head([h : t]): h
 list-head([1, 2])   # => 1
+
+# Valid — cons pattern as the head of a declaration
+[one : others]: [1, 2, 3]
 ```
 
 ```eu,fails
@@ -1011,6 +1014,59 @@ With at least one declaration it is correct:
 ```eu,io
 { :io r: io.return(42) }.r  # => 42
 ```
+
+---
+
+## Patterns as Declaration Heads
+
+### One Space Decides: `f[k, v]:` or `f [k, v]:`
+
+`f[k, v]: e`, with no space, defines a function `f` that takes a list apart.
+`f [k, v]: e`, with one, declares `k` and `v`, and the `f` belongs to whatever
+comes before. Both are valid, so a space too many or too few is not reported
+as such:
+
+```eu
+sum-pair[k, v]: k + v
+total: sum-pair[1, 2]        # => 3
+
+scale: 10 [k, v]: [1, 2]     # three declarations: scale, k and v
+```
+
+Put a pattern on a line of its own, or after a comma, so that it is plain which
+one you mean:
+
+```eu
+scale: 10
+[k, v]: [1, 2]
+```
+
+A function body that ends in a name is where this bites: in
+`{ a: b [c, d]: e }` the body of `a` is `b`, and in `{ a: b[c, d]: e }` a
+function `b` is defined, and `a` is an error for want of a value.
+
+### The Names Are in Scope in the Value
+
+`{x y}: f(x)` does not take `x` from outside. As with
+[`{x: x}`](#block-field-names-shadow-outer-bindings--x-x-is-always-self-reference),
+the names that a declaration declares are visible in its own value, so this `x`
+is the one being declared, and using it goes round for ever:
+
+```eu,fails
+# WRONG — x is the result, not the parameter
+step({ x y }): { {x y}: { x: x + 1, y: y } }
+moved: step({ x: 1, y: 2 })
+```
+
+Give the outer value a name that the pattern does not declare:
+
+```eu
+step(p): { {x y}: { x: p.x + 1, y: p.y } }
+moved: step({ x: 1, y: 2 })     # => { x: 2, y: 2 }
+```
+
+Steps of a monadic block are different: `{ :let x: 1 {y}: { y: x } }` reads the
+`x` of the step before, as each step sees only what came earlier.
 
 ---
 

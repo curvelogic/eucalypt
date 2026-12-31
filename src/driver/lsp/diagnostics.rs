@@ -114,6 +114,7 @@ fn error_range(error: &ParseError) -> TextRange {
         | ParseError::EmptyDeclarationBody { range }
         | ParseError::MalformedDeclarationHead { range }
         | ParseError::InvalidFormalParameter { range, .. }
+        | ParseError::InvalidPattern { range }
         | ParseError::InvalidOperatorName { range, .. }
         | ParseError::InvalidPropertyName { range, .. }
         | ParseError::SurplusContent { range }
@@ -152,6 +153,7 @@ fn error_message(error: &ParseError) -> String {
         ParseError::MissingDeclarationColon { .. } => "missing colon in declaration".to_string(),
         ParseError::MalformedDeclarationHead { .. } => "malformed declaration head".to_string(),
         ParseError::InvalidFormalParameter { .. } => "invalid formal parameter".to_string(),
+        ParseError::InvalidPattern { .. } => "invalid pattern in declaration head".to_string(),
         ParseError::InvalidOperatorName { .. } => "invalid operator name".to_string(),
         ParseError::InvalidPropertyName { .. } => "invalid property name".to_string(),
         ParseError::SurplusContent { .. } => "unexpected content after expression".to_string(),

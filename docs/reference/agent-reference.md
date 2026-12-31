@@ -65,11 +65,28 @@ c-string for that.
 | Cons destructure | `f([h : t]): expr` | Single param, head/tail split |
 | Juxtaposed list | `f[a, b]: expr` | Sugar for `f([a, b]): expr` |
 | Juxtaposed block | `f{x y}: expr` | Sugar for `f({x y}): expr` |
+| List pattern | `[a, b]: expr`, `[h : t]: expr` | A name for each part of a value |
+| Block pattern | `{x y: name}: expr` | A name for each field given |
 | Binary operator | `(l op r): expr` | Symbolic name required |
 | Prefix operator | `(op x): expr` | Unary prefix |
 | Postfix operator | `(x op): expr` | Unary postfix |
 
 **Top-level unit**: the file itself is an implicit block without braces.
+
+**Taking a value apart**: a list or block pattern as the head of a declaration
+declares each of its names, in a file, a block or a step of a monadic block.
+Patterns nest and `_` declares nothing, as in parameters.
+
+```eu
+[low, high]: [1, 10]
+{ x y: { z } }: { x: 1, y: { z: 2 } }     # x: 1, z: 2
+squares: { :for [a, b]: [[1, 2], [3, 4]] }.(a * b)   # => [2, 12]
+```
+
+The value is evaluated once at most, and only when a name is used. Metadata
+goes to every name (`` ` :suppress ``), but `type:` is that of the value, and
+`target:`, `precedence:`, `associates:` and `monad:` are errors. The names are
+in scope in the value: `{x y}: f(x)` refers to its own `x` (see 5.21).
 
 ### 1.3.1 Idiot Brackets
 
@@ -1966,14 +1983,15 @@ Only suppress a binding you do not reference elsewhere. To hide values
 you *do* reference, group them in a suppressed block and look up members
 from it.
 
-### 5.21 Cons Pattern Only Valid in Function Parameters
+### 5.21 Patterns: Where They Are Valid, and What They Shadow
 
-The `[h : t]` destructuring pattern is only valid in a **function
-parameter position**. In a list expression the colon is an error:
+A pattern such as `[h : t]` is valid only as a **function parameter** or as
+the **head of a declaration**. In a list expression the colon is an error:
 
 ```eu
-# VALID — cons pattern in function parameter
+# VALID — a parameter, and the head of a declaration
 first-of([h : t]): h
+[one : more]: [1, 2, 3]
 ```
 
 ```eu,fails
@@ -1991,6 +2009,24 @@ In expressions, use the `‖` cons operator or `cons` prelude function:
 ```eu
 built: 1 ‖ [2, 3]        # => [1, 2, 3]
 also: cons(1, [2, 3])     # => [1, 2, 3]
+```
+
+One space decides what a pattern head is: `f[k, v]: e` defines the function
+`f`, and `f [k, v]: e` is `f`, left over from what comes before, and then a
+declaration of `k` and `v`.
+
+A pattern's names are in scope in the value, as any declaration's name is, so
+take apart something with another name:
+
+```eu,fails
+# WRONG — the x in the value is the one being declared
+move({ x y }): { {x y}: { x: x + 1, y: y } }
+```
+
+```eu
+# RIGHT
+move(p): { {x y}: { x: p.x + 1, y: p.y } }
+moved: move({ x: 1, y: 2 })     # => { x: 2, y: 2 }
 ```
 
 ### 5.22 Prefer `when` Over `if` for Conditional Transforms

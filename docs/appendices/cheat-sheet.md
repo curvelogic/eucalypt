@@ -94,6 +94,8 @@ x: 42 # inline comment
 | Block rename | `f({x: a  y: b}): expr` | Destructures with renamed bindings |
 | List pattern | `f([a, b, c]): expr` | Destructures fixed-length list |
 | Cons pattern | `f([h : t]): expr` | Destructures head and tail of list |
+| Names for the items of a list | `[a, b]: expr`, `[h : t]: expr` | Declares `a` and `b`, or `h` and `t` |
+| Names for the fields of a block | `{x y: name}: expr` | Declares `x`, and field `y` as `name` |
 | Binary operator | `(l op r): expr` | Infix operator |
 | Prefix operator | `(op x): expr` | Unary prefix |
 | Postfix operator | `(x op): expr` | Unary postfix |
@@ -166,7 +168,8 @@ result: ⟦ a: ma  b: mb ⟧.(a + b)  # => 3
 ```
 
 All declarations are bind steps whose names are in scope for later declarations
-and the return expression.  The return expression follows the closing bracket (or
+and the return expression, and may have a pattern in place of the name
+(`[a, b]: action`).  The return expression follows the closing bracket (or
 block) as `.name`, `.(expr)`, or `.[list]`.
 
 **Restrictions:** monad brackets **cannot be empty** (at least one

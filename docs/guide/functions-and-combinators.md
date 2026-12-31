@@ -284,6 +284,10 @@ result: combine({x: 10}, [3, 7])
 result: 20
 ```
 
+The same patterns can stand in place of the name of a declaration, to name the
+parts of a value: `[a, b]: pair`. See
+[Taking a Value Apart](blocks-and-declarations.md#taking-a-value-apart).
+
 ## Functions are Values
 
 Functions are first-class values. They can be passed as arguments,

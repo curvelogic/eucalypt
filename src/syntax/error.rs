@@ -110,6 +110,7 @@ fn rowan_error_range(error: &RowanParseError) -> Option<rowan::TextRange> {
         | EmptyDeclarationBody { range }
         | MalformedDeclarationHead { range }
         | InvalidFormalParameter { range, .. }
+        | InvalidPattern { range }
         | InvalidOperatorName { range, .. }
         | InvalidPropertyName { range, .. }
         | SurplusContent { range }

@@ -2661,3 +2661,107 @@ x: 1 +• 2 +# 3 +` 4
       (operator)
       (literal
         (number)))))
+
+================================================================================
+A list, cons or block pattern as a declaration's head (eu-jnam)
+================================================================================
+
+[a, b]: xs
+[h : t]: xs
+{x y: [_, 'q']}: r
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (declaration_head
+      (list_pattern
+        declares: (identifier)
+        declares: (identifier)))
+    (soup
+      (name
+        (identifier))))
+  (declaration
+    (declaration_head
+      (cons_pattern
+        declares: (identifier)
+        declares: (identifier)))
+    (soup
+      (name
+        (identifier))))
+  (declaration
+    (declaration_head
+      (block_pattern
+        declares: (identifier)
+        (block_pattern_field
+          reads: (identifier)
+          (list_pattern
+            declares: (identifier)
+            declares: (quoted_identifier)))))
+    (soup
+      (name
+        (identifier)))))
+
+================================================================================
+One space makes a pattern a head and not a parameter (eu-jnam)
+================================================================================
+
+a: b [c]: d
+e: f[1] g[h]: h
+i: { # note
+  j: k {l}: m }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (declaration_head
+      (identifier))
+    (soup
+      (name
+        (identifier))))
+  (declaration
+    (declaration_head
+      (list_pattern
+        declares: (identifier)))
+    (soup
+      (name
+        (identifier))))
+  (declaration
+    (declaration_head
+      (identifier))
+    (soup
+      (list_application
+        (name
+          (identifier))
+        (list_argument
+          (soup
+            (literal
+              (number)))))))
+  (declaration
+    (declaration_head
+      (identifier)
+      (list_param
+        (identifier)))
+    (soup
+      (name
+        (identifier))))
+  (declaration
+    (declaration_head
+      (identifier))
+    (soup
+      (block
+        (comment)
+        (declaration
+          (declaration_head
+            (identifier))
+          (soup
+            (name
+              (identifier))))
+        (declaration
+          (declaration_head
+            (block_pattern
+              declares: (identifier)))
+          (soup
+            (name
+              (identifier))))))))

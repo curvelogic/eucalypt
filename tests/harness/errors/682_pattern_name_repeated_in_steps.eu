@@ -1,0 +1,2 @@
+"Each step of a monadic block has names of its own."
+pairs: { :for [x, y]: [[1, 2]], {y}: [{ y: 3 }] }

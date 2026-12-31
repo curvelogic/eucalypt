@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/685_pattern_as_target
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/685_pattern_as_target.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/685_pattern_as_target.eu:2:18
+help-lines: 0
+note-lines: 2
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: 'target' metadata cannot apply to a declaration that takes a value apart
+  ┌─ tests/harness/errors/685_pattern_as_target.eu:2:18
+  │
+2 │ ` { doc: "both", target: :main }
+  │                  ^^^^^^
+  │
+  = a symbol that is no other metadata, such as `` ` :main ``, is the name of a target
+  = this metadata is for one name; declare the whole value under a name, put the metadata there, and take that apart: `` ` {…} pair: …  [a, b]: pair ``

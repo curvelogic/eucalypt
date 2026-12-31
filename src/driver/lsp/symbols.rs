@@ -17,11 +17,40 @@ use super::diagnostics::LineIndex;
 pub fn document_symbols(source: &str, unit: &Unit) -> Vec<DocumentSymbol> {
     let lines = &LineIndex::new(source);
     unit.declarations()
-        .filter_map(|decl| declaration_symbol(lines, &decl))
+        .flat_map(|decl| declaration_symbols(lines, &decl))
         .collect()
 }
 
-/// Convert a declaration to a document symbol, recursing into nested blocks.
+/// Convert a declaration to document symbols: one, but for a pattern, which has
+/// one for each name in it. What is nested in its value goes under the first.
+fn declaration_symbols(lines: &LineIndex, decl: &Declaration) -> Vec<DocumentSymbol> {
+    let kind = decl.head().map(|head| head.classify_declaration());
+    if !matches!(kind, Some(DeclarationKind::Destructure(_))) {
+        return declaration_symbol(lines, decl).into_iter().collect();
+    }
+    let mut children = Some(nested_block_symbols(lines, decl)).filter(|c| !c.is_empty());
+    let names = super::scope::declared_names(decl);
+    names
+        .iter()
+        .map(|name| {
+            #[allow(deprecated)]
+            DocumentSymbol {
+                name: super::scope::name_text(name)
+                    .unwrap_or_default()
+                    .to_string(),
+                detail: None,
+                kind: SymbolKind::PROPERTY,
+                tags: None,
+                deprecated: None,
+                range: lines.range(decl.syntax().text_range()),
+                selection_range: lines.range(name.text_range()),
+                children: children.take(),
+            }
+        })
+        .collect()
+}
+
+/// Convert a declaration of one name to a document symbol, recursing into nested blocks.
 fn declaration_symbol(lines: &LineIndex, decl: &Declaration) -> Option<DocumentSymbol> {
     let head = decl.head()?;
     let kind = head.classify_declaration();
@@ -72,7 +101,7 @@ fn declaration_symbol(lines: &LineIndex, decl: &Declaration) -> Option<DocumentS
                 Some("bracket block def".to_string()),
             )
         }
-        DeclarationKind::MalformedHead(_) => return None,
+        DeclarationKind::Destructure(_) | DeclarationKind::MalformedHead(_) => return None,
     };
 
     let range = lines.range(decl.syntax().text_range());
@@ -139,7 +168,7 @@ fn nested_block_symbols(lines: &LineIndex, decl: &Declaration) -> Vec<DocumentSy
 fn block_symbols(lines: &LineIndex, block: &Block) -> Vec<DocumentSymbol> {
     block
         .declarations()
-        .filter_map(|decl| declaration_symbol(lines, &decl))
+        .flat_map(|decl| declaration_symbols(lines, &decl))
         .collect()
 }
 
@@ -225,5 +254,18 @@ mod tests {
         let unit = parse.tree();
         let symbols = document_symbols(source, &unit);
         assert_eq!(symbols[0].detail.as_deref(), Some("1 parameter"));
+    }
+
+    #[test]
+    fn a_pattern_gives_a_symbol_for_each_name() {
+        let source = "{x k: [a, _]}: { inner: 1 }\nb: { [h : t]: r }\n";
+        let symbols = document_symbols(source, &parse_unit(source).tree());
+        let names: Vec<&str> = symbols.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["x", "a", "b"]);
+        let start = symbols[1].selection_range.start;
+        assert_eq!((start.line, start.character), (0, 7));
+        let within = symbols[2].children.as_ref().expect("should have children");
+        let names: Vec<&str> = within.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["h", "t"]);
     }
 }
