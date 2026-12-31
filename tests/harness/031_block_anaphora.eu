@@ -40,6 +40,70 @@ outer-scope: {
   ζ: [1, 2, 3] map({k: •}.(n + k)) //= [11, 12, 13]
 }
 
-RESULT: [unnumbered, numbered, lambdas, with-expr-anaphora, outer-scope]
+id-bind(m, k): k(m)
+id-return(v): v
+
+for-double: { :for x: • }.(x * 2)
+let-chain: { :let x: • y: x + 1 }.(y * 2)
+for-pairs: { :for x: •0 y: •1 }.[x, y]
+for-implicit: { :for x: • }
+for-plus: { :for x: [1, 2] }.(x + •)
+random-inc: { :random x: • }.(x + 1)
+explicit-id: { { :monad bind: id-bind return: id-return } x: • }.(x * 2)
+
+` "A monadic block with a • is a function, whatever its monad (eu-ajg3q)"
+monadic: {
+  α: for-double[1, 2, 3] //= [2, 4, 6]
+  β: let-chain(3) //= 8
+  γ: for-pairs([1, 2], [:a]) //= [[1, :a], [2, :a]]
+  δ: for-implicit[1, 2] //= [{ x: 1 }, { x: 2 }]
+  ε: for-plus(10) //= [11, 12]
+  ζ: random.eval(random-inc(random.return(4)), random.stream(42)) //= 5
+  η: explicit-id(3) //= 6
+  θ: [[1], [2, 3]] map({ :for x: • }.(x * 2)) //= [[2], [4, 6]]
+}
+
+outer: { g: { :for x: • }.(x * 2) h: 1 }
+to-right: { y: 1 }.{ :let z: y + • }
+y-block: { y: 1 }
+to-right-dynamic: y-block.{ :let z: y + • }
+
+` "The function is the monadic block, not a block around it or inside it"
+monadic-scope: {
+  α: outer.g[1, 2] //= [2, 4]
+  β: outer.h //= 1
+  γ: to-right(3) //= { z: 4 }
+  δ: to-right-dynamic(3) //= { z: 4 }
+  ε: { :for x: [1, 2] }.({ k: x + • }) map(_(5)) //= [{ k: 6 }, { k: 7 }]
+}
+
+for-sums: { :for [a, b]: • }.(a + b)
+for-parts: { :for {a b: c}: • }
+for-tails: { :for [h : t]: • }.[h, t]
+return-part: { :for [a, b]: [[1, 2]] }.(a + b + •)
+step-part: { :for [a, b]: [[1, 2], [3, 4]] c: [a + •] }.(b + c)
+two-patterns: { :for [a, b]: •1 {c}: •0 }.[a, b, c]
+add-to-parts: { add([a, b]): a + b + • }
+
+` "A pattern does not come between a • and its block"
+monadic-patterns: {
+  α: for-sums[[1, 2], [3, 4]] //= [3, 7]
+  β: for-parts[{ a: 1 b: 2 }] //= [{ a: 1 c: 2 }]
+  γ: for-tails[[1, 2, 3]] //= [[1, [2, 3]]]
+  δ: return-part(5) //= [8]
+  ε: step-part(5) //= [8, 12]
+  ζ: two-patterns([{ c: 3 }], [[1, 2]]) //= [[1, 2, 3]]
+  η: add-to-parts(1).add[2, 3] //= 6
+}
+
+RESULT: [ unnumbered
+        , numbered
+        , lambdas
+        , with-expr-anaphora
+        , outer-scope
+        , monadic
+        , monadic-scope
+        , monadic-patterns
+        ]
           all(all-true? ∘ values)
           then(:PASS, :FAIL)

@@ -119,6 +119,22 @@ implicit return has a field for each of them:
 # => { width: 2, height: 3, area: 6 }
 ```
 
+### Block anaphora
+
+A monadic block that contains a [block anaphor](anaphora.md#block-anaphora),
+in a step or in its return expression, is a function, as a plain block is:
+
+```eu
+doubles: { :for x: • }.(x * 2)
+a: doubles([1, 2, 3])                       # => [2, 4, 6]
+sums: { :for [x, y]: • }.(x + y)
+b: sums([[1, 2], [3, 4]])                   # => [3, 7]
+c: { :for x: •0, y: •1 }.[x, y]([1], [2])   # => [[1, 2]]
+```
+
+As with plain blocks, one with its own `•` cannot be inside another with its
+own.
+
 ### Block metadata forms
 
 Several syntax forms are available for monadic blocks:

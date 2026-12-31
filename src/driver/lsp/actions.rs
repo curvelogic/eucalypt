@@ -663,7 +663,9 @@ fn collect_let_block_toggle_actions(actions: &mut Actions, block: &Block, resolv
         },
     };
     // A `:let` block does not keep the metadata of what it declares, nor
-    // `_`, and `•` in it does not make it a function.
+    // `_`. With a `•`, both blocks are functions, but a `.name` after a plain
+    // one looks in the function, and after a `:let` one it is what that
+    // function returns.
     let is_lost = |declaration: &Declaration| {
         let name = property_name(declaration);
         declaration.meta().is_some() || name.is_some_and(|n| n.text() == "_")
@@ -945,8 +947,11 @@ mod tests {
             // What a `:let` block does not keep.
             "x: { ` :suppress a: 1 b: 2 }\n",
             "x: { _: 1 b: 2 }\n",
+            // Block anaphora.
             "x: { a: • }\n",
             "x: { a: \"{•1}\" }\n",
+            "x: { a: • b: a + 1 }.b(2)\n",
+            "x: { :let a: • b: a + 1 }.b(2)\n",
             "x: { a: { ` { target: :foo } b: 1 } }\n",
             "x: { a: { c: { ` :target b: 1 } } }\n",
             "x: { a: { ` m b: 1 } }\n",

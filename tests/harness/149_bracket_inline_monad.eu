@@ -6,6 +6,9 @@
 # List monad with inline bind and return (uses free variable mapcat)
 ⌈{}⌉: { :monad bind(m, f): m mapcat(f)  return(v): [v] }
 
+double: ⟦ x: • ⟧.(x * 2)
+sum-with: ⌈ [x, y]: [[1, 2], [3, 4]] ⌉.(x + y + •)
+
 ` :main
 tests: {
 
@@ -20,4 +23,10 @@ tests: {
 
   ` "inline list monad — cartesian product"
   list-product: ⌈ x: [1, 2]  y: [10, 20] ⌉.(x + y) //= [11, 21, 12, 22]
+
+  ` "a bracket block with a block anaphor is a function"
+  anaphor: double(3) //= 6
+
+  ` "and so is one with a pattern and an anaphor in what it returns"
+  anaphor-returned: sum-with(10) //= [13, 17]
 }

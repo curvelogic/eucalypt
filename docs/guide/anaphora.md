@@ -266,6 +266,9 @@ g: { x: • }.(pair-with(x))
 It is to be regarded as a stylistic anti-pattern, use
 alternatives where available.
 
+A [monadic block](monads.md#block-anaphora) with a `•` is a function in the
+same way.
+
 ## String Anaphora
 
 Analogously, Eucalypt's string interpolation syntax allows the use of
