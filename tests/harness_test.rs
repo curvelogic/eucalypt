@@ -8120,6 +8120,13 @@ pub fn test_error_426_array_get_non_finite() {
     run_error_test(&error_opts("426_array_get_non_finite.eu"));
 }
 
+/// `arr.get-or` of an infinite element that is in bounds is an error, not the
+/// default (eu-8kz2i).
+#[test]
+pub fn test_error_426_array_get_or_non_finite() {
+    run_error_test(&error_opts("426_array_get_or_non_finite.eu"));
+}
+
 /// `arr.to-list` of an overflowed element is an error, not 0.
 #[test]
 pub fn test_error_426_array_to_list_non_finite() {

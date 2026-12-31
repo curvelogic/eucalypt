@@ -251,6 +251,17 @@ centre: heights arr.get([1, 1]) //=> 5
 next-to-corner: heights arr.neighbours([0, 0], [[0, 1], [1, 0], [-1, 0], [0, -1]]) //=> [2, 4]
 ```
 
+`arr.get` of a position off the grid is an error. `arr.get-or` gives a
+default instead, and `arr.in-bounds?` says whether a position is on the grid:
+
+```eu
+` :suppress
+heights: arr.of[[1, 2, 3], [4, 5, 6]]
+
+off-edge: heights arr.get-or([2, 0], 0) //=> 0
+on-grid: heights arr.in-bounds?[1, 2] //=> true
+```
+
 `arr.of` builds a grid from a list of rows and `arr.to-nested` gives the
 rows back; `arr.swap` and `arr.put` exchange or replace whole rows, and
 `arr.stack` and `arr.concat` join grids (see the

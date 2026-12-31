@@ -492,6 +492,8 @@
     "arr": {
       "functions": [
         "fold",
+        "get-or",
+        "in-bounds?",
         "map",
         "map-indexed",
         "neighbours",

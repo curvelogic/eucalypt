@@ -1168,6 +1168,9 @@ m: arr.of[[1, 2, 3], [4, 5, 6]]       # shape [2, 3]
 m arr.dim(0)                          # => 2
 # elements are floats (also m !! [1, 0])
 m arr.get[1, 0]                       # => 4.0
+# out of bounds, or the wrong number of coordinates: the default, not an error
+m arr.get-or([2, 0], 0)               # => 0
+m arr.in-bounds?[2, 0]                # => false
 # row 1, as a rank-1 array
 m arr.slice(0, 1) arr.to-nested       # => [4, 5, 6]
 # replace row 1 (inverse of slice)
