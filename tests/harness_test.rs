@@ -7496,6 +7496,14 @@ pub fn test_error_404_dbg_lazy_number() {
     run_error_test(&error_opts("404_dbg_lazy_number.eu"));
 }
 
+/// `▶` traces the operand beside it, not the operator expression that
+/// follows: it binds more tightly than all but lookups and calls
+/// (eu-xind0.32).
+#[test]
+pub fn test_error_670_dbg_binds_tightly() {
+    run_error_test(&error_opts("670_dbg_binds_tightly.eu"));
+}
+
 /// `▶` on an interpolated string (a boxed string with a lazy payload)
 /// prints the value, not `<string>` (eu-skjmb).
 #[test]

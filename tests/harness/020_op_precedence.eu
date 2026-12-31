@@ -126,4 +126,19 @@ unary-after-infix: {
 
 but: ! false
 
-RESULT: (checks.pass ∧ unary-ops.pass ∧ unary-prec.pass ∧ unary-after-infix.pass) then(:PASS, :FAIL)
+` "Unary minus binds more tightly than the products, sums and comparisons,
+and less tightly than `^` and `!!` (eu-xind0.32)."
+unary-minus: {
+  y: 5
+  results: [ ∸ 2 + 3
+           , 2 * ∸ 3 + 1
+           , ∸ 7 / 2
+           , ∸ 2 ^ 2
+           , 10 ^ ∸ 2 * 100
+           , ∸ [3, 4] !! 0
+           ]
+
+  pass: results = [1, -5, -4, -4, 1.0, -3] ∧ ∸ y < 3 ∧ ∸ y = -5
+}
+
+RESULT: (checks.pass ∧ unary-ops.pass ∧ unary-prec.pass ∧ unary-after-infix.pass ∧ unary-minus.pass) then(:PASS, :FAIL)

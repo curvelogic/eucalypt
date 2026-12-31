@@ -25,6 +25,7 @@ U+2216, not `\`; `∣` is U+2223, not `|`; `‖` is U+2016, not `||`.
 | 90 | `:lookup`, `:call` | `b.k` | left | Look up the name `k` in block `b`, or evaluate an expression in its scope |
 | 90 | `:lookup`, `:call` | `f(x)` | left | Call `f`, with no space before the bracket; also `f[x]` and `f{x: 1}` |
 | 90 | `:lookup`, `:call` | `a ~ k` | left | Safe key lookup: the value at key `k` (such as `:name`) if `a` is a block that contains it, else null. Null-propagating for chained navigation |
+| 89 |  | `▶ v` | prefix | Debug-trace a value or function. On a value, prints it to stderr and returns it unchanged. On a function, returns a wrapped version that traces each output, so `▶ f` can replace `f` in a pipeline. Binds tightly: `▶ x + 1` prints `x`. See also `dbg` |
 | 88 | `:bool-unary` | `x ✓` | postfix | `true` if `x` is not null, `false` otherwise. Postfix not-null check operator |
 | 88 | `:bool-unary` | `! b` | prefix | Not `b`, toggle boolean |
 | 88 | `:bool-unary` | `¬ b` | prefix | Not `b`, toggle boolean |
@@ -33,6 +34,7 @@ U+2216, not `\`; `∣` is U+2223, not `|`; `‖` is U+2016, not `||`.
 | 88 | `:bool-unary` | `f ; g` | left | Return composition of `f` then `g` |
 | 85 | `:exp` | `l ^ r` | right | Raise `l` to the power `r`; an integer base with a non-negative integer exponent gives an integer, or a numeric-overflow error when the result is out of range; a negative exponent gives a float, and a zero base with a negative exponent is an error |
 | 85 | `:exp` | `l !! n` | left | Return `n`th item of list `l` if it exists, otherwise error. For arrays, `n` must be a coordinate list (e.g. `[row, col]`) and !! delegates to `arr.get` |
+| 82 |  | `∸ n` | prefix | Unary minus; negate. Binds more tightly than `*`, but less tightly than `^`, so `∸ 2 ^ 2` is -4 |
 | 80 | `:prod` | `l * r` | left | Multiplies `l` and `r`. For numbers, both must be numeric. For arrays, performs element-wise multiplication; one operand may be a scalar |
 | 80 | `:prod` | `l / r` | left | Floor division of `l` by `r` for numbers (rounds toward negative infinity; always returns integer). For arrays, performs element-wise division; one operand may be a scalar |
 | 80 | `:prod` | `l ÷ r` | left | Precise division of `l` by `r`; returns exact result |
@@ -54,9 +56,7 @@ U+2216, not `\`; `∣` is U+2223, not `|`; `‖` is U+2016, not `||`.
 | 50 | `:cmp` | `l ≤ r` | left | `true` if `l` is less than or equal to `r`. Works on numbers, strings, symbols, and datetimes |
 | 50 | `:cmp` | `l >= r` | left | `true` if `l` is greater than or equal to `r`. Works on numbers, strings, symbols, and datetimes |
 | 50 | `:cmp` | `l ≥ r` | left | `true` if `l` is greater than or equal to `r`. Works on numbers, strings, symbols, and datetimes |
-| 50 | `:cmp` | `∸ n` | prefix | Unary minus; negate |
 | 50 | `:cmp` | `-> k` | prefix | Const; return single arg function that always returns `k` |
-| 50 | `:cmp` | `▶ v` | prefix | Debug-trace a value or function. On a value, prints it to stderr and returns it unchanged. On a function, returns a wrapped version that traces each output, so `▶ f` can replace `f` in a pipeline. See also `dbg` |
 | 50 | `:cmp` | `a ⊆ b` | left | True if set `a` is a subset of set `b`, as `a set.subset?(b)` |
 | 50 | `:cmp` | `a ⊇ b` | left | True if set `a` is a superset of set `b`, as `b set.subset?(a)` |
 | 45 | `:append` | `l << r` | left | Deep merge block `r` on top of `l`, merging nested blocks, not lists |
