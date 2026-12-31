@@ -1,5 +1,7 @@
 # Operators and Identifiers
 
+<!-- description: Normal and operator identifiers, scope rules, single-quote identifiers, and prefix operators -->
+
 Eucalypt distinguishes two different types of identifier, *normal*
 identifiers, like `x`, `y`, `α`, `א`, `ziggety-zaggety`, `zoom?`, and
 *operator identifiers* like `*`, `@`, `&&`, `∧`, `∘`, `⊙⊙⊙`, `<>` and

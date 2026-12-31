@@ -1,5 +1,7 @@
 # Agent Reference
 
+<!-- description: Dense reference for AI coding agents: syntax, prelude functions, pipeline patterns, and common pitfalls -->
+
 Dense, example-heavy reference for AI coding agents working with
 Eucalypt. All content verified against source. See the
 [guide chapters](../guide/blocks-and-declarations.md) for narrative

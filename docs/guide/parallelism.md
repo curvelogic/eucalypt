@@ -1,5 +1,7 @@
 # Parallel Evaluation
 
+<!-- description: Experimental: `par-map` and related functions, which share work between processes on macOS and Linux -->
+
 > **HIGHLY EXPERIMENTAL.** This feature is new, and its semantics may change
 > without notice in a future release.
 >
@@ -146,4 +148,4 @@ par-sum: 12 elements — sequential (below threshold)
 below which `par-*` stays sequential (default 2, i.e. every call with two or
 more elements forks) — a tuning/testing escape hatch for forcing one path or
 the other while investigating, not something ordinary use needs to touch.
-See [Debugging](../development/debugging.md) for the full list.
+See [Debugging](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md) for the full list.

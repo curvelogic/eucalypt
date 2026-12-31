@@ -1,5 +1,7 @@
 # Error Codes
 
+<!-- description: The stable error codes such as `EU-EVAL-TYPE`: what each means, an example, and how to fix it -->
+
 Some eucalypt diagnostics carry a stable code such as `EU-EVAL-TYPE`,
 shown in the diagnostic header (`error[EU-EVAL-TYPE]: ...`) and in the
 `code` field of `--error-format json` output. A code is stable across
@@ -7,19 +9,16 @@ releases: once assigned, it identifies the same category of problem even
 if the wording of the message changes, so it is safe to match on in
 scripts, editor integrations, or your own notes.
 
-Not every diagnostic has a code yet — codes are being added
-incrementally, category by category. A diagnostic without a code is
-still fully described by its message, source location, and notes; see
-[Error Messages Guide](error-messages.md) for how to read those.
+**Most errors have no code.** The codes below are the only ones so far. A
+diagnostic without one is still described by its message, source location
+and notes: see the [Error Messages Guide](error-messages.md) for how to read
+those.
 
-Codes are namespaced by area: `EU-<AREA>-<SLUG>`, e.g. `EU-EVAL-TYPE`
-for a runtime evaluation error, `EU-PARSE-*` for a parser error,
-`EU-NAME-*` for name resolution, `EU-TYPE-*` for a type-checker warning.
+A code has the form `EU-<AREA>-<SLUG>`. `EU-EVAL-…` is an error in
+evaluation, and `EU-RENDER-…` one in writing the output.
 
-Look up a code from the command line with `eu error <CODE>`, e.g.
-`eu error EU-EVAL-TYPE` prints the catalogue entry below. This is
-independent of `eu explain <FILES>`, which explains what a run would do
-given input files rather than looking up a code.
+`eu error <CODE>` prints a code's section of this page: `eu error
+EU-EVAL-TYPE`, for example. The case of the code does not matter.
 
 ## Catalogue
 
@@ -259,11 +258,10 @@ a literal block key records no annotation, so there is frequently no span
 to point at.
 
 <!--
-To add a new code: append a `### EU-<AREA>-<SLUG>` section here with
+To add a new code: append a section, headed by the code in backquotes, here with
 "What it means", "Example", and "How to fix it" — positive guidance only,
 no anti-pattern enumeration. Then map the variant to the code in the
 relevant `code()` method (`ExecutionError::code`, and analogous methods
-as they are added for `CoreError`, `ParserError`, `TypeWarning`), and add
-a matching entry to the `CATALOGUE` in `src/driver/error_codes.rs` so
-`eu error <CODE>` can look it up too.
+as they are added for `CoreError`, `ParserError`, `TypeWarning`).
+`eu error <CODE>` prints the section: this page is built into `eu`.
 -->

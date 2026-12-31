@@ -1,5 +1,7 @@
 # Lists and Transformations
 
+<!-- description: List creation, map, filter, foldl/foldr, take/drop, append, concat, sorting, grouping, and infinite lists -->
+
 In this chapter you will learn:
 
 - How to create and deconstruct lists

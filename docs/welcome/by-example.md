@@ -1,5 +1,7 @@
 # Eucalypt by Example
 
+<!-- description: 15 worked examples including format conversion, data extraction, configuration generation, CSV processing, aggregation, and set operations -->
+
 This page presents a collection of worked examples showing how
 eucalypt solves real-world problems. Each example includes the
 problem, the eucalypt code, and the expected output.

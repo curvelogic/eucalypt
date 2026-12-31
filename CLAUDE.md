@@ -103,15 +103,10 @@ Single-generation, stop-the-world, Immix-style mark-region GC over a custom memo
 
 ### Debug Environment Variables
 
-| Variable | Effect |
-|----------|--------|
-| `EU_GC_POISON=1` | Fill swept memory with `0xDE` poison pattern. Detects use-after-free by checking for poison in `mark()`. Also enables hole verification in the bump allocator. |
-| `EU_GC_VERIFY=1` | After each GC mark phase, re-traverse from roots and verify no reachable objects were missed. Panics if any unmarked-but-reachable objects are found, or if marking meets a stale forwarded pointer: any forwarded header in a non-evacuating collection; in an evacuating one, a header this collection did not mark, or one outside its candidate blocks. |
-| `EU_GC_VERIFY=2` | Full multi-checkpoint structural verification: header validity, pointer validity, line consistency (post-mark), forwarding pointer lifecycle (post-evacuate/update), and block list integrity (post-sweep). After the update phase of an evacuating collection it also traverses from the roots and panics on any reference still pointing at a forwarded (old) copy; this is the full check for missed updates, and level 1 is a cheaper backstop (`docs/development/gc-implementation.md`, "Verifying forwarding"). Level 2 implies level 1. |
-| `EU_GC_INTRINSIC_COLLECT=N` | Collect (retiring the head and overflow blocks first, sweeping every block after) at every `N`th point where a `Rooted` built-in may be collected: each allocation it makes through `Cx`, and each evaluation it asks for. `1` collects at every one, `0` and unset at none. Also panics when one builder makes more than 1,024 allocations. Combine with `EU_GC_STRESS=1 EU_GC_POISON=1`. |
-| `EU_ERROR_TRACE_DUMP=1` | Dump full env trace and stack trace Smid details as diagnostic notes on every execution error. Useful for debugging which source locations are available at error time. |
-| `EU_IO_TRACE=1` | Trace all `io.shell` and `io.exec` commands to stderr before execution. Shows the command string and whether stdin is piped. |
-| `EU_PREDECODE=0` | Opt out of pre-decoded dispatch within the bytecode engine, selecting the byte-dispatch path instead (lever a, eu-2sa6.13). Pre-decoded dispatch is the **default** since Phase 2 (eu-vcr8) — unset or `EU_PREDECODE=1` selects it. The byte-dispatch path is retained through a soak period (CI job `test-byte-dispatch-baseline`) before Phase 3 deletes it. |
+`docs/development/debugging.md` ("Environment Variables") lists every one, with
+what it checks and which to combine. For a collector or built-in bug start with
+`EU_GC_STRESS=1 EU_GC_VERIFY=2 EU_GC_POISON=1`; for a missing source location,
+`EU_ERROR_TRACE_DUMP=1`.
 
 The crash signal handler (SIGSEGV/SIGBUS diagnostics) is always active and has no environment variable — it installs unconditionally in `main()`.
 
@@ -123,18 +118,8 @@ The crash signal handler (SIGSEGV/SIGBUS diagnostics) is always active and has n
 
 Use `eu dump <phase>` to inspect intermediate representations at each pipeline stage. These are the **primary tool** for investigating compiler and core expression issues — do NOT add temporary debug prints.
 
-| Command | Shows |
-|---------|-------|
-| `eu dump ast <file>` | Parsed syntax tree |
-| `eu dump desugared <file>` | Core expression after desugaring |
-| `eu dump cooked <file>` | Core expression after operator precedence resolution |
-| `eu dump split <file>` | Core expression after SCC-based LetRec splitting |
-| `eu dump inlined <file>` | Core expression after namespace hoisting + inlining |
-| `eu dump pruned <file>` | Core expression after dead code elimination |
-| `eu dump demands <file>` | Core expression annotated with demand analysis results |
-| `eu dump reflatten <file>` | Core expression after re-flattening nested Let scopes |
-| `eu dump stg <file>` | Compiled STG syntax |
-| `eu dump runtime <file>` | Runtime globals |
+The phases, in order, are listed in `docs/development/debugging.md` ("Dump
+Commands"); `eu dump --help` lists them too.
 
 Add `--debug-format` for the Rust Debug representation (shows full structure including de Bruijn indices), or `--embed` for eucalypt source representation.
 

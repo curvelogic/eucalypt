@@ -1,52 +1,108 @@
 #!/usr/bin/env bash
-# Generate llms-full.txt by concatenating all user-facing documentation
-# into a single markdown file for AI agents and coding assistants.
+# Generate the two files that give AI agents the user documentation:
 #
-# Reads docs/SUMMARY.md to discover all documentation pages and
-# concatenates them in order with --- separators.
+#   llms.txt       an index: a link to each page, with its description
+#   llms-full.txt  the text of every page
 #
-# Usage: ./scripts/generate-llms-full.sh [output-path]
-# Default output: docs/llms-full.txt
+# docs/SUMMARY.md gives the pages, their order and the sections. A page's
+# description is its own comment, `<!-- description: ... -->`, on one line.
+#
+# Usage: ./scripts/generate-llms-full.sh [output-directory]
+# Default output directory: docs
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DOC_DIR="$(cd "$SCRIPT_DIR/../docs" && pwd)"
-OUTPUT="${1:-$DOC_DIR/llms-full.txt}"
+OUT_DIR="${1:-$DOC_DIR}"
+SITE="https://eucalypt.curvelogic.info/docs"
 
-# Extract all .md file paths from SUMMARY.md (relative to docs/)
-# Matches patterns like [Title](path/to/file.md)
-files=$(sed -n 's/.*](\([^)]*\.md\)).*/\1/p' "$DOC_DIR/SUMMARY.md")
+# "# Heading" for a section and "Title|path.md" for a page, in order
+entries=$(sed -n -e '/^# Summary$/d' -e '/^# /p' \
+    -e 's/.*\[\(.*\)\](\([^)]*\.md\)).*/\1|\2/p' "$DOC_DIR/SUMMARY.md")
+
+failed=false
+while IFS='|' read -r _ page; do
+    [ -n "$page" ] || continue
+    if [ ! -f "$DOC_DIR/$page" ]; then
+        echo "error: docs/SUMMARY.md lists $page, which does not exist" >&2
+        failed=true
+    elif ! grep -q '^<!-- description: .* -->$' "$DOC_DIR/$page"; then
+        echo "error: docs/$page has no <!-- description: ... --> line" >&2
+        failed=true
+    fi
+done <<< "$entries"
+if [ "$failed" = true ]; then
+    exit 1
+fi
+
+index_entry() {
+    local title=$1 page=$2 url description
+    url=${page%.md}/
+    url=${url%index/}
+    # The first page is the front page
+    if [ "$page" = welcome/index.md ]; then
+        url=
+    fi
+    description=$(sed -n 's/^<!-- description: \(.*\) -->$/\1/p' "$DOC_DIR/$page")
+    echo "- [$title]($SITE/$url): $description"
+}
 
 {
-    echo "# Eucalypt - Complete Documentation"
-    echo ""
-    echo "> This file contains the complete eucalypt documentation concatenated"
-    echo "> into a single file for use by AI agents and coding assistants."
-    echo "> Generated from the eucalypt documentation source."
-    echo ""
+    cat <<'INTRO'
+# Eucalypt
+
+> Eucalypt is a tool and a functional language for generating, templating,
+> rendering and processing structured data formats like YAML, JSON and TOML.
+
+Eucalypt is written in Rust and distributed as a single binary (`eu`).
+It features a concise native syntax for defining data, functions and
+operators, a YAML embedding for in-place manipulation, facilities for
+manipulating blocks and text, an ergonomic command line interface,
+metadata annotations, and a prelude of built-in functions. It uses lazy
+evaluation and purely functional semantics.
+INTRO
+
+    # The pages before the first section go at its head
+    unplaced=""
+    while IFS='|' read -r title page; do
+        if [ -z "$page" ]; then
+            printf '\n#%s\n\n%s' "$title" "$unplaced"
+            unplaced=""
+            in_section=true
+        elif [ -z "${in_section:-}" ]; then
+            unplaced+="$(index_entry "$title" "$page")"$'\n'
+        else
+            index_entry "$title" "$page"
+        fi
+    done <<< "$entries"
+} > "$OUT_DIR/llms.txt"
+
+{
+    cat <<'INTRO'
+# Eucalypt - Complete Documentation
+
+> This file contains the complete eucalypt documentation concatenated
+> into a single file for use by AI agents and coding assistants.
+> Generated from the eucalypt documentation source.
+
+INTRO
 
     first=true
-    for f in $files; do
-        if [ ! -f "$DOC_DIR/$f" ]; then
-            echo "WARNING: $DOC_DIR/$f not found, skipping" >&2
-            continue
-        fi
-
+    while IFS='|' read -r _ page; do
+        [ -n "$page" ] || continue
         if [ "$first" = true ]; then
             first=false
         else
-            echo ""
-            echo "---"
-            echo ""
+            printf '\n---\n\n'
         fi
 
-        # Comments that instruct test-doc-examples.py are not for readers.
-        awk '/^[ \t]*<!--[ \t]*(doctest|notest)/ { skip = 1 }
+        # Descriptions, and the comments that instruct test-doc-examples.py,
+        # are not for readers.
+        awk '/^[ \t]*<!--[ \t]*(description|doctest|notest)/ { skip = 1 }
              !skip
-             /-->/ { skip = 0 }' "$DOC_DIR/$f"
-    done
+             /-->/ { skip = 0 }' "$DOC_DIR/$page"
+    done <<< "$entries"
+} > "$OUT_DIR/llms-full.txt"
 
-} > "$OUTPUT"
-
-echo "Generated $OUTPUT ($(wc -l < "$OUTPUT") lines)"
+echo "Generated $OUT_DIR/llms.txt and $OUT_DIR/llms-full.txt"

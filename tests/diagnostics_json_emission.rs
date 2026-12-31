@@ -197,6 +197,30 @@ fn error_command_prints_catalogue_entry() {
     );
 }
 
+#[test]
+fn error_command_ignores_case() {
+    let run = |code: &str| {
+        Command::new(env!("CARGO_BIN_EXE_eu"))
+            .args(["error", code])
+            .bounded_output()
+    };
+    let lower = run("eu-eval-type");
+    assert!(lower.status.success(), "{lower:?}");
+    assert_eq!(lower.stdout, run("EU-EVAL-TYPE").stdout);
+}
+
+/// Most errors have no code, so an unknown one is answered with those there are.
+#[test]
+fn error_command_lists_the_codes_for_an_unknown_one() {
+    let out = Command::new(env!("CARGO_BIN_EXE_eu"))
+        .args(["error", "EU-NOT-A-CODE"])
+        .bounded_output();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("'EU-NOT-A-CODE'"), "{stderr}");
+    assert!(stderr.contains("EU-RENDER-SHAPE"), "{stderr}");
+}
+
 /// A working directory that has gone keeps its hints in the JSON form.
 #[cfg(target_os = "linux")]
 #[test]

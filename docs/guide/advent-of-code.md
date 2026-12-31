@@ -1,5 +1,7 @@
 # Advent of Code
 
+<!-- description: A cookbook for puzzle solving: per-day targets and tests, parsing input, grids, BFS and Dijkstra with a dict as priority queue, memoisation and dynamic programming, loops and cycle detection, intervals, debugging and performance -->
+
 This chapter is a cookbook for solving [Advent of Code](https://adventofcode.com)
 puzzles in eucalypt: how to lay out a day, parse the input, work with grids,
 search, memoise, iterate, and find out why a solution is slow. Each recipe

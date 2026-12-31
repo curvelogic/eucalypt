@@ -1,5 +1,7 @@
 # Combining Effects: the `do` Monad
 
+<!-- description: IO, random values and state in one `{ :do ... }` block, with the optional `do.eu` library -->
+
 The [`io`](io.md), [`state`](state-monad.md) and
 [`random`](date-time-random.md#random-numbers) monads each solve one problem in
 isolation, but a realistic pipeline often needs all three at once — a

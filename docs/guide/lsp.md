@@ -1,5 +1,7 @@
 # Language Server Protocol (LSP) Support
 
+<!-- description: Editor setup, diagnostics, hover, completion, go-to-definition, inlay hints, and code actions provided by `eu lsp` -->
+
 Eucalypt includes a built-in LSP server for editor integration.
 Start it with `eu lsp`.
 

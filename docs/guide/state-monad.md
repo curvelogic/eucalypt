@@ -1,5 +1,7 @@
 # The State Monad
 
+<!-- description: Threading block-valued state through a sequence of operations with the optional `state.eu` library -->
+
 Eucalypt provides an optional state monad library for threading
 block-valued state through a sequence of operations. Import it with:
 

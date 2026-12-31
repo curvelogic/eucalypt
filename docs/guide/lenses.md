@@ -1,5 +1,7 @@
 # Lenses
 
+<!-- description: What a lens and a traversal are, `view`/`over`/`to-list-of`/`parts-of`, and composing optics with `∘` and `‹›` -->
+
 In this chapter you will learn:
 
 - What a lens is and what problem it solves

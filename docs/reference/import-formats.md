@@ -1,5 +1,7 @@
 # Import Formats
 
+<!-- description: Import scopes, simple and git imports, YAML features (anchors, merge keys, timestamps), and streaming imports -->
+
 Eucalypt supports importing content from other units in a variety of
 ways.
 

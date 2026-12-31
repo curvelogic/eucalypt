@@ -1,5 +1,7 @@
 # Strings and Text
 
+<!-- description: String literals (standard, raw, c-strings), interpolation, format specifiers, string anaphora, and the str namespace -->
+
 In this chapter you will learn:
 
 - The two string literal types (raw and c-strings)

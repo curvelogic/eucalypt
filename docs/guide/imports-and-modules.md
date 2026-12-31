@@ -1,5 +1,7 @@
 # Imports and Modules
 
+<!-- description: Basic imports, scoped imports, named imports, data file imports, git imports, and streaming imports -->
+
 In this chapter you will learn:
 
 - How to import other eucalypt files and data files
