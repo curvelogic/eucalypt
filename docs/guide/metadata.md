@@ -124,6 +124,9 @@ rules:
     name: a
 ```
 
+This is useful for generating CloudFormation, Kubernetes, and other
+tagged YAML formats.
+
 A value can have several layers of metadata, such as the doc string of its
 declaration over a `//`. The outermost layer that has a `tag` gives the tag,
 as `meta` would, and the same goes for `export`. So a documented copy of a
@@ -148,9 +151,6 @@ shown:
   a: 1
 ref: !Ref my-resource
 ```
-
-This is useful for generating CloudFormation, Kubernetes, and other
-tagged YAML formats.
 
 ## Version Assertions
 
