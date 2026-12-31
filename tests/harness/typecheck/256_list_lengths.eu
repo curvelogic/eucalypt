@@ -186,3 +186,6 @@ last-of(x, y): y
 chosen: if(true, [:asc], [])
 joined-with-other: last-of(chosen, [:sideways]) order-by
 joined-with-declared: last-of(chosen, [any-symbol]) order-by
+joined-with-same: last-of(chosen, [:asc]) order-by
+joined-with-two: last-of(chosen, [:asc, :asc]) order-by
+joined-with-mixed: last-of(chosen, [:asc, :sideways]) order-by

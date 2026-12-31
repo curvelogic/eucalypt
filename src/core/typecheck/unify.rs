@@ -812,7 +812,7 @@ fn widen_to_take(
         return false;
     }
     let bound = apply_subst(&subst.types[&id], subst);
-    let found = widen_bound(apply_subst(found, subst));
+    let found = widen_to_join(apply_subst(found, subst), &bound);
     if bound == found || occurs(&id, &found) {
         return false;
     }
@@ -829,6 +829,34 @@ fn widen_to_take(
     };
     subst.insert_found(id, joined);
     true
+}
+
+/// [`widen_bound`], except that an item of the list `found` stays as it is if the
+/// list `bound` takes it only like that: `[:asc]` joins a list that may hold only
+/// `:asc` as that, not as a list of symbols.
+fn widen_to_join(found: Type, bound: &Type) -> Type {
+    let list = as_one_list(bound);
+    let Some(shape) = list.as_ref().and_then(ListShape::of) else {
+        return widen_bound(found);
+    };
+    let item = shape.item();
+    match found {
+        Type::Tuple(types) => Type::Tuple(
+            types
+                .into_iter()
+                .map(|ty| {
+                    let widened = widen_bound(ty.clone());
+                    let stays = is_arg_subtype(&ty, &item) && !is_arg_subtype(&widened, &item);
+                    if stays {
+                        ty
+                    } else {
+                        widened
+                    }
+                })
+                .collect(),
+        ),
+        other => widen_bound(other),
+    }
 }
 
 /// Whether a string or symbol, or the type of a literal one, is part of `ty`.
