@@ -1,0 +1,4 @@
+exit: 1
+stderr: "index 9 out of range for list of length 1"
+stderr-absent: "infinite loop"
+location: 4:13

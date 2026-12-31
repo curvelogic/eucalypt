@@ -1,0 +1,4 @@
+# Error test (eu-oaz72.89): outside test mode, `//=!` stops the run when its
+# left side has a value.
+xs: [1, 2, 3]
+x: xs nth(1) //=! "out of range"

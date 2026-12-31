@@ -22,7 +22,9 @@ use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::machine::crash;
 use crate::eval::machine::cx::Root;
 use crate::eval::machine::interrupt::interrupted;
-use crate::eval::machine::intrinsic::{AbiClosure, IntrinsicMachine, Omission, StgIntrinsic};
+use crate::eval::machine::intrinsic::{
+    AbiClosure, IntrinsicMachine, Omission, Place, StgIntrinsic,
+};
 use crate::eval::machine::metrics::{Clock, Metrics, ThreadOccupation};
 use crate::eval::memory::alloc::ScopedAllocator;
 use crate::eval::memory::array::Array;
@@ -419,6 +421,10 @@ pub struct BcMachineState {
     pub diagnostics: Vec<String>,
     /// The fields that the output left out, in order.
     pub omissions: IndexSet<Omission>,
+    /// The errors that stopped sub-evaluations, each with the frame that its
+    /// failed thunks' holes are over ([`fail_updates`]). Added to only when a
+    /// sub-evaluation fails, which nearly always ends the program too.
+    pub failures: Vec<(RefPtr<BcEnvFrame>, ExecutionError)>,
     /// Metadata stripped by the most recent top-of-stack `Meta` return.
     /// A live heap handle, so it is scanned and pointer-updated with the other roots.
     pub stripped_meta: Option<BcValue>,
@@ -466,6 +472,7 @@ impl BcMachineState {
             allocs: 0,
             diagnostics: Vec::new(),
             omissions: IndexSet::new(),
+            failures: Vec::new(),
             stripped_meta: None,
             profiler: None,
         }
@@ -699,8 +706,9 @@ fn profile_enter_force(state: &mut BcMachineState, heap: &Heap, location: Smid) 
 /// — before the Rust stack unwinds — captures the environment and continuation
 /// stack live at the raise point, so `to_diagnostic` can walk them to recover
 /// the user call site when the error's own Smid is synthetic or points into the
-/// prelude. The wrap is unconditional (a nested sub-evaluation error may be
-/// wrapped twice; the outer traces then win in `to_diagnostic`).
+/// prelude. A nested sub-evaluation error may be wrapped twice; the outer
+/// traces then win in `to_diagnostic`. [`traced_once`] is for where they must
+/// not.
 ///
 /// [`BcMachineState::last_annotation`] rides along as a third element. It is
 /// deliberately *not* a trace frame — it is not a pending call and has no
@@ -725,6 +733,21 @@ fn attach_trace(
             state.inner_user_annotation(view),
         )),
     )
+}
+
+/// [`attach_trace`], unless the error has its traces already. A step raises
+/// such an error only for a thunk that failed earlier ([`hole_error`]), and
+/// the traces of that failure are the ones that say where it was.
+fn traced_once(
+    state: &BcMachineState,
+    view: MutatorHeapView<'_>,
+    e: ExecutionError,
+) -> ExecutionError {
+    if matches!(e, ExecutionError::Traced(..)) {
+        e
+    } else {
+        attach_trace(state, view, e)
+    }
 }
 
 /// Mark the heap pointer embedded in a prepared constant (`Ref::V(native)`),
@@ -991,6 +1014,75 @@ fn change_captures(
     capture.into_string(state.annotation).map(Some)
 }
 
+/// Give every thunk that a failed sub-evaluation was evaluating the error that
+/// stopped it. Called with the sub-run's stack still in place.
+///
+/// Each such thunk's slot holds a black hole, which the `Update` that would
+/// have replaced it is about to be dropped with the stack. An intrinsic may
+/// swallow the error and let the program go on, so the slot can be read again:
+/// left as it is, that would report a cycle where there is none. Evaluating
+/// the thunk again would at best fail in the same way, and a stream would go
+/// on past the record at fault, so the slot gets a hole over a frame listed in
+/// [`BcMachineState::failures`], and [`hole_error`] raises the error listed
+/// with it.
+///
+/// Skipped for an error that no intrinsic may swallow, and where there is no
+/// memory to do it: then the result is `false`.
+fn fail_updates(
+    state: &mut BcMachineState,
+    view: MutatorHeapView<'_>,
+    error: &ExecutionError,
+) -> bool {
+    if !error.is_program_error() {
+        return false;
+    }
+    let live = |cont: &BcContinuation| matches!(cont, BcContinuation::Update { bindings, .. } if bindings.allocated_data().is_some());
+    if !state.stack.iter().any(live) {
+        // The `Update` of the slot forced fired before the error, if it had
+        // one: what it wrote is a value with a part that failed, and that
+        // part's own `Update` would still be here if it had one.
+        return true;
+    }
+    // Without the memory for the frame the holes stay: the program is about
+    // to stop for the same want of it.
+    let Ok(frame) = view.frame_from_value(
+        BcValue::Native(Native::Num(state.failures.len().into())),
+        state.root_env,
+        state.annotation,
+    ) else {
+        return false;
+    };
+    for cont in &mut state.stack {
+        if let BcContinuation::Update {
+            bindings, index, ..
+        } = cont
+        {
+            let hole = BcValue::Closure(BcClosure::new(state.blackhole, frame));
+            // The slot was written when its `Update` was pushed.
+            let _ = BcContinuation::update_slot(bindings, *index, hole);
+        }
+    }
+    // Traced here, where it was raised: a later reader's own trace would put
+    // the error at the reader. A step error already is, a built-in's is not.
+    let error = traced_once(state, view, error.clone());
+    state.failures.push((frame, error));
+    true
+}
+
+/// The error for entering a hole over `env`: the one that its thunk failed
+/// with, if it did ([`fail_updates`]), and otherwise that it needs its own
+/// value.
+#[cold]
+fn hole_error(state: &BcMachineState, env: RefPtr<BcEnvFrame>) -> ExecutionError {
+    state
+        .failures
+        .iter()
+        .find(|(frame, _)| *frame == env)
+        .map_or(ExecutionError::BlackHole(state.annotation), |(_, e)| {
+            e.clone()
+        })
+}
+
 /// Enter a WHNF sub-evaluation: suspend the caller's continuation stack and
 /// stash its `current` value (both become GC roots for the sub-run), seat
 /// `value` as the new `current`, and clear the termination / yield flags.
@@ -1025,6 +1117,29 @@ fn enter_whnf_subrun(state: &mut BcMachineState, value: BcValue) -> bool {
     saved_terminated
 }
 
+/// What a sub-evaluation does when its value is an IO action.
+#[derive(Clone, Copy)]
+enum OnIo {
+    /// Raise an error: its caller needs a pure value.
+    Refuse,
+    /// Return the action, unperformed.
+    Accept,
+}
+
+impl OnIo {
+    fn yield_err_msg(self) -> Option<&'static str> {
+        match self {
+            OnIo::Refuse => {
+                Some("bytecode: thunk evaluation unexpectedly yielded an IO constructor")
+            }
+            OnIo::Accept => None,
+        }
+    }
+}
+
+/// An environment frame, and a slot in it.
+type FrameSlot = (RefPtr<BcEnvFrame>, usize);
+
 /// Exit a WHNF sub-evaluation: pop the stashed `current` and suspended stack
 /// and restore them, then the requested post-run flags.
 ///
@@ -1038,13 +1153,14 @@ fn enter_whnf_subrun(state: &mut BcMachineState, value: BcValue) -> bool {
 /// `post_terminated` / `post_yielded_io` are the flag values the caller wants
 /// after the sub-run (the io path forces a yield; the thunk path restores the
 /// saved flag). `yield_err_msg` is raised if the sub-run itself yielded on an
-/// IO constructor (spec fields / forced thunks must be pure).
+/// IO constructor (spec fields / forced thunks must be pure), unless it is
+/// `None`: then the constructor is the result, as any other value is.
 fn exit_whnf_subrun(
     state: &mut BcMachineState,
     run_result: Result<(), ExecutionError>,
     post_terminated: bool,
     post_yielded_io: bool,
-    yield_err_msg: &'static str,
+    yield_err_msg: Option<&'static str>,
 ) -> Result<BcValue, ExecutionError> {
     let saved_current = state.stash.pop().expect("bytecode whnf stash underflow");
     let saved_stack = state
@@ -1070,13 +1186,13 @@ fn exit_whnf_subrun(
     // Restore-before-propagate: state is now the caller's; only now unwind.
     run_result?;
 
-    if sub_yielded {
-        return Err(ExecutionError::Panic(
+    match yield_err_msg {
+        Some(message) if sub_yielded => Err(ExecutionError::InvalidInput(
             state.annotation,
-            yield_err_msg.to_string(),
-        ));
+            message.to_string(),
+        )),
+        _ => Ok(result),
     }
-    Ok(result)
 }
 
 impl GcScannable for BcMachineState {
@@ -1096,6 +1212,7 @@ impl GcScannable for BcMachineState {
             roots,
             suspended_stacks,
             bif_frames,
+            failures,
             stripped_meta,
             // No heap pointer in any of these.
             terminated: _,
@@ -1163,6 +1280,11 @@ impl GcScannable for BcMachineState {
                 scan_const(r, scope, marker, out);
             }
         }
+        for (frame, _) in failures {
+            if marker.mark(*frame) {
+                out.push(ScanPtr::from_non_null(scope, *frame));
+            }
+        }
         // Metadata held for `take_stripped_meta` is live until collected.
         if let Some(meta) = stripped_meta {
             out.push(ScanPtr::new(scope, meta));
@@ -1180,6 +1302,7 @@ impl GcScannable for BcMachineState {
             roots,
             suspended_stacks,
             bif_frames,
+            failures,
             stripped_meta,
             // No heap pointer in any of these.
             terminated: _,
@@ -1228,6 +1351,11 @@ impl GcScannable for BcMachineState {
         for suspended in suspended_stacks {
             for cont in suspended {
                 cont.scan_and_update(heap);
+            }
+        }
+        for (frame, _) in failures {
+            if let Some(new) = heap.forwarded_to(*frame) {
+                *frame = new;
             }
         }
         if let Some(meta) = stripped_meta {
@@ -3061,7 +3189,7 @@ pub fn handle_op(
             state.current = BcValue::Closure(BcClosure::new(left_off, env));
         }
         Op::BlackHole => {
-            return Err(ExecutionError::BlackHole(state.annotation));
+            return Err(hole_error(state, env));
         }
         Op::App => {
             let flags = read_u8(code, &mut pc);
@@ -3617,7 +3745,7 @@ pub fn handle_op_predecoded(
             state.current = BcValue::Closure(BcClosure::new(instr.a, env));
         }
         Op::BlackHole => {
-            return Err(ExecutionError::BlackHole(state.annotation));
+            return Err(hole_error(state, env));
         }
         Op::App => {
             let (start, len) = instr.pool();
@@ -4293,7 +4421,7 @@ impl<'a> BytecodeMachine<'a> {
                 step(&mut self.state, view, &self.program, &self.decoded)
             };
             if let Err(e) = res {
-                return Err(attach_trace(&self.state, view, e));
+                return Err(traced_once(&self.state, view, e));
             }
         }
 
@@ -4646,7 +4774,7 @@ impl BytecodeMachine<'_> {
             run_result,
             true,
             true,
-            "bytecode: IO spec field evaluation unexpectedly yielded an IO constructor",
+            Some("bytecode: IO spec field evaluation unexpectedly yielded an IO constructor"),
         )
     }
 
@@ -5607,7 +5735,7 @@ impl BcBifContext<'_, '_> {
 
     /// Evaluate `value` to WHNF on a fresh continuation stack, restoring the
     /// caller's stack/current afterwards. Used by `force`.
-    fn run_to_whnf(&mut self, value: BcValue) -> Result<BcValue, ExecutionError> {
+    fn run_to_whnf(&mut self, value: BcValue, io: OnIo) -> Result<BcValue, ExecutionError> {
         // Shared suspend/stash/swap choreography (eu-apn7). `exit_whnf_subrun`
         // restores the caller's stack/current/flags BEFORE propagating a
         // sub-run error, so an intrinsic that swallows the force error resumes
@@ -5623,13 +5751,77 @@ impl BcBifContext<'_, '_> {
             .then(|| profile_location(self.state, self.heap));
         let saved_terminated = enter_whnf_subrun(self.state, value);
         let run_result = self.drive_to_whnf(force_site);
+        self.fail_updates_of(&run_result);
         exit_whnf_subrun(
             self.state,
             run_result,
             saved_terminated,
             false,
-            "bytecode: thunk evaluation unexpectedly yielded an IO constructor",
+            io.yield_err_msg(),
         )
+    }
+
+    /// Field `idx` of the data value `closure`, with the frame and slot that the
+    /// field names, when it names one. `None` if there is no such field.
+    fn field_slot(
+        &self,
+        view: MutatorHeapView<'_>,
+        closure: &AbiClosure,
+        idx: usize,
+    ) -> Result<Option<(Option<FrameSlot>, BcValue)>, ExecutionError> {
+        let Some((_, env, offsets)) = self.cons_of(closure) else {
+            return Ok(None);
+        };
+        let Some(&off) = offsets.get(idx) else {
+            return Ok(None);
+        };
+        let dref = arg_ref(self.program.code.as_slice(), off)?;
+        let value = resolve_ref(view, &self.state.constants, env, self.state.globals, dref)?;
+        let slot = match dref {
+            DecodedRef::Local(i) => Some((env, i as usize)),
+            DecodedRef::Global(i) => Some((self.state.globals, i as usize)),
+            DecodedRef::Value(_) => None,
+        };
+        Ok(Some((slot, value)))
+    }
+
+    /// Evaluate `value`, which was read from `slot` if that is given, to WHNF,
+    /// and memoise the result there.
+    fn force_slot(
+        &mut self,
+        view: MutatorHeapView<'_>,
+        slot: Option<FrameSlot>,
+        value: BcValue,
+        io: OnIo,
+    ) -> Result<AbiClosure, ExecutionError> {
+        let value = match (slot, value) {
+            // As in `force`.
+            (_, value @ BcValue::Native(_)) => {
+                self.state.stripped_meta = None;
+                value
+            }
+            (Some((frame, i)), BcValue::Closure(c)) if c.update() => {
+                self.run_to_whnf_updating(view, frame, i, c, io)?
+            }
+            // Not an update thunk: nothing to memoise in this slot. An
+            // `OP_ATOM` alias or argument cell memoises the slot it names
+            // when the sub-run enters it.
+            (_, value) => self.run_to_whnf(value, io)?,
+        };
+        Ok(AbiClosure::Byte(value))
+    }
+
+    /// [`fail_updates`], if the sub-run failed. Says whether the thunks it was
+    /// evaluating need no more done: there was no failure, or they have it.
+    fn fail_updates_of(&mut self, run_result: &Result<(), ExecutionError>) -> bool {
+        if let Err(e) = run_result {
+            // SAFETY: the view borrows the heap for this scope only, and
+            // nothing here uses `self.heap` or collects.
+            let view = unsafe { MutatorHeapView::from_raw_heap(self.heap as *const Heap) };
+            fail_updates(self.state, view, e)
+        } else {
+            true
+        }
     }
 
     /// Evaluate the update thunk `thunk`, held in slot `i` of `frame`, to
@@ -5639,10 +5831,11 @@ impl BcBifContext<'_, '_> {
     /// written exactly as if ordinary evaluation had entered it, and a
     /// re-entry during the force is caught as a cycle.
     ///
-    /// If the force fails, the slot gets its thunk back in place of the black
-    /// hole, so an intrinsic that swallows the error leaves the value as it
-    /// found it: the next reader evaluates the thunk again, rather than
-    /// meeting a black hole and reporting a spurious cycle. The thunk and the
+    /// If the force fails, the slot keeps the error for its next reader
+    /// ([`fail_updates`]). Evaluating the thunk again would not do: a stream
+    /// has moved past the record it failed on. Only where the error could not
+    /// be kept does the slot get its thunk back, so that the next reader does
+    /// not meet a black hole and report a spurious cycle. The thunk and the
     /// frame are rooted in the stash for that, and the frame is re-read from
     /// there after the sub-run, which may have moved it.
     fn run_to_whnf_updating(
@@ -5651,6 +5844,7 @@ impl BcBifContext<'_, '_> {
         frame: RefPtr<BcEnvFrame>,
         i: usize,
         thunk: BcClosure,
+        io: OnIo,
     ) -> Result<BcValue, ExecutionError> {
         let force_site = self
             .state
@@ -5673,7 +5867,7 @@ impl BcBifContext<'_, '_> {
         if run_result.is_ok() {
             run_result = self.drive_to_whnf(force_site);
         }
-        if run_result.is_err() {
+        if !self.fail_updates_of(&run_result) {
             // Always put the thunk back in the field's own slot, through the
             // rooted frame (never through whichever `Update` is at the bottom
             // of the stack: once ours fires, a metadata body entered after it
@@ -5694,7 +5888,7 @@ impl BcBifContext<'_, '_> {
             run_result,
             saved_terminated,
             false,
-            "bytecode: thunk evaluation unexpectedly yielded an IO constructor",
+            io.yield_err_msg(),
         );
         self.state.stash.truncate(thunk_root);
         result
@@ -5788,7 +5982,7 @@ impl BcBifContext<'_, '_> {
                 step(self.state, view, self.program, self.decoded)
             };
             if let Err(e) = res {
-                return Err(attach_trace(self.state, view, e));
+                return Err(traced_once(self.state, view, e));
             }
         }
         if let Some(idx) = self.state.pending_bif.take() {
@@ -5996,6 +6190,22 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         self.test_mode
     }
 
+    fn is_user_location(&self, smid: Smid) -> bool {
+        self.state.is_user_location(smid)
+    }
+
+    fn evaluation_depth(&self) -> usize {
+        self.state.suspended_stacks.len()
+    }
+
+    fn diagnostic_count(&self) -> usize {
+        self.state.diagnostics.len()
+    }
+
+    fn forget_diagnostics(&mut self, from: usize) {
+        self.state.diagnostics.truncate(from);
+    }
+
     fn record_diagnostic(&mut self, msg: String) {
         self.state.diagnostics.push(msg);
     }
@@ -6120,7 +6330,33 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
                 self.state.stripped_meta = None;
                 Ok(AbiClosure::Byte(v))
             }
-            v => Ok(AbiClosure::Byte(self.run_to_whnf(v)?)),
+            v => Ok(AbiClosure::Byte(self.run_to_whnf(v, OnIo::Refuse)?)),
+        }
+    }
+
+    fn force_any(
+        &mut self,
+        view: MutatorHeapView<'_>,
+        place: Place<'_>,
+    ) -> Result<Option<AbiClosure>, ExecutionError> {
+        match place {
+            Place::Arg(i) => {
+                let arg = self.arg(i)?;
+                let value = self.resolve_value(view, &arg)?;
+                let slot = match arg {
+                    Ref::L(i) => Some((self.bif_env(), i)),
+                    Ref::G(i) => Some((self.state.globals, i)),
+                    Ref::V(_) => None,
+                };
+                self.force_slot(view, slot, value, OnIo::Accept).map(Some)
+            }
+            Place::Field(closure, idx) => match self.field_slot(view, closure, idx)? {
+                Some((slot, value)) => self.force_slot(view, slot, value, OnIo::Accept).map(Some),
+                None => Ok(None),
+            },
+            Place::Value(AbiClosure::Byte(value)) => {
+                self.force_slot(view, None, value, OnIo::Accept).map(Some)
+            }
         }
     }
 
@@ -6130,31 +6366,9 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         closure: &AbiClosure,
         idx: usize,
     ) -> Result<Option<AbiClosure>, ExecutionError> {
-        let Some((_, env, offsets)) = self.cons_of(closure) else {
-            return Ok(None);
-        };
-        let Some(&off) = offsets.get(idx) else {
-            return Ok(None);
-        };
-        let dref = arg_ref(self.program.code.as_slice(), off)?;
-        let value = resolve_ref(view, &self.state.constants, env, self.state.globals, dref)?;
-        // The frame and slot the field names, when it names one.
-        let slot = match dref {
-            DecodedRef::Local(i) => Some((env, i as usize)),
-            DecodedRef::Global(i) => Some((self.state.globals, i as usize)),
-            DecodedRef::Value(_) => None,
-        };
-        match (slot, &value) {
-            (Some((frame, i)), BcValue::Closure(c)) if c.update() => {
-                let c = *c;
-                Ok(Some(AbiClosure::Byte(
-                    self.run_to_whnf_updating(view, frame, i, c)?,
-                )))
-            }
-            // Not an update thunk: nothing to memoise in this slot. An
-            // `OP_ATOM` alias or argument cell memoises the slot it names
-            // when the sub-run enters it.
-            _ => self.force(AbiClosure::Byte(value)).map(Some),
+        match self.field_slot(view, closure, idx)? {
+            Some((slot, value)) => self.force_slot(view, slot, value, OnIo::Refuse).map(Some),
+            None => Ok(None),
         }
     }
 
@@ -8428,7 +8642,13 @@ mod tests {
             // The sub-run annotates user code at the caller's depth.
             state.stack.push(BcContinuation::CaptureEnd);
             state.set_annotation(inside_subrun);
-            let _ = exit_whnf_subrun(&mut state, run_result, saved_terminated, false, "unused");
+            let _ = exit_whnf_subrun(
+                &mut state,
+                run_result,
+                saved_terminated,
+                false,
+                Some("unused"),
+            );
             assert_eq!(
                 state.inner_user_annotation(view),
                 call,
@@ -8474,7 +8694,13 @@ mod tests {
 
         // Exit with a sub-run error.
         let err = ExecutionError::Panic(Smid::default(), "sub-run failed".to_string());
-        let result = exit_whnf_subrun(&mut state, Err(err), saved_terminated, false, "unused");
+        let result = exit_whnf_subrun(
+            &mut state,
+            Err(err),
+            saved_terminated,
+            false,
+            Some("unused"),
+        );
 
         assert!(result.is_err(), "the sub-run error must still propagate");
         // …but only AFTER the caller's state was restored:
@@ -9345,22 +9571,59 @@ mod tests {
         );
     }
 
-    /// eu-14ya9: a field force that fails puts the thunk back in its slot,
-    /// so an intrinsic that swallows the error leaves the value as it found
-    /// it, rather than black-holed (which would turn the next read into a
-    /// spurious cycle error).
+    /// `e` without the traces around it: every sub-run error comes back
+    /// `Traced`, so the outer variant says nothing.
+    fn untraced(e: &ExecutionError) -> &ExecutionError {
+        match e {
+            ExecutionError::Traced(inner, _) => untraced(inner),
+            e => e,
+        }
+    }
+
+    /// eu-14ya9, eu-oaz72.89: a field force that fails leaves its error in the
+    /// slot, so if an intrinsic swallows it the next reader gets the same
+    /// error, not a spurious cycle, and the thunk is not evaluated again.
+    ///
+    /// Fault injection: putting the thunk back in `run_to_whnf_updating`
+    /// whatever the error fails this test, and so does making `fail_updates`
+    /// return at once.
+    #[test]
+    fn failed_force_field_keeps_the_error() {
+        // Applying a number fails.
+        let (mut m, cell) = cons_over_thunk(dsl::app(dsl::num(3), vec![dsl::num(1)]));
+        assert!(is_thunk(&field_slot(&m, &cell, 0)));
+        for read in ["first", "second"] {
+            let Err(e) = force_field_in(&mut m, &cell, 0) else {
+                panic!("the {read} read fails")
+            };
+            assert!(
+                matches!(untraced(&e), ExecutionError::NotCallable(..)),
+                "{read} read: {e:?}"
+            );
+            assert!(!is_thunk(&field_slot(&m, &cell, 0)), "after {read} read");
+            assert!(m.state.stash.is_empty(), "the stash is balanced");
+        }
+        assert_eq!(m.state.failures.len(), 1, "the thunk failed once");
+    }
+
+    /// eu-14ya9: a field force that fails with an error that is not kept, as
+    /// none may be swallowed, puts the thunk back in its slot, rather than
+    /// leave it black-holed.
     ///
     /// Fault injection: deleting the restore in `run_to_whnf_updating`
     /// fails this test: the slot is left holding the black hole.
     #[test]
-    fn failed_force_field_restores_the_thunk() {
-        // Applying a number fails.
-        let (mut m, cell) = cons_over_thunk(dsl::app(dsl::num(3), vec![dsl::num(1)]));
+    fn unkept_error_restores_the_thunk() {
+        // There is no such slot: a fault in the code, not in the program.
+        let (mut m, cell) = cons_over_thunk(dsl::app(dsl::lref(99), vec![dsl::num(1)]));
         let BcValue::Closure(before) = field_slot(&m, &cell, 0) else {
             panic!("the head starts as a closure")
         };
         assert!(before.update());
-        assert!(force_field_in(&mut m, &cell, 0).is_err());
+        let Err(e) = force_field_in(&mut m, &cell, 0) else {
+            panic!("the read fails")
+        };
+        assert!(!e.is_program_error(), "{e:?}");
         let BcValue::Closure(after) = field_slot(&m, &cell, 0) else {
             panic!("the slot holds a closure")
         };
@@ -9373,14 +9636,11 @@ mod tests {
     /// metadata value whose body fails, reading the field again reports the
     /// same error, not a spurious cycle on the body's black hole.
     ///
-    /// It also covers the slot the restore writes: the field's thunk goes
-    /// back into the field's own slot, never into the metadata body's.
+    /// The field's slot has its metadata value by then, and it is the body's
+    /// that keeps the error.
     ///
-    /// Fault injection: restoring only while the field's slot still holds
-    /// the black hole fails this test (the slot keeps the metadata value and
-    /// the second read reports a black hole), and so does restoring through
-    /// whichever `Update` is at the bottom of the sub-run stack (the field's
-    /// slot keeps the metadata value).
+    /// Fault injection: making `fail_updates` return `true` at once fails this
+    /// test: the second read reports a black hole.
     #[test]
     fn failed_metadata_body_reads_the_same_error_again() {
         let head = dsl::let_(
@@ -9391,21 +9651,9 @@ mod tests {
         let Err(first) = force_field_in(&mut m, &cell, 0) else {
             panic!("the first read fails")
         };
-        assert!(
-            is_thunk(&field_slot(&m, &cell, 0)),
-            "the field's thunk is back in its slot"
-        );
         let Err(second) = force_field_in(&mut m, &cell, 0) else {
             panic!("the second read fails")
         };
-        // Compare the errors under any trace wrapper: every sub-run error
-        // comes back `Traced`, so the outer variant says nothing.
-        fn untraced(e: &ExecutionError) -> &ExecutionError {
-            match e {
-                ExecutionError::Traced(inner, _) => untraced(inner),
-                e => e,
-            }
-        }
         let (first, second) = (untraced(&first), untraced(&second));
         assert!(
             matches!(first, ExecutionError::NotCallable(..)),

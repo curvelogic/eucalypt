@@ -671,7 +671,7 @@
       "patterns": [
         {
           "name": "keyword.operator.assertion.eucalypt",
-          "match": "(?://=\\?>|//=>|//=\\?|//=|//!)(?![[\\p{S}\\p{Pc}\\p{Pd}\\p{Po}]&&[^\"'_,:]])"
+          "match": "(?://=\\?>|//=>|//=\\?|//=!|//=|//!)(?![[\\p{S}\\p{Pc}\\p{Pd}\\p{Po}]&&[^\"'_,:]])"
         },
         {
           "name": "keyword.operator.metadata.eucalypt",

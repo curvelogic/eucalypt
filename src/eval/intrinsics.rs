@@ -503,6 +503,8 @@ intrinsics! {
     "RENDER_OMIT"           (any, any) -> unit                       []            Raw(render::RenderOmit)            Custom;
     "MAY_SUPPRESS"          (any) -> unk                             []            Raw(render::MaySuppress)           Default;
     "WITHOUTMETA"           (any) -> any                             [0]           Raw(meta::WithoutMeta)             Custom;
+    // EXPECT_ERROR(value, text): the value is evaluated by the body.
+    "EXPECT_ERROR"          (unk, str_) -> unk                       [1]           Rooted(expect::ExpectError)        Default;
 }
 
 /// Find the index of the intrinsic with the specified name

@@ -1,0 +1,4 @@
+exit: 1
+stderr: "malformed JSON in stream"
+stderr-absent: "EXPECT FAILED"
+location: 6:14

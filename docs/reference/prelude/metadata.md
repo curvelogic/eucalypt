@@ -30,6 +30,7 @@ import declarations, operator definitions, and testing assertions.
 | `e //= v` | Expect `e` evaluates to `v`, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 | `e //=? f` | Expect `e` satisfies predicate `f`, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 | `e //!` | Expect `e` is true, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
+| `e //=! s` | Expect evaluating `e` to raise an error whose message contains the string `s`, return boolean. The empty string accepts any error. `e` is evaluated in full, so an error inside a list or block counts. On success: return true. On failure, when `e` has a value or raises another error (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 | `e //=> v` | Assert `e` evaluates to `v`, return `e`. On success: return e (pass-through). On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 | `e //=?> f` | Assert `e` satisfies predicate `f`, return `e`. On success: return e (pass-through). On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 
