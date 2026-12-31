@@ -1240,7 +1240,7 @@ fn deconstruct(
     pair: &AbiClosure,
 ) -> Result<(SymbolId, AbiClosure), ExecutionError> {
     if machine.data_tag(view, pair) != Some(DataConstructor::BlockPair.tag()) {
-        return Err(ExecutionError::Panic(
+        return Err(ExecutionError::InvalidInput(
             Smid::default(),
             "bad block_pair passed to merge intrinsic: non-data type".to_string(),
         ));
@@ -1254,7 +1254,7 @@ fn deconstruct(
     let sym = match machine.value_native(view, &key) {
         Some(Native::Sym(id)) => id,
         _ => {
-            return Err(ExecutionError::Panic(
+            return Err(ExecutionError::InvalidInput(
                 Smid::default(),
                 "bad block_pair passed to merge intrinsic: non-symbolic key".to_string(),
             ))

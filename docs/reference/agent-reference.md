@@ -2201,6 +2201,7 @@ All at precedence 5 (`:meta`).
 | `e //= v` | Expect `e` equals `v`; returns `true` on success |
 | `e //=? f` | Expect `f(e)` is `true`; returns `true` on success |
 | `e //!` | Expect `e` is `true`; returns `true` on success |
+| `e //=! s` | Expect `e` to raise an error whose message contains the string `s` (`""`: any error); returns `true` on success |
 
 **Assertions** (return `e`; panic in normal mode, return `false` in test mode):
 
@@ -2222,8 +2223,12 @@ middle of a pipeline needs parentheses. Without them,
 `data //=?> non-nil? map(process)` tests `data` with `non-nil? map(process)`.
 The last one needs none: it checks the whole pipeline.
 
-All expectation and assertion operators use the same unified
-`__EXPECT` BIF. On failure, they emit a diagnostic showing the
+`//=!` evaluates all of `e`, so `[1, panic("x")] //=! "x"` holds. It does not
+accept running out of memory or an interrupt, and an IO action is not
+performed: test a failing one with a validator that reads `exit`.
+
+The expectation and assertion operators use the same unified
+`__EXPECT` BIF, except `//=!`, which uses `__EXPECT_ERROR`. On failure, they emit a diagnostic showing the
 expected and actual values.
 
 **Metadata operators:**
@@ -2244,6 +2249,7 @@ the values inside `e` stays.
 |-----|-----------|-------------|
 | `__DBG_REPR(v)` | `unk → str` | Render any eucalypt value as a compact human-readable string (e.g. `42`, `"hello"`, `:foo`, `true`, `null`, `[]`, `{block}`) |
 | `__EXPECT(actual, repr, pass, ret)` | `unk × str × bool × unk → unk` | Unified expectation/assertion: returns `ret` on success; on failure emits diagnostic and panics (normal) or returns `false` (test mode) |
+| `__EXPECT_ERROR(actual, text)` | `unk × str → unk` | Returns `true` if evaluating `actual` in full raises an error whose message contains `text`; otherwise fails as `__EXPECT` does |
 | `__DBG(label, v)` | `str × unk → unk` | Print debug output to stderr; return `v` transparently |
 
 ---

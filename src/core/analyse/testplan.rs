@@ -797,6 +797,9 @@ asserted: { a: 1 //=> 1 }
 ` { target: :predicate }
 predicate: { a: 1 //=?> pos? }
 
+` { target: :rejecting }
+rejecting: { a: ([] head) //=! :x }
+
 ` { target: :test-named }
 named: { RESULT: :PASS }
 
@@ -814,6 +817,7 @@ v(context): :PASS
             vec![
                 "asserted".to_string(),
                 "predicate".to_string(),
+                "rejecting".to_string(),
                 "semantics".to_string()
             ]
         );

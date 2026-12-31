@@ -1,0 +1,30 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/691_failed_value_read_again
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/691_failed_value_read_again.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/691_failed_value_read_again.eu:4:13
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 3
+trace-user-frames: 2
+trace-prelude-frames: 1
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: index 9 out of range for list of length 1
+  ┌─ tests/harness/errors/691_failed_value_read_again.eu:4:13
+  │
+4 │ shared: [1] nth(9)
+  │             ^^^^^^
+  │
+  = while evaluating (outermost first):
+    - checked at 691_failed_value_read_again.eu:7:26
+    - checked at 691_failed_value_read_again.eu:7:18
+    - in 'nth' (prelude)
