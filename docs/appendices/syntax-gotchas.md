@@ -32,6 +32,8 @@ result: objects head.id  # Parsed as: head.id(objects)
 ```
 
 ```text
+warning: field 'id' read from a value that is not a block
+...
 error: cannot look up a key on a function value
 ...
 ```
@@ -43,7 +45,7 @@ objects: range(0, 5) map{ id: • }
 result: (objects head).id  # => 0
 ```
 
-The error points at `head`.
+Both messages point at `head`.
 
 **Solution**: Always use parentheses to group the expression you want to
 access fields from:

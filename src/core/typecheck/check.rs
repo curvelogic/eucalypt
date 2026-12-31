@@ -1809,7 +1809,9 @@ impl Checker {
     /// - Known open record + absent field → return `any` (may be present at runtime).
     /// - Known closed record + absent field → emit a warning and return `any`.
     /// - `any` object type → return `any` (gradual boundary, no warning).
-    /// - Non-record object type → return `any` (cannot reason about field access).
+    /// - A type that no block has, such as `number` or `IO(a)` → emit a warning
+    ///   and return `any`, since the lookup can only fail.
+    /// - Any other type → return `any` (cannot reason about field access).
     pub fn synthesise_lookup(&mut self, smid: Smid, obj_type: &Type, field: &str) -> Type {
         match obj_type {
             Type::Record { fields, open, rows } => {
@@ -1833,7 +1835,16 @@ impl Checker {
                 }
             }
             // Gradual boundary or unknown — no warning.
-            _ => Type::Any,
+            _ if may_be_block(obj_type) => Type::Any,
+            _ => {
+                self.emit_type_mismatch(
+                    smid,
+                    &any_block(),
+                    obj_type,
+                    &format!("field '{field}' read from a value that is not a block"),
+                );
+                Type::Any
+            }
         }
     }
 
@@ -1935,13 +1946,8 @@ impl Checker {
                 Some(SpecialFn::LookupIn) => (spine_args[1], spine_args[0]),
                 _ => (spine_args[0], spine_args[1]),
             };
-            let any_block = Type::Record {
-                fields: BTreeMap::new(),
-                open: true,
-                rows: vec![],
-            };
             let key_type = self.expect_argument(key, &Type::Symbol, head, call_site);
-            let block_type = self.expect_argument(block, &any_block, head, call_site);
+            let block_type = self.expect_argument(block, &any_block(), head, call_site);
             // A key that is not literal may be absent at run time: gradual.
             return match key_type {
                 Type::LiteralSymbol(name) => {
@@ -5310,6 +5316,31 @@ fn never_callable_kind(ty: &Type) -> Option<&'static str> {
             kinds.all(|k| k == Some(first)).then_some(first)
         }
         _ => None,
+    }
+}
+
+/// `{..}`, the type of every block.
+fn any_block() -> Type {
+    Type::Record {
+        fields: BTreeMap::new(),
+        open: true,
+        rows: vec![],
+    }
+}
+
+/// Whether some value of type `ty` may be a block, as far as `ty` says.
+///
+/// A block may be used as a function from block to block, so a value of such a
+/// type may be one.  The failure in a `T!` is no block: it is `T` that says.
+fn may_be_block(ty: &Type) -> bool {
+    match ty {
+        Type::Union(variants) => variants
+            .iter()
+            .any(|v| *v != Type::ExecutionError && may_be_block(v)),
+        Type::Forall(_, body) | Type::Mu(_, body) => may_be_block(body),
+        // Unknown, or no value at all.
+        Type::Any | Type::Top | Type::Never | Type::ExecutionError => true,
+        _ => takes_argument(&any_block(), ty) || takes_argument(ty, &any_block()),
     }
 }
 

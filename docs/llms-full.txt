@@ -5285,8 +5285,8 @@ easy to make and hard to debug:
   `number`, and `f(x, y)` cannot be a `number -> number`.
 - **Passing an IO action where a plain value is expected.** `io.shell`
   returns an `IO({..})`, not a block. Passing the action itself to a
-  function that wants a block or a string warns. Looking up `.stdout` on it
-  with a dot does not warn yet: that is an error when the program runs.
+  function that wants a block or a string warns, and so does reading
+  `.stdout` from it.
 - **Accessing a missing or misspelled field on a block.** If you have
   a block typed as `{name: string, age: number}`, accessing `.naem` is
   a warning.
@@ -6778,9 +6778,9 @@ symbols to `at()` and numbers to `ix()`.
 ## Type Checker Integration
 
 The type checker understands `Lens(a, b)` and `Traversal(a, b)` as
-opaque types. Passing a traversal to `view` triggers a type warning —
-use `to-list-of` instead. The checker does not yet check that the two sides
-of a `∘` fit together.
+opaque types. Composing two lenses that do not fit together triggers a type
+warning, where their types say enough to tell. So does passing a traversal to
+`view`: use `to-list-of` instead.
 
 ```eu,fails
 { import: "lens.eu" }
@@ -13726,6 +13726,10 @@ warning: unknown record key :naem
 - **Open record + absent key** → `any`, no warning (the key may be present at runtime).
 - **`block(V)` + any literal key** → `V`.
 - **Non-literal key** → `any` (key value unknown at check time; may fail at runtime).
+- **A value that is never a block**, such as a number, a list or an
+  `IO(T)` → `any` + a warning, for `lookup` and for a dot. A dot on a value that
+  may be a block, such as a `{a: number}?`, gives none, nor does one on a function
+  whose type a block fits, such as `block → block`.
 
 ### block(T)
 
@@ -14350,24 +14354,38 @@ Composition of lenses via `∘` chains optic types:
 - `Lens(a, b) ∘ Lens(b, c)` → `Lens(a, c)`
 - `Lens(a, b) ∘ Traversal(b, c)` → `Traversal(a, c)`
 
-The checker warns when a lens is used on data of another type. It does not
-yet check that the two sides of a `∘` fit together:
+The checker warns when a lens is used on data of another type, and when two
+lenses are composed but the focus of one is not a source for the next:
 
 ```eu,fails
 { import: "lens.eu" }
 
-host: at(:server) ∘ at(:host)
-wrong: { a: 1 } view(ix(0))
+` { type: s"Lens({age: number}, number)" }
+age: at(:age)
+
+wrong-data: { a: 1 } view(ix(0))
+wrong-lenses: age ∘ ix(0)
 ```
 
 ```text
 warning: argument type does not match function parameter
-  ┌─ example.eu:4:8
+  ┌─ example.eu:6:13
   │
-4 │ wrong: { a: 1 } view(ix(0))
-  │        ^^^^^^^^ expected [a], found {a: number, ..}
+6 │ wrong-data: { a: 1 } view(ix(0))
+  │             ^^^^^^^^ expected [a], found {a: number, ..}
+
+warning: type mismatch calling '∘': no matching overload
+  ┌─ example.eu:7:21
+  │
+7 │ wrong-lenses: age ∘ ix(0)
+  │                     ^^^^^ expected Lens(number, a) | Traversal(number, a), found Lens([a], a)
 ...
 ```
+
+`at(key)` does not say what it focuses on, so give a lens a type to have what
+follows it checked. After a lens that may focus on null, such as a
+`Lens(a, {x: number}?)`, a plain `at(:x)` warns, as `view(at(:x))` does on such a
+value.
 
 ---
 
@@ -19310,8 +19328,9 @@ records over(each ∘ at(:score), * 2)
 
 The type checker understands `Lens(a, b)` and `Traversal(a, b)` as
 opaque types. Using `view` on a traversal (instead of `to-list-of`)
-triggers a type warning. Composing incompatible optics does not: the
-mistake shows only when the lens is used.
+triggers a type warning, and so does composing optics whose types do not
+fit. `at(key)` does not say what it focuses on, so annotate a lens to have
+what follows it checked.
 
 See [Lenses](../guide/lenses.md) for a complete tutorial, and
 [Navigating Nested Data](../guide/navigating-nested-data.md) for `~` safe
@@ -21352,6 +21371,8 @@ result: objects head.id  # Parsed as: head.id(objects)
 ```
 
 ```text
+warning: field 'id' read from a value that is not a block
+...
 error: cannot look up a key on a function value
 ...
 ```
@@ -21363,7 +21384,7 @@ objects: range(0, 5) map{ id: • }
 result: (objects head).id  # => 0
 ```
 
-The error points at `head`.
+Both messages point at `head`.
 
 **Solution**: Always use parentheses to group the expression you want to
 access fields from:

@@ -2428,8 +2428,9 @@ records over(each ∘ at(:score), * 2)
 
 The type checker understands `Lens(a, b)` and `Traversal(a, b)` as
 opaque types. Using `view` on a traversal (instead of `to-list-of`)
-triggers a type warning. Composing incompatible optics does not: the
-mistake shows only when the lens is used.
+triggers a type warning, and so does composing optics whose types do not
+fit. `at(key)` does not say what it focuses on, so annotate a lens to have
+what follows it checked.
 
 See [Lenses](../guide/lenses.md) for a complete tutorial, and
 [Navigating Nested Data](../guide/navigating-nested-data.md) for `~` safe
