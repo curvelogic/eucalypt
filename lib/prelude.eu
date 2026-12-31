@@ -874,7 +874,8 @@ dec: _ - 1
     type: s"number → number" }
 negate: 0 -
 
-` "`∸ n` - unary minus; negate."
+` { doc: "`∸ n` - unary minus; negate. Binds more tightly than `*`, but less tightly than `^`, so `∸ 2 ^ 2` is -4."
+    precedence: 82 }
 (∸ n): negate(n)
 
 ` { doc: "`abs(n)` - absolute value of number `n`."
@@ -1655,7 +1656,8 @@ __dbg-val(v): {result: __DBG("", __dbg-render(v), v)}.result
     export: :internal }
 __dbg-after(f, x): ▶(f(x))
 
-` { doc: "`▶ v` - debug-trace a value or function. On a value, prints it to stderr and returns it unchanged. On a function, returns a wrapped version that traces each output, so `▶ f` can replace `f` in a pipeline. See also `dbg`." }
+` { doc: "`▶ v` - debug-trace a value or function. On a value, prints it to stderr and returns it unchanged. On a function, returns a wrapped version that traces each output, so `▶ f` can replace `f` in a pipeline. Binds tightly: `▶ x + 1` prints `x`. See also `dbg`."
+    precedence: 89 }
 (▶ v): if(__SATURATED(v), __dbg-val(v), __dbg-after(v))
 
 #

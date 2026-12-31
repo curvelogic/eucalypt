@@ -246,7 +246,7 @@ dispatching session; do not hold by default.
 | The prelude blob wire format (`src/eval/stg/wire_format.rs`, `src/eval/stg/blob.rs`, the blob's encoding) | second independent review |
 | Engine defaults (default engine, dispatch mode, heap limit, GC parameters, demand analysis on or off) | second independent review |
 | Release machinery not run by a workflow holding write access or a secret (`install.sh`, `build-meta.yaml`, version bumps) | second independent review |
-| Release machinery that is, or is run by, a workflow holding write access or a secret (release jobs, `build.eu` in them, `scripts/generate-homebrew-formula.sh`, `homebrew-bump.yml`, `docs.yaml`) | the owner merges |
+| Release machinery that is, or is run by, a workflow holding write access or a secret (release jobs, `build.eu` in them, `scripts/generate-homebrew-formula.sh`, `homebrew-bump.yml`) | the owner merges |
 | Any new intrinsic; new language feature or deliberate semantic change; open-ended "find things to improve" PRs; held PRs | the owner merges |
 | A new intrinsic or prelude API specified in advance (see *Owner review filter*), implemented exactly as specified and labelled `api-review` | second independent review |
 | `.github/`, `.beads/` configuration, `.claude/`, `.rig/`, `REVIEW.md`, `AGENTS.md`, and the parts of `CLAUDE.md` that say who merges | the owner merges |
