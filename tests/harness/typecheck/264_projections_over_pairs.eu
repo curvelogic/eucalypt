@@ -115,3 +115,56 @@ people: [["b", 1], ["a", 2]]
 
 ` { type: s"[string]" }
 wrong-age: people map(age)
+
+` { type: s"(string, number)" }
+one-pair: ["a", 1]
+
+` { type: s"(a → b) → a → (b → c) → a → c" }
+pick(f, x, g, y): g(f(x))
+function-before-pair: pick(first, [1, 2], inc, [1, 2, 3])
+wrong-function: pick(first, one-pair, inc, one-pair)
+
+` { type: s"(a → b) → [a] → b → b" }
+first-or(f, xs, d): xs map(f) head
+another-type-of-item: first-or(first, [[:a, 1], ["b", 2]], "x")
+wrong-default: first-or(first, ps, 3)
+lists-not-pairs: both(first, ["a", 1], [1, 2, 3])
+
+` { type: s"<(b, b) => (a → b) → a → a → b" }
+greatest(f, x, y): f(x)
+constrained-lengths: [1, 2, 3] greatest(first, [1, 2])
+
+` { type: s"(:asc | :desc) → string" }
+direction(d): d str.of
+
+` { type: s"[(:asc | :desc, number)]" }
+orders: [[:asc, 1], [:desc, 2]]
+
+` { type: s"(a → b) → [a] → (b → c) → [a] → [c]" }
+via(f, xs, g, ys): xs map(f) map(g)
+keeps-literals: via(first, orders, direction, orders)
+
+` { type: s"forall a. [a] → a" }
+quantified(xs): xs tail head
+
+` { type: s"[a] → a!" }
+fallible(xs): xs tail head
+own-annotations: [ps sort-by-num(quantified), ps sort-by-num(fallible)]
+
+` { type: s"(a → number) → a → string → string" }
+tag(f, x, s): "{f(x)}{s}"
+wrong-tag: tag(first, one-pair)
+
+` { type: s"(a → number) → a → a → string" }
+tag-both(f, x, y): "{f(x)}{f(y)}"
+wrong-tag-both: tag-both(first, one-pair)
+
+` { type: s"((string, number) → number) → [(string, number)] → number" }
+total(f, xs): xs map(f) foldl(+, 0)
+wrong-total: total(first)
+
+` { type: s"(a → b) → [a] → number? → [b]" }
+tops(f, xs, n): xs map(f)
+
+` { type: s"[(string, number)] → number → [number]" }
+wrong-tops: tops(first)
