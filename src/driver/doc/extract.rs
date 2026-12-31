@@ -200,7 +200,7 @@ fn parse_section_heading(comment: &str) -> Option<String> {
 }
 
 /// Build a `DocEntry` from a single declaration node.
-fn entry_from_declaration(decl: &ast::Declaration) -> Option<DocEntry> {
+pub(super) fn entry_from_declaration(decl: &ast::Declaration) -> Option<DocEntry> {
     let head = decl.head()?;
     let kind = head.classify_declaration();
 

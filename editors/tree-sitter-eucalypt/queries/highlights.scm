@@ -45,7 +45,7 @@
 ((identifier) @function.builtin
   (#match? @function.builtin "^__[A-Z]+$"))
 
-; Prelude names: every top-level declaration of lib/prelude.eu, and the
+; Prelude names: every public top-level name of lib/prelude.eu, and the
 ; language constants
 ; BEGIN GENERATED prelude-names
 ; (scripts/generate-prelude-names.js in editors/vscode; do not edit by hand)
@@ -75,22 +75,22 @@
     "merge-meta" "meta" "min" "min-map" "min-of" "min-of-by" "min-of-or"
     "mod" "modinv" "monad" "mulmod" "neg?" "negate" "nil" "nil?" "non-nil?"
     "not" "nth" "nub-by" "null" "null?" "num" "number?" "or"
-    "over-sliding-pairs" "pair" "panic" "par-concat" "par-map" "par-max"
-    "par-min" "par-sum" "parse-args" "parse-as" "partition" "partition-all"
-    "permutations" "pos?" "pow" "powmod" "prepend" "product" "qsort" "quot"
-    "random" "random-bind" "random-ret" "random-stream" "range" "raw-meta"
-    "reduce" "rem" "remove" "render" "render-as" "repeat" "reverse" "rotate"
-    "round" "running-max" "running-min" "running-sum" "scanl" "scanr"
-    "second" "second-or" "select" "seq" "set" "set-value" "snoc" "sort-by"
-    "sort-by-num" "sort-by-str" "sort-by-zdt" "sort-keys" "sort-nums"
-    "sort-strs" "sort-zdts" "split-after" "split-at" "split-on" "split-when"
-    "sqrt" "str" "stream-advance" "string?" "sum" "sym" "symbol?" "tail"
-    "tail-or" "tails" "take" "take-until" "take-while" "then" "tongue"
-    "transpose" "true" "trunc" "type-data?" "uncurry" "uniq" "unzip"
-    "update" "update-first" "update-nth" "update-value" "update-value-or"
-    "value" "values" "vec" "when" "window" "window-all" "with-keys"
-    "with-meta" "without-meta" "zero?" "zip" "zip-apply" "zip-kv" "zip-with"
-    "ℕ"))
+    "over-sliding-pairs" "pair" "pair-key-lt" "panic" "par-concat" "par-map"
+    "par-max" "par-min" "par-sum" "parse-args" "parse-as" "partition"
+    "partition-all" "permutations" "pos?" "pow" "powmod" "prepend" "product"
+    "qsort" "quot" "random" "random-bind" "random-ret" "random-stream"
+    "range" "raw-meta" "reduce" "rem" "remove" "render" "render-as" "repeat"
+    "reverse" "rotate" "round" "running-max" "running-min" "running-sum"
+    "scanl" "scanr" "second" "second-or" "select" "seq" "set" "set-value"
+    "snoc" "sort-by" "sort-by-num" "sort-by-str" "sort-by-zdt" "sort-keys"
+    "sort-nums" "sort-strs" "sort-zdts" "split-after" "split-at" "split-on"
+    "split-when" "sqrt" "str" "stream-advance" "string?" "sum" "sym"
+    "symbol?" "tail" "tail-or" "tails" "take" "take-until" "take-while"
+    "then" "tongue" "transpose" "true" "trunc" "type-data?" "uncurry" "uniq"
+    "unzip" "update" "update-first" "update-nth" "update-value"
+    "update-value-or" "value" "values" "vec" "when" "window" "window-all"
+    "with-keys" "with-meta" "without-meta" "zero?" "zip" "zip-apply"
+    "zip-kv" "zip-with" "ℕ"))
 ; END GENERATED prelude-names
 
 ; Comments

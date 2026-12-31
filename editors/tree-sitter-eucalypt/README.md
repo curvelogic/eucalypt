@@ -92,10 +92,12 @@ The Rust binding (`bindings/rust/lib.rs`) exports `language()`,
 
 The prelude names in `queries/highlights.scm` (`@keyword`) and the members
 of prelude namespaces (`@keyword.member`, as `to-list` in `dict.to-list`)
-are generated from `lib/prelude.eu`, with the VS Code grammar's, by
-`editors/vscode/scripts/generate-prelude-names.js`. After changing the
-prelude, run `node scripts/generate-prelude-names.js` in `editors/vscode`;
-CI fails while either list is stale.
+are generated from `docs/reference/prelude/names.json`, with the VS Code
+grammar's, by `editors/vscode/scripts/generate-prelude-names.js`. After
+changing the prelude, run `eu doc --prelude --output-dir
+docs/reference/prelude`, which writes `names.json`, then `node
+scripts/generate-prelude-names.js` in `editors/vscode`; CI fails while any of
+them is stale.
 
 Any other name right after `.` is a block member, not a prelude name:
 `@variable.member` (`set` in `b.set`), or `@function.call.member` when it
