@@ -201,7 +201,7 @@ fn parse_section_heading(comment: &str) -> Option<String> {
 
 /// Build the entries for a declaration: one, but for a pattern, which has one for
 /// each name in it, all with the same metadata.
-fn entries_from_declaration(decl: &ast::Declaration) -> Vec<DocEntry> {
+pub(super) fn entries_from_declaration(decl: &ast::Declaration) -> Vec<DocEntry> {
     let kind = decl.head().map(|head| head.classify_declaration());
     let Some(DeclarationKind::Destructure(pattern)) = kind else {
         return entry_from_declaration(decl).into_iter().collect();

@@ -1,5 +1,7 @@
 # Language Syntax Reference
 
+<!-- description: Complete syntax reference for the block DSL and expression DSL, including primitives, declarations, operators, and anaphora -->
+
 Eucalypt has a native syntax which emphasises the mappings-and-lists
 nature of its underlying data model but adds enhancements for
 functions and expressions. Eucalypt is written in `.eu` files.

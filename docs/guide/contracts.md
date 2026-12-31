@@ -1,5 +1,7 @@
 # Structural Contracts
 
+<!-- description: Checking imported data against a type with `validate` and `ensure` from `contract.eu` -->
+
 Eucalypt's type checker runs before evaluation and is erased afterwards.
 That is the right trade for code you wrote yourself — but it says nothing
 about data that arrives from outside the program. An imported YAML file, a

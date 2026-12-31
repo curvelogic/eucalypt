@@ -1,5 +1,7 @@
 # Dicts
 
+<!-- description: The persistent dictionary ordered by key, and its use as a lookup table and priority queue -->
+
 A **dict** is a persistent dictionary ordered by key. Where a block is
 keyed by symbols and looks a key up by scanning, a dict takes keys of
 several kinds — numbers, strings, symbols, or lists of those, such as

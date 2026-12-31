@@ -1,5 +1,7 @@
 # Navigating Nested Data
 
+<!-- description: Safe key access with `~`, type predicates, shape checks with `match?`, and searching at any depth with `deep-find` and `deep-query` -->
+
 In this chapter you will learn:
 
 - How to safely access keys that may not exist using `~`

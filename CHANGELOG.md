@@ -91,6 +91,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu doc` lists declarations marked `:suppress`**, and `--check` counts them (see *Changed*).
 - **The prelude's own helpers can no longer be called** (see *Changed*): names such as `__take` and `_block`, which were never documented, are now `:internal`.
 - **`eu doc --prelude` and `--output-dir` do not take a file** (see *Changed*): one that was named was ignored, and is now a usage error.
+- **A parameter pattern with a part that is no name, list or block pattern is an error** (see *Fixed*): `f([1], y)` and `g([])` were accepted, without that parameter.
 
 ### Changed
 
@@ -98,6 +99,9 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The prelude reference shows the parameters of every function** — a function defined without them, or as an alias of a built-in, was listed by its bare name; the signature now comes from its doc string. `eu doc --check` compares each such signature with the definition, and 24 in the prelude are corrected.
 - **One generated table of operator precedence** — the [Operator Precedence Table](docs/reference/prelude/operators.md) is made from the prelude, and the hand-written tables that disagreed with it and with each other now link to it. `eu doc --check --output-dir DIR` fails if a page in `DIR` is out of date.
 - **The prelude's helpers, such as `__take` and `_block`, are `:internal`** — they were `:suppress`, so a program could call them.
+- **`eu error` prints the code's section of the [Error Codes](docs/reference/error-codes.md) page**, whatever the case of the code, so `eu error eu-eval-type` works. Its text was a second, shorter copy. For an unknown code it says that most errors have none and lists those there are.
+- **`docs/llms.txt` is generated with `llms-full.txt`**, from the contents page and a description in each page; it had left out 10 pages.
+- **The output formats, `eu dump` phases and `EU_…` debug variables are each listed in full in one place**, and the other pages link to it.
 - **`eu doc --output-dir` writes only the prelude's pages**, and says so if a file is named with it or with `--prelude`; the file was ignored.
 - **YAML and JSON are read by `granit-parser`** — it is maintained, and follows YAML 1.2 more closely than the library before it. More valid text is read: characters written as a pair of escapes, such as the emoji `"\ud83d\ude00"`; JSON that begins or ends with a tab, or has a space or a line break before a `:`; a line of only white space between entries; and a lone carriage return as a line break. Some malformed YAML that was accepted is an error (see *Upgrade-visible changes*), and some errors have new words or point at a better place: an unclosed `[` is reported where it opens.
 - **A merge combines the metadata of both blocks** — `left right`, `left << right`, `merge(left, right)` and `deep-merge(left, right)` give the result all the metadata of both, key by key, and the right's wins, as its values do. When both blocks had metadata, `left right` kept only that of the left and the others only that of the right; when only the right had any, `left right` dropped it. Every layer counts: a doc string on a declaration no longer displaces a `//` on its value. Metadata that is not a block cannot be combined, so then the right's stands alone, or the left's if the right has none. `e //<< m` merges `m` into the metadata of `e`, so that metadata now has any metadata that `m` itself has, as with `e // m`. Combining evaluates the metadata, though not the values in it. So merging two blocks whose metadata refers back to themselves, such as `a: { x: 1 } // b` and `b: { y: 1 } // a`, never finishes. A loop that merges in a block with metadata written out at each step, such as `st ({ a: 1 } // { step: i })`, can use memory that grows, as it already could with `<<` and `merge`.
@@ -248,6 +252,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu -S` and `--statistics-file` report a run that fails**: the ticks, allocations and heap use of such a run were all given as 0. The timings now include the type check, and the final verification is called `verify`; it was called `eliminate`.
 - **The browser build compiles a program as `eu` does**: it left out several steps. Some `:for`, `:let` and other monad blocks gave a wrong value or an error, a `main` target was ignored, a type string such as `s"Shape"` did not see the type it names, and `x: x` ran until it failed where `eu` reports it at once.
 - **`eu dump ast` shows files in the order they are read**: with several files, the order was different on each run.
+- **A parameter that cannot be read as a pattern is reported**: `f([1], y): y` and `g([]): 3` left the parameter out, so `f` took one argument and `g` none. Each is now an error at the part that gives no name.
 
 ### Documentation
 
@@ -256,6 +261,8 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Added
 
+- **Declarations that take a value apart** — `[a, b]: pair`, `[h : t]: list` and `{name age: years}: person` declare a name for each part, in a file, a block or a step of a monadic block, with the patterns that function parameters have. The value is evaluated once at most, and only when one of the names is used. The type checker gives each name its type, and metadata before the pattern goes to every name in it.
+- **`eu doc --prelude --output-dir` also writes `names.json`**, the names in the prelude. The highlighting of prelude names in VS Code, Emacs and tree-sitter is generated from it, and gains `pair-key-lt`, which was missed.
 - **A datetime can be turned into text** — `t"2024-03-15" str.of`, and a datetime in an interpolated string or formatted with `%s`, were errors. Each now gives `2024-03-15T00:00:00+00:00`, the text that `cal.format` and output write.
 - **`without-meta(e)`** — `e` with every layer of its metadata removed: doc string, `:suppress`, YAML tag and any other. `e // {}` only adds a layer, and leaves the rest for `meta`, a merge and output to find. It takes any value, and metadata on the values inside a block or list stays.
 

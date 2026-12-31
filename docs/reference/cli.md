@@ -1,5 +1,7 @@
 # CLI Reference
 
+<!-- description: Complete command line reference including subcommands, inputs, outputs, evaluands, targets, formatting, LSP, and debugging -->
+
 Eucalypt is available as a command line tool, `eu`, which reads inputs
 and writes outputs.
 
@@ -346,8 +348,7 @@ eu -x html -e page page.eu  # for HTML
 ```
 
 JSON is such a common case that there is a shortcut: `-j`. See
-[Export Formats](export-formats.md) for the complete list (yaml, json,
-toml, edn, text, html, eu).
+[Export Formats](export-formats.md) for the complete list.
 
 ### Output targets
 
@@ -782,6 +783,11 @@ eu dump stg file.eu          # Dump compiled STG syntax
 eu list-targets file.eu      # List available targets
 ```
 
+`eu dump --help` lists every phase, as does
+[Dump Commands](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#dump-commands).
+[Environment Variables](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#environment-variables)
+lists the variables that turn on further checks and traces.
+
 Use `eu --help` and `eu <subcommand> --help` for complete option lists.
 
 ## Formatting Source Files
@@ -918,8 +924,9 @@ A file that does not parse is an error, and `eu doc` exits with 1.
 - `--prelude` - Generate documentation for the built-in prelude
 - `--check` - Report coverage, and signatures that differ from the definition,
   rather than generating docs
-- `--output-dir <DIR>` - Write the prelude's reference pages to a directory
-  (implies `--prelude`). With `--check`, compare them instead
+- `--output-dir <DIR>` - Write the prelude's reference pages to a directory,
+  with `names.json`, a list of its names for tools such as editors (implies
+  `--prelude`). With `--check`, compare them instead
 
 ## Language Server Protocol
 

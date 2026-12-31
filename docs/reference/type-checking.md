@@ -1,5 +1,7 @@
 # Type Checking Reference
 
+<!-- description: The whole type language, and how the checker treats operators, IO, monadic blocks, lenses, aliases, narrowing and runtime type reflection -->
+
 This page describes the type checker and the type language in full.
 [Type Checking](../guide/type-checking.md) in the guide is the place to
 start: it explains what the checker is for and how to annotate a

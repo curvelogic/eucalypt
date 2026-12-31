@@ -1,5 +1,7 @@
 # Functions and Combinators
 
+<!-- description: Function definitions, first-class functions, currying, sections, and standard combinators (identity, const, compose, flip) -->
+
 In this chapter you will learn:
 
 - How to define and call functions

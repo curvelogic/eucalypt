@@ -1,5 +1,7 @@
 # Eucalypt Style Guide
 
+<!-- description: Idiomatic style: pipelines over nested calls, `then` over `if`, documentation metadata, and naming -->
+
 Eucalypt is very flexible and allows you to write extremely ugly code.
 
 Here is some general style guidance for writing eucalypt idiomatically.

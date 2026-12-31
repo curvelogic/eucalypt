@@ -1,5 +1,7 @@
 # eucalypt
 
+<!-- description: Lightning tour of eucalypt with examples covering declarations, blocks, functions, catenation, string interpolation, and the command line -->
+
 **eucalypt** is a tool, and a little language, for generating and
 transforming structured data formats like YAML, JSON and TOML.
 
@@ -28,7 +30,7 @@ It has the following features:
 
 It can currently read YAML, JSON, JSON Lines, TOML, EDN, XML, CSV and
 plain text and eucalypt's own ("eu") syntax and it can export YAML, JSON,
-TOML, EDN or plain text.
+TOML and [other formats](../reference/export-formats.md).
 
 > **Warning:** eucalypt is still in an early phase of development and
 > subject to change.

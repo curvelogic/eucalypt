@@ -1,5 +1,7 @@
 # Block Manipulation
 
+<!-- description: Block merge, deep merge, inspecting blocks, reconstructing blocks, transforming blocks, and modifying nested values -->
+
 In this chapter you will learn:
 
 - How to merge blocks with catenation and `merge`

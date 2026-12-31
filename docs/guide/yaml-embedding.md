@@ -1,5 +1,7 @@
 # YAML Embedding
 
+<!-- description: The eu, eu::suppress, and eu::fn YAML tags for embedding eucalypt expressions in YAML files -->
+
 Eucalypt can be embedded in YAML files via the following tags:
 
 - `eu`

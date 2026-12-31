@@ -1,5 +1,7 @@
 # Eucalypt Architecture
 
+<!-- description: How eucalypt is built: the steps from source text to output, and where each is in the source -->
+
 This page describes how eucalypt is built: what happens to a program between
 its source text and its output, and where in the source each step is. It is for
 people who want to work on eucalypt, or who are curious.
@@ -48,9 +50,9 @@ again, except for the prelude, which is compiled when `eu` is built.
 The language server, `eu check`, `eu fmt`, `eu doc` and the browser build each
 use part of the same pipeline: see [Other ways in](#other-ways-in).
 
-`eu dump` prints the program after a step. Its phases, in order, are `ast`,
-`desugared`, `cooked`, `split`, `inlined`, `pruned`, `demands`, `reflatten`,
-`stg` and `runtime`.
+`eu dump` prints the program after a step: see
+[Dump Commands](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#dump-commands)
+for its phases, or run `eu dump --help`.
 
 ### Where things are
 

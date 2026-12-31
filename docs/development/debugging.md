@@ -10,6 +10,8 @@ x: 1
 
 ## Environment Variables
 
+<!-- The one full list of variables; tests/doc_lists_test.rs checks it. -->
+
 ### GC Debugging
 
 #### `EU_GC_POISON=1`
@@ -37,7 +39,9 @@ After each GC mark phase, re-traverse from roots and verify that
 every reachable object was marked. Panics if any unmarked-but-reachable
 objects are found. This catches bugs where the mark phase misses
 objects due to incorrect scanning, missing root registration, or
-pointer update errors.
+pointer update errors. It also panics if marking meets a stale forwarded
+pointer, though level 2 is the full check for one
+([Verifying forwarding](gc-implementation.md#verifying-forwarding-eu_gc_verify-eu-oaz72136)).
 
 Moderate performance cost — roughly doubles collection time.
 
@@ -63,6 +67,8 @@ checked). Additionally verifies:
 **Post-update (Checkpoint 3, evacuation collections only):**
 - Evacuation target blocks are properly integrated into the heap
   after `finalise_evacuation()`
+- No reference reachable from the roots still points at the old copy of an
+  object that has moved
 
 **Post-sweep (Checkpoint 4):**
 - Block list disjointness — no block appears in multiple HeapState
@@ -262,6 +268,7 @@ Use `eu dump <phase>` to inspect intermediate representations at
 each stage of the compilation pipeline. These are the **primary
 tool** for investigating compiler and core expression issues.
 
+<!-- The one full list of phases; tests/doc_lists_test.rs checks it. -->
 | Command | Shows |
 |---------|-------|
 | `eu dump ast <file>` | Parsed syntax tree |

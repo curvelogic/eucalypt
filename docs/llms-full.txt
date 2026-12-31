@@ -6,6 +6,7 @@
 
 # eucalypt
 
+
 **eucalypt** is a tool, and a little language, for generating and
 transforming structured data formats like YAML, JSON and TOML.
 
@@ -34,7 +35,7 @@ It has the following features:
 
 It can currently read YAML, JSON, JSON Lines, TOML, EDN, XML, CSV and
 plain text and eucalypt's own ("eu") syntax and it can export YAML, JSON,
-TOML, EDN or plain text.
+TOML and [other formats](../reference/export-formats.md).
 
 > **Warning:** eucalypt is still in an early phase of development and
 > subject to change.
@@ -425,6 +426,7 @@ See [CLI Reference](../reference/cli.md) for more complete documentation.
 
 # What is Eucalypt?
 
+
 **Eucalypt** is a tool, and a little language, for generating,
 templating, rendering and processing structured data formats like
 YAML, JSON and TOML.
@@ -451,7 +453,8 @@ and with fewer cognitive somersaults.
 **Input:** YAML, JSON, JSON Lines, TOML, EDN, XML, CSV, plain text,
 and eucalypt's own `.eu` syntax.
 
-**Output:** YAML, JSON, TOML, EDN, or plain text.
+**Output:** YAML, JSON, TOML and others: see
+[Export Formats](../reference/export-formats.md).
 
 ## When to Use Eucalypt
 
@@ -472,6 +475,7 @@ Eucalypt is a good fit when you need to:
 ---
 
 # Quick Start
+
 
 ## Installation
 
@@ -615,6 +619,7 @@ eu hello.eu -j
 ---
 
 # Eucalypt by Example
+
 
 This page presents a collection of worked examples showing how
 eucalypt solves real-world problems. Each example includes the
@@ -1121,6 +1126,7 @@ common: []
 
 # Blocks and Declarations
 
+
 In this chapter you will learn:
 
 - What blocks are and how they relate to structured data formats
@@ -1476,6 +1482,7 @@ inner:
 
 # Expressions and Pipelines
 
+
 In this chapter you will learn:
 
 - The primitive value types in eucalypt
@@ -1772,6 +1779,7 @@ result: many
 ---
 
 # Lists and Transformations
+
 
 In this chapter you will learn:
 
@@ -2306,6 +2314,7 @@ top-scorers:
 
 # Strings and Text
 
+
 In this chapter you will learn:
 
 - The two string literal types (raw and c-strings)
@@ -2786,6 +2795,7 @@ table: rows map(format-row)
 ---
 
 # Functions and Combinators
+
 
 In this chapter you will learn:
 
@@ -3430,6 +3440,7 @@ directory:
 
 # Anaphora (Implicit Parameters)
 
+
 Eucalypt doesn't have a lambda syntax in itself and prefers to
 encourage other approaches in most cases where you would use a lambda.
 
@@ -3715,6 +3726,7 @@ enough that the various species of anaphora can handle them neatly.
 ---
 
 # Block Manipulation
+
 
 In this chapter you will learn:
 
@@ -4196,6 +4208,7 @@ development: base << {
 
 # Imports and Modules
 
+
 In this chapter you will learn:
 
 - How to import other eucalypt files and data files
@@ -4532,6 +4545,7 @@ defaults.
 
 # Working with Data
 
+
 In this chapter you will learn:
 
 - How to process JSON, YAML, TOML, CSV, and XML data
@@ -4781,16 +4795,9 @@ configs:
 
 ## Output Formats
 
-Control the output format:
-
-| Flag | Format |
-|------|--------|
-| (default) | YAML |
-| `-j` | JSON |
-| `-x json` | JSON |
-| `-x toml` | TOML (of a block only) |
-| `-x edn` | EDN |
-| `-x text` | Plain text |
+Output is YAML unless you ask for another format with `-x`, as in `-x toml`.
+`-j` is short for `-x json`. [Export Formats](../reference/export-formats.md)
+lists them all.
 
 The format can also be inferred from the output file:
 
@@ -4873,6 +4880,7 @@ eu report.eu -j -e report
 ---
 
 # Testing with Eucalypt
+
 
 Eucalypt has a built-in test runner which can be used to run tests
 embedded in eucalypt files.
@@ -5127,6 +5135,7 @@ in a code review.
 
 # Type Checking
 
+
 In this chapter you will learn:
 
 - What the type checker looks for, and how to run it
@@ -5322,6 +5331,7 @@ check that, use the same types as [Structural Contracts](contracts.md).
 ---
 
 # Operators
+
 
 In this chapter you will learn:
 
@@ -5688,6 +5698,7 @@ details on bracket pair definitions with `:monad` metadata.
 
 # Metadata
 
+
 In this chapter you will learn:
 
 - How to attach metadata to a value, read it back and remove it
@@ -5844,6 +5855,7 @@ info: {
 ---
 
 # Navigating Nested Data
+
 
 In this chapter you will learn:
 
@@ -6258,6 +6270,7 @@ field of every element of a list. [Lenses](lenses.md) explains both.
 
 # Lenses
 
+
 In this chapter you will learn:
 
 - What a lens is and what problem it solves
@@ -6650,6 +6663,7 @@ for a terse all-in-one summary.
 
 # Dicts
 
+
 A **dict** is a persistent dictionary ordered by key. Where a block is
 keyed by symbols and looks a key up by scanning, a dict takes keys of
 several kinds — numbers, strings, symbols, or lists of those, such as
@@ -6894,6 +6908,7 @@ blocks: ({ a: 1 b: 2 } = { b: 2 a: 1 }) //=> false
 
 # Sets
 
+
 Sets are collections of unique numbers, strings and symbols, and lists
 of them (such as `[x, y]` grid points), provided by the `set` namespace.
 The [prelude reference](../reference/prelude/sets.md) documents each
@@ -7120,6 +7135,7 @@ a set.subset?(b)  # => true
 ---
 
 # Date, Time, and Random Numbers
+
 
 ## Zoned Date-Time (ZDT) Values
 
@@ -7348,6 +7364,7 @@ Derived combinators (`map`, `then`, `join`, `sequence`, `map-m`,
 ---
 
 # Structural Contracts
+
 
 Eucalypt's type checker runs before evaluation and is erased afterwards.
 That is the right trade for code you wrote yourself — but it says nothing
@@ -7681,6 +7698,7 @@ specs and deliberately differs on closed ones.
 ---
 
 # IO and Shell Commands
+
 
 Eucalypt can run shell commands and other programs, pass data to them and
 use what they print. It does so through the *IO monad*.
@@ -8103,6 +8121,7 @@ build your own monads, see
 
 # Monads and the monad() Utility
 
+
 Eucalypt has first-class support for monadic programming. This chapter
 explains the idea and the block syntax that goes with it, the list monad,
 and the `monad()` utility, which builds a monad from just `bind` and
@@ -8481,6 +8500,7 @@ for examples and a full explanation.
 
 # The State Monad
 
+
 Eucalypt provides an optional state monad library for threading
 block-valued state through a sequence of operations. Import it with:
 
@@ -8694,6 +8714,7 @@ declarations through `state.bind` / `state.return` automatically.
 
 # Combining Effects: the `do` Monad
 
+
 The [`io`](io.md), [`state`](state-monad.md) and
 [`random`](date-time-random.md#random-numbers) monads each solve one problem in
 isolation, but a realistic pipeline often needs all three at once — a
@@ -8803,6 +8824,7 @@ traversal use the derived `do.map-m(f, xs)` / `do.sequence(actions)`.
 ---
 
 # Parallel Evaluation
+
 
 > **HIGHLY EXPERIMENTAL.** This feature is new, and its semantics may change
 > without notice in a future release.
@@ -8950,11 +8972,12 @@ par-sum: 12 elements — sequential (below threshold)
 below which `par-*` stays sequential (default 2, i.e. every call with two or
 more elements forks) — a tuning/testing escape hatch for forcing one path or
 the other while investigating, not something ordinary use needs to touch.
-See [Debugging](../development/debugging.md) for the full list.
+See [Debugging](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md) for the full list.
 
 ---
 
 # Advent of Code
+
 
 This chapter is a cookbook for solving [Advent of Code](https://adventofcode.com)
 puzzles in eucalypt: how to lay out a day, parse the input, work with grids,
@@ -9764,6 +9787,7 @@ Some habits that pay:
 
 # The Command Line
 
+
 In this chapter you will learn:
 
 - The `eu` command structure and subcommands
@@ -10061,6 +10085,8 @@ eu dump desugared file.eu   # core expression
 eu dump stg file.eu         # compiled STG
 ```
 
+`eu dump --help` lists every phase, as does [Dump Commands](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#dump-commands).
+
 ### Explaining Execution
 
 ```sh
@@ -10124,6 +10150,7 @@ Provides syntax error diagnostics and formatting support.
 ---
 
 # Language Server Protocol (LSP) Support
+
 
 Eucalypt includes a built-in LSP server for editor integration.
 Start it with `eu lsp`.
@@ -10251,6 +10278,7 @@ The LSP server uses a two-tier architecture:
 ---
 
 # Eucalypt in the Browser (WASM)
+
 
 Eucalypt compiles to WebAssembly, so a web page or a Node.js program can
 evaluate eucalypt without the `eu` binary. The WASM build has a small
@@ -10433,6 +10461,7 @@ const result = JSON.parse(evaluate('greeting: "hello, world"', "yaml"));
 
 # YAML Embedding
 
+
 Eucalypt can be embedded in YAML files via the following tags:
 
 - `eu`
@@ -10598,6 +10627,7 @@ result: 99 <_> 99
 ---
 
 # Language Syntax Reference
+
 
 Eucalypt has a native syntax which emphasises the mappings-and-lists
 nature of its underlying data model but adds enhancements for
@@ -11242,6 +11272,7 @@ returns that value if they are.)
 
 # Operators and Identifiers
 
+
 Eucalypt distinguishes two different types of identifier, *normal*
 identifiers, like `x`, `y`, `α`, `א`, `ziggety-zaggety`, `zoom?`, and
 *operator identifiers* like `*`, `@`, `&&`, `∧`, `∘`, `⊙⊙⊙`, `<>` and
@@ -11419,6 +11450,7 @@ are on the same page.
 
 # Prelude Reference
 
+
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 The eucalypt **prelude** is a standard library of functions, operators, and constants that is automatically loaded before your code runs. You can suppress the prelude with `-Q` if needed, though this leaves a very bare environment (even `true`, `false`, and `if` are defined in the prelude).
@@ -11459,6 +11491,7 @@ ship with eucalypt:
 ---
 
 # Operator Precedence Table
+
 
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
@@ -11582,6 +11615,7 @@ See [Operators](../../guide/operators.md) for more.
 ---
 
 # Lists
+
 
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
@@ -11765,6 +11799,7 @@ by-age: people sort-by-num(.age)         # sorted by age
 
 # Blocks
 
+
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## Cost
@@ -11919,6 +11954,7 @@ any-hosts: data deep-query("*.config.host")
 
 # Strings
 
+
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## String Processing
@@ -12034,6 +12070,7 @@ character.
 
 # Numbers and Arithmetic
 
+
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## Arithmetic Operators
@@ -12104,6 +12141,7 @@ character.
 
 # Booleans and Comparison
 
+
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## Essentials
@@ -12158,6 +12196,7 @@ character.
 
 # Combinators
 
+
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## Combinators
@@ -12191,6 +12230,7 @@ character.
 
 # Calendar
 
+
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## Date and Time Functions
@@ -12211,6 +12251,7 @@ character.
 ---
 
 # Sets
+
 
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
@@ -12279,6 +12320,7 @@ q: s set.pop-max first                    //=> 9
 
 # Dicts
 
+
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## Dict Operations
@@ -12317,6 +12359,7 @@ q: s set.pop-max first                    //=> 9
 ---
 
 # Random Numbers
+
 
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
@@ -12424,6 +12467,7 @@ random.int(100, stream).value  # => 44
 ---
 
 # Vecs and Arrays
+
 
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
@@ -12650,6 +12694,7 @@ shapes: arr.close?(1, expected, arr.zeros([1, 2]))  //=> false
 
 # Linear Algebra (experimental)
 
+
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 > **Experimental.** The `linalg` namespace is new: its names, its results and
@@ -12748,6 +12793,7 @@ verdict: off.status              //=> :inconsistent
 
 # Graph Algorithms
 
+
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## Graph Functions
@@ -12763,6 +12809,7 @@ verdict: off.status              //=> :inconsistent
 ---
 
 # Bitwise Operations
+
 
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
@@ -12797,6 +12844,7 @@ verdict: off.status              //=> :inconsistent
 
 # Process Parallelism
 
+
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## Parallel Combinators
@@ -12812,6 +12860,7 @@ verdict: off.status              //=> :inconsistent
 ---
 
 # Metadata
+
 
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
@@ -12959,6 +13008,7 @@ those values, and stays.
 
 # IO
 
+
 <!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## Prelude Versioning
@@ -13011,6 +13061,7 @@ those values, and stays.
 ---
 
 # Type Checking Reference
+
 
 This page describes the type checker and the type language in full.
 [Type Checking](../guide/type-checking.md) in the guide is the place to
@@ -14432,6 +14483,7 @@ b: { tags: [1, 2] }     match?(spec)   # => false
 
 # CLI Reference
 
+
 Eucalypt is available as a command line tool, `eu`, which reads inputs
 and writes outputs.
 
@@ -14755,8 +14807,7 @@ eu -x html -e page page.eu  # for HTML
 ```
 
 JSON is such a common case that there is a shortcut: `-j`. See
-[Export Formats](export-formats.md) for the complete list (yaml, json,
-toml, edn, text, html, eu).
+[Export Formats](export-formats.md) for the complete list.
 
 ### Output targets
 
@@ -15176,6 +15227,11 @@ eu dump stg file.eu          # Dump compiled STG syntax
 eu list-targets file.eu      # List available targets
 ```
 
+`eu dump --help` lists every phase, as does
+[Dump Commands](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#dump-commands).
+[Environment Variables](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#environment-variables)
+lists the variables that turn on further checks and traces.
+
 Use `eu --help` and `eu <subcommand> --help` for complete option lists.
 
 ## Formatting Source Files
@@ -15312,8 +15368,9 @@ A file that does not parse is an error, and `eu doc` exits with 1.
 - `--prelude` - Generate documentation for the built-in prelude
 - `--check` - Report coverage, and signatures that differ from the definition,
   rather than generating docs
-- `--output-dir <DIR>` - Write the prelude's reference pages to a directory
-  (implies `--prelude`). With `--check`, compare them instead
+- `--output-dir <DIR>` - Write the prelude's reference pages to a directory,
+  with `names.json`, a list of its names for tools such as editors (implies
+  `--prelude`). With `--check`, compare them instead
 
 ## Language Server Protocol
 
@@ -15397,6 +15454,7 @@ eu -S -Q file.eu             # Still works (statistics, no prelude)
 ---
 
 # Import Formats
+
 
 Eucalypt supports importing content from other units in a variety of
 ways.
@@ -15912,19 +15970,19 @@ recent: events take(100)
 
 # Export Formats
 
-*Detailed export format documentation is under construction.*
 
 Eucalypt can export to the following formats:
 
+<!-- The one full list of output formats; tests/doc_lists_test.rs checks it. -->
 | Format | Flag | Notes |
 |--------|------|-------|
-| YAML | (default) | Default output format |
-| JSON | `-j` or `-x json` | Indented JSON output |
-| TOML | `-x toml` | TOML output |
-| EDN | `-x edn` | EDN output |
-| Text | `-x text` | Plain text output |
-| HTML | `-x html` | HTML output |
-| Eucalypt | `-x eu` | Eucalypt-syntax output; preserves symbols as `:name` |
+| YAML | `-x yaml` | The default |
+| JSON | `-x json` or `-j` | Indented |
+| TOML | `-x toml` | Of a block only |
+| EDN | `-x edn` | Symbols are keywords |
+| Text | `-x text` | Plain text |
+| HTML | `-x html` | Of [markup](#html) only |
+| Eucalypt | `-x eu` | [Eucalypt syntax](#eucalypt), with symbols as `:name` |
 
 Every format writes the keys of a block in the order the block has them, except
 that TOML puts a block's plain values first, then its lists of blocks, then its
@@ -16035,6 +16093,7 @@ pairs.
 ---
 
 # Error Messages Guide
+
 
 This page explains how to read the diagnostics eucalypt prints when
 something goes wrong — their layout, the main categories you will meet,
@@ -16396,6 +16455,7 @@ source location available at the point of failure.
 
 # Error Codes
 
+
 Some eucalypt diagnostics carry a stable code such as `EU-EVAL-TYPE`,
 shown in the diagnostic header (`error[EU-EVAL-TYPE]: ...`) and in the
 `code` field of `--error-format json` output. A code is stable across
@@ -16403,19 +16463,16 @@ releases: once assigned, it identifies the same category of problem even
 if the wording of the message changes, so it is safe to match on in
 scripts, editor integrations, or your own notes.
 
-Not every diagnostic has a code yet — codes are being added
-incrementally, category by category. A diagnostic without a code is
-still fully described by its message, source location, and notes; see
-[Error Messages Guide](error-messages.md) for how to read those.
+**Most errors have no code.** The codes below are the only ones so far. A
+diagnostic without one is still described by its message, source location
+and notes: see the [Error Messages Guide](error-messages.md) for how to read
+those.
 
-Codes are namespaced by area: `EU-<AREA>-<SLUG>`, e.g. `EU-EVAL-TYPE`
-for a runtime evaluation error, `EU-PARSE-*` for a parser error,
-`EU-NAME-*` for name resolution, `EU-TYPE-*` for a type-checker warning.
+A code has the form `EU-<AREA>-<SLUG>`. `EU-EVAL-…` is an error in
+evaluation, and `EU-RENDER-…` one in writing the output.
 
-Look up a code from the command line with `eu error <CODE>`, e.g.
-`eu error EU-EVAL-TYPE` prints the catalogue entry below. This is
-independent of `eu explain <FILES>`, which explains what a run would do
-given input files rather than looking up a code.
+`eu error <CODE>` prints a code's section of this page: `eu error
+EU-EVAL-TYPE`, for example. The case of the code does not matter.
 
 ## Catalogue
 
@@ -16652,18 +16709,18 @@ a literal block key records no annotation, so there is frequently no span
 to point at.
 
 <!--
-To add a new code: append a `### EU-<AREA>-<SLUG>` section here with
+To add a new code: append a section, headed by the code in backquotes, here with
 "What it means", "Example", and "How to fix it" — positive guidance only,
 no anti-pattern enumeration. Then map the variant to the code in the
 relevant `code()` method (`ExecutionError::code`, and analogous methods
-as they are added for `CoreError`, `ParserError`, `TypeWarning`), and add
-a matching entry to the `CATALOGUE` in `src/driver/error_codes.rs` so
-`eu error <CODE>` can look it up too.
+as they are added for `CoreError`, `ParserError`, `TypeWarning`).
+`eu error <CODE>` prints the section: this page is built into `eu`.
 -->
 
 ---
 
 # Agent Reference
+
 
 Dense, example-heavy reference for AI coding agents working with
 Eucalypt. All content verified against source. See the
@@ -18997,7 +19054,6 @@ navigation and `match?`.
 
 # Stability Policy
 
-<!-- description: What will not change without warning, what may, and what a version number promises -->
 
 This document defines eucalypt's stability tiers and the meaning of
 each semver field. The enumerated Stable surface is frozen at 1.0. Until then a
@@ -19062,6 +19118,7 @@ When considering a change to eucalypt:
 ---
 
 # Design Philosophy
+
 
 **eucalypt**, the language, is unorthodox in many respects -- probably
 more than you might realise on first acquaintance.
@@ -19225,6 +19282,7 @@ similar fluidity through:
 
 # Lazy Evaluation
 
+
 *This chapter is under construction.*
 
 Eucalypt uses lazy evaluation, meaning expressions are only evaluated
@@ -19237,6 +19295,7 @@ when their values are needed. This has important consequences:
 ---
 
 # Eucalypt Architecture
+
 
 This page describes how eucalypt is built: what happens to a program between
 its source text and its output, and where in the source each step is. It is for
@@ -19286,9 +19345,9 @@ again, except for the prelude, which is compiled when `eu` is built.
 The language server, `eu check`, `eu fmt`, `eu doc` and the browser build each
 use part of the same pipeline: see [Other ways in](#other-ways-in).
 
-`eu dump` prints the program after a step. Its phases, in order, are `ast`,
-`desugared`, `cooked`, `split`, `inlined`, `pruned`, `demands`, `reflatten`,
-`stg` and `runtime`.
+`eu dump` prints the program after a step: see
+[Dump Commands](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#dump-commands)
+for its phases, or run `eu dump --help`.
 
 ### Where things are
 
@@ -19591,6 +19650,7 @@ compiles the prelude from source at each run, with the same results.
 
 # Eucalypt Style Guide
 
+
 Eucalypt is very flexible and allows you to write extremely ugly code.
 
 Here is some general style guidance for writing eucalypt idiomatically.
@@ -19848,6 +19908,7 @@ A function added to it follows this one:
 
 # Frequently Asked Questions
 
+
 ## Getting Started
 
 ### How do I install eucalypt?
@@ -19895,7 +19956,8 @@ eu data.yaml -x toml
 **Input formats**: YAML, JSON, JSON Lines (jsonl), TOML, EDN, XML,
 CSV, plain text, and eucalypt's own `.eu` syntax.
 
-**Output formats**: YAML (default), JSON, TOML, EDN, and plain text.
+**Output formats**: YAML (default), JSON, TOML and others: see
+[Export Formats](reference/export-formats.md).
 
 **Streaming input formats** (for large files): `jsonl-stream`,
 `csv-stream`, `text-stream`.
@@ -20247,6 +20309,7 @@ the project is dual-licensed on the same terms.
 ---
 
 # Syntax Cheat Sheet
+
 
 A dense single-page reference covering all syntax forms, operators,
 common patterns, and key prelude functions.
@@ -20664,7 +20727,8 @@ float such as `2.0` is accepted.
 | `render-as(fmt, value)` | Serialise to string in named format |
 | `parse-as(fmt, str)` | Parse string as structured data (inverse of `render-as`) |
 
-Formats for `render-as`: `:yaml`, `:json`, `:toml`, `:text`, `:edn`, `:html`.
+Formats for `render-as`: any of the [output formats](../reference/export-formats.md),
+as a symbol: `:json`, for example.
 Formats for `parse-as`: `:json`, `:yaml`, `:toml`, `:csv`, `:xml`, `:edn`, `:jsonl`.
 
 `parse-as` is safe for untrusted input — YAML `!eu` tags are never evaluated.
@@ -20983,6 +21047,7 @@ checker understands them polymorphically — passing a non-function to
 ---
 
 # Syntax Gotchas
+
 
 This document records unintuitive consequences of Eucalypt's syntax
 design decisions that can lead to subtle bugs or confusion.

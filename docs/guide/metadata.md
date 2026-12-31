@@ -1,5 +1,7 @@
 # Metadata
 
+<!-- description: Attaching, reading and removing metadata, metadata on declarations, YAML tags, and version assertions -->
+
 In this chapter you will learn:
 
 - How to attach metadata to a value, read it back and remove it

@@ -1,5 +1,7 @@
 # Eucalypt in the Browser (WASM)
 
+<!-- description: The WASM build's JavaScript API: `evaluate`, `evaluate_expr` and their `_with_options` forms, supplied files for imports, the step limit, and the result and error-location format -->
+
 Eucalypt compiles to WebAssembly, so a web page or a Node.js program can
 evaluate eucalypt without the `eu` binary. The WASM build has a small
 JavaScript API: give it source text and an output format, and it gives back

@@ -1,5 +1,7 @@
 # Working with Data
 
+<!-- description: Processing JSON/YAML/TOML/CSV/XML, named inputs, combining sources, evaluands, collecting inputs, and output formats -->
+
 In this chapter you will learn:
 
 - How to process JSON, YAML, TOML, CSV, and XML data
@@ -285,16 +287,9 @@ configs:
 
 ## Output Formats
 
-Control the output format:
-
-| Flag | Format |
-|------|--------|
-| (default) | YAML |
-| `-j` | JSON |
-| `-x json` | JSON |
-| `-x toml` | TOML (of a block only) |
-| `-x edn` | EDN |
-| `-x text` | Plain text |
+Output is YAML unless you ask for another format with `-x`, as in `-x toml`.
+`-j` is short for `-x json`. [Export Formats](../reference/export-formats.md)
+lists them all.
 
 The format can also be inferred from the output file:
 

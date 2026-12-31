@@ -1,18 +1,19 @@
 # Export Formats
 
-*Detailed export format documentation is under construction.*
+<!-- description: The output formats and the flag for each, how each one writes values, and what each cannot hold -->
 
 Eucalypt can export to the following formats:
 
+<!-- The one full list of output formats; tests/doc_lists_test.rs checks it. -->
 | Format | Flag | Notes |
 |--------|------|-------|
-| YAML | (default) | Default output format |
-| JSON | `-j` or `-x json` | Indented JSON output |
-| TOML | `-x toml` | TOML output |
-| EDN | `-x edn` | EDN output |
-| Text | `-x text` | Plain text output |
-| HTML | `-x html` | HTML output |
-| Eucalypt | `-x eu` | Eucalypt-syntax output; preserves symbols as `:name` |
+| YAML | `-x yaml` | The default |
+| JSON | `-x json` or `-j` | Indented |
+| TOML | `-x toml` | Of a block only |
+| EDN | `-x edn` | Symbols are keywords |
+| Text | `-x text` | Plain text |
+| HTML | `-x html` | Of [markup](#html) only |
+| Eucalypt | `-x eu` | [Eucalypt syntax](#eucalypt), with symbols as `:name` |
 
 Every format writes the keys of a block in the order the block has them, except
 that TOML puts a block's plain values first, then its lists of blocks, then its

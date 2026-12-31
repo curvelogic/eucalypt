@@ -1,5 +1,7 @@
 # What is Eucalypt?
 
+<!-- description: Overview of key features, supported formats, and when to use eucalypt -->
+
 **Eucalypt** is a tool, and a little language, for generating,
 templating, rendering and processing structured data formats like
 YAML, JSON and TOML.
@@ -26,7 +28,8 @@ and with fewer cognitive somersaults.
 **Input:** YAML, JSON, JSON Lines, TOML, EDN, XML, CSV, plain text,
 and eucalypt's own `.eu` syntax.
 
-**Output:** YAML, JSON, TOML, EDN, or plain text.
+**Output:** YAML, JSON, TOML and others: see
+[Export Formats](../reference/export-formats.md).
 
 ## When to Use Eucalypt
 

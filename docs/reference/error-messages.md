@@ -1,5 +1,7 @@
 # Error Messages Guide
 
+<!-- description: How to read a diagnostic, the common errors with their causes and fixes, and error output as JSON -->
+
 This page explains how to read the diagnostics eucalypt prints when
 something goes wrong — their layout, the main categories you will meet,
 the difference between warnings and errors, and how to interpret stack
