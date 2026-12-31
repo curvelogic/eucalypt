@@ -5827,6 +5827,31 @@ rules:
 This is useful for generating CloudFormation, Kubernetes, and other
 tagged YAML formats.
 
+A value can have several layers of metadata, such as the doc string of its
+declaration over a `//`. The outermost layer that has a `tag` gives the tag,
+as `meta` would, and the same goes for `export`. So a documented copy of a
+`:suppress` declaration is hidden too, unless it says otherwise:
+
+```eu
+` :suppress
+base: { a: 1 }
+
+` "The defaults"
+copy: base
+
+` { doc: "The defaults, written out" export: :normal }
+shown: base
+
+` "A reference"
+ref: :my-resource // { tag: "!Ref" }
+```
+
+```yaml
+shown:
+  a: 1
+ref: !Ref my-resource
+```
+
 ## Version Assertions
 
 State the version of `eu` a file needs in its unit metadata:
