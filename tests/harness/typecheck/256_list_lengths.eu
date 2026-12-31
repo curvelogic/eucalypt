@@ -189,3 +189,22 @@ joined-with-declared: last-of(chosen, [any-symbol]) order-by
 joined-with-same: last-of(chosen, [:asc]) order-by
 joined-with-two: last-of(chosen, [:asc, :asc]) order-by
 joined-with-mixed: last-of(chosen, [:asc, :sideways]) order-by
+other: if(true, [:desc], [])
+` { type: s"a → a → a → a" }
+last-of-three(x, y, z): z
+` { type: s"a → a → (a → any) → a → a" }
+last-given(x, y, f, z): z
+joined-with-another: last-of-three(chosen, [:asc], other)
+joined-in-part: last-of-three(chosen, [:asc])
+joined-later: joined-in-part([:desc])
+joined-each: [[:desc]] map(last-of-three(chosen, [:asc]))
+joined-and-given: last-given(chosen, [:asc], count, [:desc])
+joined-of-three: last-of-three(chosen, [:asc], [:asc]) order-by
+joined-again: last-of(last-of(chosen, [:asc]), other)
+joined-others: last-of(chosen, other)
+joined-others-mixed: last-of(chosen, other) order-by
+` { type: s"[:asc | :desc]" }
+directions: [:asc]
+joined-beyond-choice: last-of-three(chosen, directions, [:sideways])
+joined-with-text: last-of(directions, ["x"])
+joined-with-choice: last-of(chosen, directions) order-by

@@ -143,6 +143,11 @@ pub struct Substitution {
     /// The variables left unsolved in the argument being unified, for the items
     /// of a tuple within it that has a string or symbol (see [`unify_lists`]).
     left: HashSet<TypeVarId>,
+    /// The type, narrower than its own, of each variable that has met only lists
+    /// of the same literals: `types` has a `[symbol]` for `[:asc]` twice, and this
+    /// has the `[:asc]`. Only the result of a finished call is given it (see
+    /// [`Substitution::narrowed`]): what comes next in the call may be `[:desc]`.
+    narrow: HashMap<TypeVarId, Type>,
 }
 
 impl Substitution {
@@ -160,6 +165,29 @@ impl Substitution {
 
     pub fn is_empty(&self) -> bool {
         self.types.is_empty()
+    }
+
+    /// Take the narrower types that variables have, to give them back with
+    /// [`Substitution::set_narrow`] once an argument is known to suit them.
+    pub fn take_narrow(&mut self) -> HashMap<TypeVarId, Type> {
+        std::mem::take(&mut self.narrow)
+    }
+
+    pub fn set_narrow(&mut self, narrow: HashMap<TypeVarId, Type>) {
+        self.narrow = narrow;
+    }
+
+    /// `result`, the type of a finished call, with each variable replaced by the
+    /// narrowest type known for it. The type of a function is given the types that
+    /// variables stand for: it may take more than has been found so far.
+    pub fn narrowed(&self, result: &Type) -> Type {
+        let result_type = apply_subst(result, self);
+        if self.narrow.is_empty() || has_function(&result_type) {
+            return result_type;
+        }
+        let mut subst = self.clone();
+        subst.types.extend(self.narrow.clone());
+        apply_subst(result, &subst)
     }
 
     /// Bind `id` to `ty` for good.
@@ -300,7 +328,15 @@ fn unify_types(
     assumed: &mut Vec<(Type, Type)>,
 ) -> Result<(), UnifyError> {
     if let Type::Var(id, _) = t1 {
-        if widen_to_take(id, t2, subst, assumed) {
+        let narrow = narrow_to_take(id, t2, subst, assumed);
+        let widened = widen_to_take(id, t2, subst, assumed);
+        if let Some(bound) = subst.bound_variable(id).cloned() {
+            match narrow {
+                Some(ty) if ty != subst.types[&bound] => subst.narrow.insert(bound, ty),
+                _ => subst.narrow.remove(&bound),
+            };
+        }
+        if widened {
             return Ok(());
         }
     }
@@ -812,7 +848,15 @@ fn widen_to_take(
         return false;
     }
     let bound = apply_subst(&subst.types[&id], subst);
-    let found = widen_to_join(apply_subst(found, subst), &bound);
+    let found = apply_subst(found, subst);
+    // A list of `:asc | :desc` is one of the types that its items may have.
+    let has_choice = as_one_list(&bound)
+        .and_then(|list| ListShape::of(&list).map(|shape| shape.item()))
+        .is_some_and(|item| matches!(item, Type::Union(_)));
+    let found = match has_choice {
+        true => widen_to_join(found, &bound),
+        false => widen_bound(found),
+    };
     if bound == found || occurs(&id, &found) {
         return false;
     }
@@ -829,6 +873,25 @@ fn widen_to_take(
     };
     subst.insert_found(id, joined);
     true
+}
+
+/// The list type that takes in `found` and what the variable `id` has met so far,
+/// with the literals that both have, if both are lists.
+fn narrow_to_take(
+    id: &TypeVarId,
+    found: &Type,
+    subst: &Substitution,
+    assumed: &mut Vec<(Type, Type)>,
+) -> Option<Type> {
+    let id = subst.bound_variable(id)?;
+    let bound = match subst.narrow.get(id) {
+        Some(narrow) => narrow,
+        None if subst.found.contains(id) => &subst.types[id],
+        None => return None,
+    };
+    let bound = apply_subst(bound, subst);
+    let found = widen_to_join(apply_subst(found, subst), &bound);
+    join_lists(&bound, &found, &mut subst.clone(), assumed)
 }
 
 /// [`widen_bound`], except that an item of the list `found` stays as it is if the
@@ -857,6 +920,13 @@ fn widen_to_join(found: Type, bound: &Type) -> Type {
         ),
         other => widen_bound(other),
     }
+}
+
+/// Whether a function is part of `ty`.
+fn has_function(ty: &Type) -> bool {
+    let mut found = matches!(ty, Type::Function(..));
+    ty.for_each_child(&mut |child| found |= has_function(child));
+    found
 }
 
 /// Whether a string or symbol, or the type of a literal one, is part of `ty`.
@@ -894,8 +964,17 @@ fn join_lists(
             return Some(a.clone());
         }
         // `:asc` and `symbol` agree, but only as a `symbol`.
-        unify_co(a, b, subst, assumed).ok()?;
-        Some(if is_arg_subtype(a, b) { b } else { a }.clone())
+        if unify_co(a, b, subst, assumed).is_ok() {
+            return Some(if is_arg_subtype(a, b) { b } else { a }.clone());
+        }
+        // `:asc` and `:desc` are a choice of the two.
+        if text_type(a)? != text_type(b)? {
+            return None;
+        }
+        Some(match is_arg_subtype(a, b) {
+            true => b.clone(),
+            false => Type::union([a.clone(), b.clone()]),
+        })
     };
     let shared = a.prefix.len().min(b.prefix.len());
     let mut prefix = Vec::with_capacity(shared);
@@ -920,6 +999,23 @@ fn join_lists(
         (x, y) => rest.extend(x.or(y).cloned()),
     }
     Some(list_of(prefix, Type::union(rest)))
+}
+
+/// `string` or `symbol`, if `ty` is that, or a literal one, or a choice of them.
+fn text_type(ty: &Type) -> Option<Type> {
+    match ty {
+        Type::String | Type::Symbol | Type::LiteralString(_) | Type::LiteralSymbol(_) => {
+            Some(widen_bound(ty.clone()))
+        }
+        Type::Union(types) => {
+            let first = text_type(types.first()?)?;
+            let is_one = types
+                .iter()
+                .all(|ty| text_type(ty).as_ref() == Some(&first));
+            is_one.then_some(first)
+        }
+        _ => None,
+    }
 }
 
 /// The list type that takes in the lists `a` and `b` if their items are of the
