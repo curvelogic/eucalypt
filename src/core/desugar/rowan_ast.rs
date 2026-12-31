@@ -2527,7 +2527,7 @@ fn desugar_destructuring(
             if let Some(deprecated) = &spec.deprecated {
                 desugarer.record_deprecation(&name, deprecated.clone());
             }
-            if let Some(blame) = spec.blame.clone() {
+            if let Some(blame) = spec.blame {
                 desugarer.record_blame(&name, blame);
             }
             let smid = written_smid(&expr);
