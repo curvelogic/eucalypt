@@ -284,6 +284,9 @@ f(n): n + 1
 # Print y inline, and return it unchanged
 x + ▶y  # => 3
 
+# Print x, not the sum: write ▶(x + y) for that
+▶x + y  # => 3
+
 # Print the function `head` in a pipeline
 data map(f) ▶head  # => 2
 ```

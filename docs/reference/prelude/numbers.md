@@ -25,7 +25,7 @@
 | `inc(x)` | Increment number `x` by 1 |
 | `dec(x)` | Decrement number `x` by 1 |
 | `negate(n)` | Negate number `n` |
-| `∸ n` | Unary minus; negate |
+| `∸ n` | Unary minus; negate. Binds more tightly than `*`, but less tightly than `^`, so `∸ 2 ^ 2` is -4 |
 | `abs(n)` | Absolute value of number `n` |
 | `zero?(n)` | Return true if and only if number `n` is 0 |
 | `pos?(n)` | Return true if and only if number `n` is strictly positive |

@@ -50,6 +50,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A `:` in a list is an error, except in a parameter** (see *Fixed*): `[1 : [2, 3]]` was read as `[1, [2, 3]]`.
 - **A list left open at the end of the input is an error** (see *Fixed*): it was read as if it were closed.
 - **An operator before its operand can follow any other operator** (see *Fixed*): `3 * ∸ 2` is `-6`, where it was an error or a different result.
+- **`▶` and `∸` bind tightly** (see *Changed*): `∸ 2 + 3` is `1`, where it was `-5`, and `∸ 7 / 2` is `-4`, where it was `-3`. `▶ x + 1` prints `x`, where it printed `x + 1`: write `▶(x + 1)` for that.
 - **`eu test` fails a target with no checks, and one that stops with an error** (see *Fixed*): the second passed if its `verify` function did not look at `exit`.
 - **An import is looked for beside the importing file first** (see *Fixed*), then in the working directory, then in the `-L` directories. The working directory and `-L` came first. The directory of a file further up the chain of imports is no longer searched. The browser build follows the same order.
 - **`import` is an import only in metadata** (see *Fixed*): the metadata of a file, a block or a declaration.
@@ -94,6 +95,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Changed
 
+- **`▶` and `∸` bind tightly** — both had the default precedence, 50, so they took in any arithmetic after them, and `∸ 5 < 3` was an error. `▶` now has precedence 89, so only `↑`, `~`, lookups and calls bind more tightly: `▶ x + 1` traces `x`, and in `f ; ▶ g ; h` it traces `g`. `∸` has 82, between `^` and `*`: `∸ 2 + 3` is `1`, and `∸ 2 ^ 2` is still `-4`.
 - **`eu doc` documents every declaration but `:internal` ones** — a declaration marked `:suppress`, every operator in the prelude among them, was left out of the pages and of the coverage that `--check` reports, which said 100%. A doc string that held `{` or `}` was dropped, and one that began with its own signature showed it twice.
 - **The prelude reference shows the parameters of every function** — a function defined without them, or as an alias of a built-in, was listed by its bare name; the signature now comes from its doc string. `eu doc --check` compares each such signature with the definition, and 24 in the prelude are corrected.
 - **One generated table of operator precedence** — the [Operator Precedence Table](docs/reference/prelude/operators.md) is made from the prelude, and the hand-written tables that disagreed with it and with each other now link to it. `eu doc --check --output-dir DIR` fails if a page in `DIR` is out of date.
