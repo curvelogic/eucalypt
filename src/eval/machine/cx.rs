@@ -135,7 +135,7 @@ use crate::{
     eval::{
         bytecode::BcValue,
         error::ExecutionError,
-        machine::intrinsic::{AbiClosure, IntrinsicMachine},
+        machine::intrinsic::{AbiClosure, IntrinsicMachine, Place},
         memory::{
             collect::{CollectorHeapView, CollectorScope, GcScannable, ScanPtr},
             dict::{Dict, DictKey, Tree},
@@ -559,6 +559,26 @@ impl<'f> Cx<'f, '_> {
         self.machine.record_diagnostic(message);
     }
 
+    /// How many messages have been recorded to report when the run ends.
+    pub fn diagnostic_count(&self) -> usize {
+        self.machine.diagnostic_count()
+    }
+
+    /// Drop the messages recorded since [`Cx::diagnostic_count`] was `from`.
+    pub fn forget_diagnostics(&mut self, from: usize) {
+        self.machine.forget_diagnostics(from);
+    }
+
+    /// Whether a location is in a file the user wrote, not in the prelude.
+    pub fn is_user_location(&self, smid: Smid) -> bool {
+        self.machine.is_user_location(smid)
+    }
+
+    /// How many evaluations are waiting on this one, on the native stack.
+    pub fn evaluation_depth(&self) -> usize {
+        self.machine.evaluation_depth()
+    }
+
     /// The evaluated value in a slot, as debug output shows it.
     pub fn debug_repr(&mut self, h: Handle<'_>) -> String {
         let value = self.peek(h).raw();
@@ -716,6 +736,52 @@ impl<'f> Cx<'f, '_> {
         Ok(self
             .machine
             .force_field(self.view, &value, i)?
+            .map(AbiClosure::expect_byte))
+    }
+
+    /// Evaluate argument `i` to weak head normal form, write the result back,
+    /// and root it. An IO action is a value like any other
+    /// ([`IntrinsicMachine::force_any`]).
+    pub fn force_arg_any(&mut self, i: usize) -> Result<Handle<'f>, ExecutionError> {
+        self.machine.alloc_poll()?;
+        match self.forced_any(Place::Arg(i))? {
+            Some(value) => Ok(self.push(value)),
+            None => self.arg(i),
+        }
+    }
+
+    /// [`Cx::force_field_into`], for a field that may be an IO action.
+    pub fn force_field_any_into(
+        &mut self,
+        slot: Handle<'f>,
+        h: Handle<'_>,
+        i: usize,
+    ) -> Result<bool, ExecutionError> {
+        self.machine.alloc_poll()?;
+        let whole = self.peek(h).raw();
+        let Some(value) = self.forced_any(Place::Field(&whole, i))? else {
+            return Ok(false);
+        };
+        self.set(slot, value);
+        Ok(true)
+    }
+
+    /// Evaluate what is in a slot already held, leaving the result there. It
+    /// may be an IO action.
+    pub fn force_any_into(&mut self, slot: Handle<'f>) -> Result<(), ExecutionError> {
+        self.machine.alloc_poll()?;
+        let value = self.peek(slot).raw();
+        if let Some(value) = self.forced_any(Place::Value(value))? {
+            self.set(slot, value);
+        }
+        Ok(())
+    }
+
+    /// Its caller polls the collector first, before it reads what `place` holds.
+    fn forced_any(&mut self, place: Place<'_>) -> Result<Option<BcValue>, ExecutionError> {
+        Ok(self
+            .machine
+            .force_any(self.view, place)?
             .map(AbiClosure::expect_byte))
     }
 

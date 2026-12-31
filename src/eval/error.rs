@@ -1,5 +1,5 @@
 //! Execution errors
-use crate::common::depth::MAX_PARALLEL_DEPTH;
+use crate::common::depth::{MAX_EXPECTATION_DEPTH, MAX_PARALLEL_DEPTH};
 use crate::common::diagnostic_json::FrameKind;
 use crate::common::evidence::{self, LabelSource};
 use crate::common::sourcemap::{compress_cycles, HasSmid, Smid, SourceMap};
@@ -1418,6 +1418,10 @@ pub enum ExecutionError {
     /// of lists, blocks and metadata than the codec takes.
     #[error("{1}: the value is nested too deeply: more than {MAX_PARALLEL_DEPTH} levels of lists and blocks")]
     ParallelValueTooDeep(Smid, String),
+    /// Evaluating the left side of one `//=!` needs another, and so on, too
+    /// many times over.
+    #[error("'//=!' is nested too deeply: more than {MAX_EXPECTATION_DEPTH} evaluations are waiting on this one")]
+    ExpectationsTooDeep(Smid),
     #[error("{}", format_unknown_format(.0))]
     UnknownFormat(String),
     /// The intrinsic catalogue has more entries than an intrinsic index can
@@ -1453,10 +1457,11 @@ pub enum ExecutionError {
     /// function so that the "panic:" label appears in the diagnostic.
     #[error("{1}")]
     Panic(Smid, String),
-    /// Text that the program gave a built-in, or that came from a stream it
-    /// reads, does not parse. The string is the complete message.
+    /// The program gave a built-in something it cannot use, or a stream it
+    /// reads holds text that does not parse. The string is the complete
+    /// message. Not for a fault in the engine, which is a `Panic`.
     #[error("{1}")]
-    MalformedText(Smid, String),
+    InvalidInput(Smid, String),
     /// Error raised by a call to the `panic("msg")` intrinsic.
     ///
     /// Displays with the "panic: " prefix by default, so a user sees their
@@ -1671,6 +1676,16 @@ impl ExecutionError {
         }
     }
 
+    /// The message, as a diagnostic shows it. `is_user` says whether a location is in the user's own program: only there does a
+    /// message from `panic` keep its prefix (`to_diagnostic`).
+    pub fn shown_message(&self, is_user: impl Fn(Smid) -> bool) -> String {
+        match self {
+            ExecutionError::Traced(inner, ..) => inner.shown_message(is_user),
+            ExecutionError::UserPanic(smid, message) if !is_user(*smid) => message.clone(),
+            other => other.to_string(),
+        }
+    }
+
     /// Whether this is an error in what the program computes, which a test
     /// can expect with `//=!`. The rest stop a run whatever it computes: the
     /// memory or the steps ran out, someone interrupted it, its reader went
@@ -1684,6 +1699,7 @@ impl ExecutionError {
             | ExecutionError::ValueLargerThanHeapLimit(..)
             | ExecutionError::DidntTerminate(..)
             | ExecutionError::Interrupted
+            | ExecutionError::ExpectationsTooDeep(..)
             | ExecutionError::OutputStreamClosed
             | ExecutionError::NotFound(..)
             | ExecutionError::EmptyEnvironment
@@ -1767,7 +1783,8 @@ impl HasSmid for ExecutionError {
             ExecutionError::CannotReturnFunToCase(s, _, _) => *s,
             ExecutionError::BlackHole(s) => *s,
             ExecutionError::Panic(s, _) => *s,
-            ExecutionError::MalformedText(s, _) => *s,
+            ExecutionError::InvalidInput(s, _) => *s,
+            ExecutionError::ExpectationsTooDeep(s) => *s,
             ExecutionError::UserPanic(s, _) => *s,
             ExecutionError::ContractViolation(s, _) => *s,
             ExecutionError::ParseError(s, _) => *s,

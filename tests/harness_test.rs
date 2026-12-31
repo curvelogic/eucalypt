@@ -10877,6 +10877,14 @@ pub fn test_error_682_failed_value_read_again() {
     run_error_test(&error_opts("682_failed_value_read_again.eu"));
 }
 
+/// A stream whose malformed record was caught by `//=!` raises the same error
+/// when it is read again, rather than going on past the record. An assertion
+/// that failed inside `//=!` is not reported (eu-oaz72.89).
+#[test]
+pub fn test_error_683_failed_stream_read_again() {
+    run_error_test(&error_opts("683_failed_stream_read_again.eu"));
+}
+
 #[test]
 pub fn test_360_loop_state_retention() {
     run_test(&opts("360_loop_state_retention.eu"));

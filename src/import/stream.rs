@@ -56,7 +56,7 @@ impl LazyProducer for JsonlProducer {
                         continue; // skip blank lines
                     }
                     let malformed = |why: String| {
-                        ExecutionError::MalformedText(
+                        ExecutionError::InvalidInput(
                             Smid::default(),
                             format!("malformed JSON in stream: {why}"),
                         )
@@ -118,7 +118,7 @@ impl LazyProducer for CsvProducer {
         let record = match self.reader.records().next() {
             Some(Ok(rec)) => rec,
             Some(Err(e)) => {
-                return Some(Err(ExecutionError::MalformedText(
+                return Some(Err(ExecutionError::InvalidInput(
                     Smid::default(),
                     format!("CSV parse error in stream: {e}"),
                 )));

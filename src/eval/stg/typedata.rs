@@ -234,7 +234,7 @@ impl StgIntrinsic for TypeFromString {
 
         // Validate and canonicalise.
         let ty = parse_expanded_type(&input).map_err(|e| {
-            ExecutionError::MalformedText(smid, format!("from-data: invalid type string: {e}"))
+            ExecutionError::InvalidInput(smid, format!("from-data: invalid type string: {e}"))
         })?;
         let canonical = format!("{ty}");
 

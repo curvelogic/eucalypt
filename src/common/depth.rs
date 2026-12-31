@@ -85,6 +85,14 @@ pub const MAX_OUTPUT_DEPTH: usize = limit(10_000, 1_500, 1_500);
 /// took more stack, overflowed between 150 and 200 levels of lists.
 pub const MAX_PARALLEL_DEPTH: usize = limit(10_000, 400, 50);
 
+/// The most evaluations that may be waiting on a `//=!`, each for the value of
+/// something it needs: `f(n): f(n - 1) //=! "…"` adds one at each step.
+///
+/// Each takes native stack, unlike a call: a release build overflows
+/// [`STACK_SIZE`] at a little over 100,000. A WASM build has 1/256 of that
+/// stack, and an unoptimised one takes several times more for a level.
+pub const MAX_EXPECTATION_DEPTH: usize = limit(10_000, 200, 25);
+
 /// Stack size for a thread that parses and compiles eucalypt source
 /// (256 MiB).
 ///

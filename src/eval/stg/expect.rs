@@ -9,6 +9,7 @@
 
 use std::convert::TryInto;
 
+use crate::common::depth::MAX_EXPECTATION_DEPTH;
 use crate::eval::{
     emit::Emitter,
     error::ExecutionError,
@@ -130,9 +131,12 @@ impl Rooted for ExpectError {
     ) -> Result<(), ExecutionError> {
         // Where the assertion is, before evaluating anything moves it.
         let annotation = cx.annotation();
+        if cx.evaluation_depth() >= MAX_EXPECTATION_DEPTH {
+            return Err(ExecutionError::ExpectationsTooDeep(annotation));
+        }
+        let reported = cx.diagnostic_count();
         let outcome = cx.frame(|cx| {
-            let actual = cx.arg(0)?;
-            let actual = cx.force(actual)?;
+            let actual = cx.force_arg_any(0)?;
             let shown = cx.copy(actual);
             evaluate_fully(cx, actual)?;
             Ok(cx.debug_repr(shown))
@@ -142,15 +146,15 @@ impl Rooted for ExpectError {
             Ok(value) => (false, value),
             Err(e) if !e.is_program_error() => return Err(e),
             Err(e) => {
-                let message = e.to_string();
-                // As the program's user would see its first line. What the
-                // prelude raises is not shown as a `panic`.
+                let message = e.shown_message(|smid| cx.is_user_location(smid));
                 let shown = message.lines().next().unwrap_or_default();
-                let shown = shown.strip_prefix("panic: ").unwrap_or(shown);
                 (message.contains(&text), format!("the error: {shown}"))
             }
         };
-        if !met {
+        if met {
+            // An assertion that failed on the way was part of the error.
+            cx.forget_diagnostics(reported);
+        } else {
             let expected = if text.is_empty() {
                 "an error".to_string()
             } else {
@@ -195,7 +199,8 @@ fn part_count(cx: &Cx<'_, '_>, value: Handle<'_>) -> usize {
 
 /// Evaluate all the parts of the evaluated value in the slot `value`, which is
 /// used up, and all the parts of those, first to last. Each is written back
-/// where it came from, so its next reader has it.
+/// where it came from, so its next reader has it. (A dict holds a value that is
+/// not evaluated as a cell that keeps its own result.)
 ///
 /// The values begun but not finished are kept on a list here, not on the Rust
 /// stack, so the depth of the data does not matter. Nor does the length of a
@@ -211,9 +216,9 @@ fn evaluate_fully<'f>(cx: &mut Cx<'f, '_>, value: Handle<'f>) -> Result<(), Exec
         }
         let part = spare.pop().unwrap_or_else(|| cx.copy(whole));
         if cx.dict_value_into(part, whole, next) {
-            cx.force_into(part, part)?;
+            cx.force_any_into(part)?;
         } else {
-            cx.force_field_into(part, whole, next)?;
+            cx.force_field_any_into(part, whole, next)?;
         }
         if next + 1 < count {
             begun.push((whole, next + 1));

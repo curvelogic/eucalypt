@@ -6,6 +6,7 @@
 //! fixture and the limit. These tests run deliberately divergent
 //! fixtures, one in each direction, under small limits.
 
+use eucalypt::common::depth::MAX_EXPECTATION_DEPTH;
 use eucalypt::driver::options::EucalyptOptions;
 use eucalypt::driver::tester::{self, ErrorTestLimits};
 use eucalypt::syntax::input::Input;
@@ -167,6 +168,34 @@ fn the_heap_limit_error_is_not_an_expected_error() {
     let expecting = GROWS.replace("f(1000000)", "f(1000000) //=! \"\"");
     assert_ne!(expecting, GROWS);
     assert_eq!(verdict(&expecting, EXPECTS_HEAP_ERROR, limits), Ok(()));
+}
+
+/// Each `//=!` that needs another takes native stack, so there is a limit on
+/// how many may wait: short of it they work, and past it is an error that none
+/// of them takes for the one expected, not a crash (eu-oaz72.89).
+#[test]
+fn nested_error_expectations_have_a_limit() {
+    let limits = || ErrorTestLimits {
+        heap_limit_mib: 2048,
+        deadline: GROWTH_DEADLINE,
+    };
+    let nested = |n: usize| {
+        format!(
+            "g(n): if(n = 0, true, [g(n - 1), panic(\"end\")] //=! \"end\")\n\
+             x: if(g({n}), panic(\"reached\"), 0)\n"
+        )
+    };
+    let expects = |message: &str| {
+        format!("exit: 1\nstderr: \"{message}\"\nno-location: the test is of the message\n")
+    };
+    let deep = MAX_EXPECTATION_DEPTH;
+    assert_eq!(
+        verdict(&nested(deep - 10), &expects("panic: reached"), limits()),
+        Ok(())
+    );
+    let too_deep = expects("'//=!' is nested too deeply");
+    assert_eq!(verdict(&nested(deep + 10), &too_deep, limits()), Ok(()));
+    assert_eq!(verdict(&nested(deep * 20), &too_deep, limits()), Ok(()));
 }
 
 /// A sidecar whose `stderr:` regex expects some other error does not
