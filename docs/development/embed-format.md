@@ -260,6 +260,8 @@ The embed format is stable by convention. Changes to tag names, argument
 order, or representation structure should be documented here and made
 deliberately with backward compatibility in mind.
 
-The format is not enforced by snapshot tests. A property test embeds
-arbitrary core and reads it back (`src/core/export/embed.rs`), and
-`tests/written_forms_test.rs` runs the dumps of a whole program.
+Tests hold the core format to its round trip, not to its exact text. A property
+test embeds arbitrary core and reads it back (`src/core/export/embed.rs`), and
+`tests/written_forms_test.rs` runs the dumps of a whole program. A renamed tag
+that is written and read alike would pass both, so check a change against this
+page.
