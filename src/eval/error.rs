@@ -1,5 +1,5 @@
 //! Execution errors
-use crate::common::depth::MAX_PARALLEL_DEPTH;
+use crate::common::depth::{MAX_EXPECTATION_DEPTH, MAX_PARALLEL_DEPTH};
 use crate::common::diagnostic_json::FrameKind;
 use crate::common::evidence::{self, LabelSource};
 use crate::common::sourcemap::{compress_cycles, HasSmid, Smid, SourceMap};
@@ -12,6 +12,7 @@ use codespan_reporting::files::SimpleFiles;
 use serde_json::Number;
 use std::convert::TryFrom;
 use std::io;
+use std::sync::Arc;
 use thiserror::Error;
 
 use super::stg::compiler::CompileError;
@@ -1225,7 +1226,7 @@ fn display_expected_tags(tags: &[u8]) -> String {
     }
 }
 
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Error)]
 pub enum ExecutionError {
     /// wrapped, env trace, stack trace and last-known source location
     /// (boxed together to keep this variant — constructed on every VM
@@ -1417,6 +1418,11 @@ pub enum ExecutionError {
     /// of lists, blocks and metadata than the codec takes.
     #[error("{1}: the value is nested too deeply: more than {MAX_PARALLEL_DEPTH} levels of lists and blocks")]
     ParallelValueTooDeep(Smid, String),
+    /// A `//=!` was reached with too many evaluations waiting on it. Those of
+    /// other `//=!`s count, and so do those of any built-in that evaluates
+    /// what it is given while it runs.
+    #[error("'//=!' is nested too deeply: more than {MAX_EXPECTATION_DEPTH} evaluations are waiting on this one")]
+    ExpectationsTooDeep(Smid),
     #[error("{}", format_unknown_format(.0))]
     UnknownFormat(String),
     /// The intrinsic catalogue has more entries than an intrinsic index can
@@ -1452,6 +1458,11 @@ pub enum ExecutionError {
     /// function so that the "panic:" label appears in the diagnostic.
     #[error("{1}")]
     Panic(Smid, String),
+    /// The program gave a built-in something it cannot use, or a stream it
+    /// reads holds text that does not parse. The string is the complete
+    /// message. Not for a fault in the engine, which is a `Panic`.
+    #[error("{1}")]
+    InvalidInput(Smid, String),
     /// Error raised by a call to the `panic("msg")` intrinsic.
     ///
     /// Displays with the "panic: " prefix by default, so a user sees their
@@ -1510,8 +1521,9 @@ pub enum ExecutionError {
     BlackHole(Smid),
     #[error(transparent)]
     Compile(#[from] CompileError),
+    /// Shared, so that the error can be cloned.
     #[error(transparent)]
-    Io(#[from] io::Error),
+    Io(Arc<io::Error>),
     #[error("expected label on stack")]
     ExpectedLabel,
     #[error("expected closure on stack")]
@@ -1664,6 +1676,55 @@ impl ExecutionError {
             _ => false,
         }
     }
+
+    /// The message, as a diagnostic shows it. `is_user` says whether a location
+    /// is in the user's own program: only there does a message from `panic`
+    /// keep its prefix (`to_diagnostic`).
+    pub fn shown_message(&self, is_user: impl Fn(Smid) -> bool) -> String {
+        match self {
+            ExecutionError::Traced(inner, ..) => inner.shown_message(is_user),
+            ExecutionError::UserPanic(smid, message) if !is_user(*smid) => message.clone(),
+            other => other.to_string(),
+        }
+    }
+
+    /// Whether this is an error in what the program computes, which a test
+    /// can expect with `//=!`. The rest stop a run whatever it computes: the
+    /// memory or the steps ran out, someone interrupted it, its reader went
+    /// away, or the engine itself is at fault.
+    pub fn is_program_error(&self) -> bool {
+        match self {
+            ExecutionError::Traced(inner, ..) => inner.is_program_error(),
+            ExecutionError::AllocationError
+            | ExecutionError::HeapLimitExceeded(..)
+            | ExecutionError::HeapLimitExceededInCall(..)
+            | ExecutionError::ValueLargerThanHeapLimit(..)
+            | ExecutionError::DidntTerminate(..)
+            | ExecutionError::Interrupted
+            | ExecutionError::ExpectationsTooDeep(..)
+            | ExecutionError::OutputStreamClosed
+            | ExecutionError::NotFound(..)
+            | ExecutionError::EmptyEnvironment
+            | ExecutionError::BadEnvironmentIndex(..)
+            | ExecutionError::BadGlobalIndex(..)
+            | ExecutionError::FreeVar(..)
+            | ExecutionError::InvalidCode(..)
+            | ExecutionError::UnknownIntrinsic(..)
+            | ExecutionError::IntrinsicCatalogueTooLarge(..)
+            | ExecutionError::ExpectedLabel
+            | ExecutionError::ExpectedClosure
+            | ExecutionError::ArrayBoundsError { .. }
+            | ExecutionError::Compile(..)
+            | ExecutionError::Panic(..) => false,
+            _ => true,
+        }
+    }
+}
+
+impl From<io::Error> for ExecutionError {
+    fn from(e: io::Error) -> Self {
+        ExecutionError::Io(Arc::new(e))
+    }
 }
 
 impl From<super::memory::heap::HeapError> for ExecutionError {
@@ -1724,6 +1785,8 @@ impl HasSmid for ExecutionError {
             ExecutionError::CannotReturnFunToCase(s, _, _) => *s,
             ExecutionError::BlackHole(s) => *s,
             ExecutionError::Panic(s, _) => *s,
+            ExecutionError::InvalidInput(s, _) => *s,
+            ExecutionError::ExpectationsTooDeep(s) => *s,
             ExecutionError::UserPanic(s, _) => *s,
             ExecutionError::ContractViolation(s, _) => *s,
             ExecutionError::ParseError(s, _) => *s,

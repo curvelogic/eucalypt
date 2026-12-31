@@ -274,6 +274,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu doc --prelude --output-dir` also writes `names.json`**, the names in the prelude. The highlighting of prelude names in VS Code, Emacs and tree-sitter is generated from it, and gains `pair-key-lt`, which was missed.
 - **A datetime can be turned into text** — `t"2024-03-15" str.of`, and a datetime in an interpolated string or formatted with `%s`, were errors. Each now gives `2024-03-15T00:00:00+00:00`, the text that `cal.format` and output write.
 - **`without-meta(e)`** — `e` with every layer of its metadata removed: doc string, `:suppress`, YAML tag and any other. `e // {}` only adds a layer, and leaves the rest for `meta`, a merge and output to find. It takes any value, and metadata on the values inside a block or list stays.
+- **`e //=! "text"`** — a test can expect an error: it is `true` when evaluating `e` raises an error whose message contains the text (`""` accepts any error). Otherwise it fails as `//=` does. `eu test` needed a validator for this, and one target for each error.
 
 ## [0.16.4] - 2026-12-25
 

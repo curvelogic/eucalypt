@@ -158,6 +158,7 @@ const CASES = {
     ["assert-equal", "//=>", "keyword.operator.assertion"],
     ["expect-equal", "//=", "keyword.operator.assertion"],
     ["expect-true", "//!", "keyword.operator.assertion"],
+    ["expect-error", "//=!", "keyword.operator.assertion"],
     ["expect-predicate", "//=?", "keyword.operator.assertion"],
     ["assert-predicate", "//=?>", "keyword.operator.assertion"],
     ["with-meta", "//", "keyword.operator.metadata"],

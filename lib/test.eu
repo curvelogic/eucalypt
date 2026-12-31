@@ -81,7 +81,7 @@ validation: {
   }.verdict
 
   ` "True if stderr contains an `EXPECT FAILED` diagnostic, meaning a
-  `//=`, `//!`, `//=>`, `//=?` or `//=?>` assertion genuinely
+  `//=`, `//!`, `//=!`, `//=>`, `//=?` or `//=?>` assertion genuinely
   mismatched somewhere during evaluation of the target. Uses only
   `verdict-kernel` and intrinsics (eu-v52oy)."
   has-assertion-failure?(context): {

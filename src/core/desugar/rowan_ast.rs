@@ -2165,7 +2165,7 @@ fn name_identifier_span(decl: &rowan_ast::Declaration) -> Option<Span> {
 
 /// Operators of the inline assertion family (`lib/prelude.eu`,
 /// "Assertions"), whose failures a test target's verdict reports.
-const ASSERTION_OPERATORS: [&str; 5] = ["//=", "//=?", "//!", "//=>", "//=?>"];
+const ASSERTION_OPERATORS: [&str; 6] = ["//=", "//=?", "//!", "//=!", "//=>", "//=?>"];
 
 /// Whether a declaration's body carries test checks: a `RESULT`
 /// identifier (the key `lib/test.eu` takes a target's verdict from) or

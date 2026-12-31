@@ -18,7 +18,7 @@ syntax, shared by the editor grammars:
   `« »`, `⌈ ⌉`, `⌊ ⌋`, `‹ ›`, a monadic `⟪ ⟫`), `{ :for ... }`,
   `{ :let ... }` blocks
 - `operators-and-assertions.eu`: numbers, symbols, ASCII and Unicode
-  operators, `//=>`, `//=`, `//!`, `//=?`, `//=?>`, `//` and `//<<`
+  operators, `//=>`, `//=`, `//!`, `//=!`, `//=?`, `//=?>`, `//` and `//<<`
 
 Every file parses and evaluates with `eu` (check with
 `eu <file>.eu`). The VS Code extension's tests
