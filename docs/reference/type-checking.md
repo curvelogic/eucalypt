@@ -326,7 +326,7 @@ A projection given to another function as an argument is just as precise,
 whichever argument says what the pairs are, and so is a composition that starts
 with one:
 
-```eu
+```eu,warns
 ` { type: s"[(string, number)]" }
 stock: [["pear", 3], ["fig", 12]]
 

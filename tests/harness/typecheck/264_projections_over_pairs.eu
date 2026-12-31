@@ -54,6 +54,23 @@ top-by(f, xs): xs map(f) head
 ` { type: s"string" }
 top-name: ps top-by(first)
 
+` { type: s"(string → string → bool) → [(string, number)] → [(string, number)]" }
+sorter-by-first: sort-by(first)
+
+` { type: s"(a → b) → a → a → [b]" }
+both(f, x, y): [f(x), f(y)]
+
+` { type: s"[number]" }
+of-two-lengths: both(first, [1, 2], [1, 2, 3])
+
+` { type: s"[[number]]" }
+rows-of-numbers: [[1, 2], [3]]
+in-block: rows-of-numbers { f(p): p head z: 1 }.(map(f))
+
+` { type: s"string" }
+k: "a"
+shadowed-in-block: rows-of-numbers { k: first }.(sort-by-num(k))
+
 wrong-key: ps sort-by-num(first)
 wrong-value: ps sort-by(value, before)
 wrong-composed: ps map(second ; str.to-upper)
@@ -82,3 +99,19 @@ wrong-third: ps map(third)
 either-pairs: [[:a, 1], ["b", 2]]
 right-of-either: either-pairs sort-by-num(value)
 wrong-of-either: either-pairs sort-by-str(value)
+
+wrong-filter: filter(first ; str.to-upper)
+wrong-unfinished: sort-by-num(first ; str.to-upper)
+
+` { type: s"[string] → string" }
+name(xs): xs head
+wrong-name: ps map(name)
+
+` { type: s"(string, any) → number" }
+age(p): p tail head
+
+` { type: s"[(string, any)]" }
+people: [["b", 1], ["a", 2]]
+
+` { type: s"[string]" }
+wrong-age: people map(age)

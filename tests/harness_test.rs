@@ -10637,6 +10637,12 @@ pub fn test_typecheck_253_metadata_in_parentheses() {
     run_typecheck_test("253_metadata_in_parentheses.eu");
 }
 
+/// Test 264: `first`, `second`, `key` and `value` given as functions over pairs
+#[test]
+pub fn test_typecheck_264_projections_over_pairs() {
+    run_typecheck_test("264_projections_over_pairs.eu");
+}
+
 /// Test 254: a list, whose length its type does not say, given for a tuple
 #[test]
 pub fn test_typecheck_254_list_where_tuple_wanted() {
@@ -10648,12 +10654,6 @@ pub fn test_typecheck_254_list_where_tuple_wanted() {
 #[test]
 pub fn test_typecheck_256_list_lengths() {
     run_typecheck_test("256_list_lengths.eu");
-}
-
-/// Test 264: `first`, `second`, `key` and `value` given as functions over pairs
-#[test]
-pub fn test_typecheck_264_projections_over_pairs() {
-    run_typecheck_test("264_projections_over_pairs.eu");
 }
 
 /// A number where a string function takes a string: an error that says so, with a code and a place.

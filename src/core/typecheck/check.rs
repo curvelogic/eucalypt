@@ -2229,7 +2229,7 @@ impl Checker {
         let ty = match (ty, &projector) {
             // The one overload that takes the projection, if there is only one.
             (Type::Union(overloads), Some(projector)) => {
-                let arg_type = self.list_type(arg, projector);
+                let arg_type = projector.list_type().clone();
                 let mut taking = overloads.iter().filter(|overload| {
                     let overload = std::slice::from_ref(*overload);
                     !overloads_taking(overload, &arg_type, &call.subst).is_empty()
@@ -2243,7 +2243,6 @@ impl Checker {
         };
         call.ty = match (ty, projector) {
             (Type::Function(param, result), Some(projector)) => {
-                call.subst.keep_what_functions_take(&param);
                 call.waiting.push(WaitingArgument {
                     arg: arg.clone(),
                     projector,
@@ -2272,7 +2271,8 @@ impl Checker {
     /// `second ; f` is.
     fn projector(&mut self, expr: &RcExpr) -> Option<Projector> {
         if let Some(index) = self.projection_index(expr) {
-            return Some(Projector::Item(index));
+            let ty = self.synthesise(expr);
+            return is_type_of_any_projection(&ty).then_some(Projector::Item(index, ty));
         }
         if !matches!(&*peel_meta(expr).inner, Expr::App(..)) {
             return None;
@@ -2294,28 +2294,41 @@ impl Checker {
         self.recognise_projection_index(peel_meta(expr))
     }
 
-    /// Check each waiting argument of `call` whose own parameter now has a type.
+    /// Check each waiting argument of `call` that need not wait any longer.
+    ///
+    /// The type of the pair may be widened by each argument of that type, as
+    /// lists of different lengths are found, so an argument waits for them all,
+    /// or for the next that is a function and may need to know what this one
+    /// gives. One that does not suit whatever the pair is has nothing to wait
+    /// for.
     fn check_waiting(&mut self, call: &mut PartialCall) {
+        let is_settled = match &call.ty {
+            Type::Function(next, _) => {
+                matches!(apply_subst(next, &call.subst), Type::Function(..))
+            }
+            _ => true,
+        };
         loop {
             let ready = call.waiting.iter().position(|waiting| {
-                match apply_subst(&waiting.param, &call.subst) {
-                    Type::Function(taken, _) => !matches!(*taken, Type::Var(..)),
-                    _ => true,
+                let wanted = apply_subst(&waiting.param, &call.subst);
+                match &wanted {
+                    Type::Function(taken, _) if matches!(**taken, Type::Var(..)) => {
+                        let found = waiting.projector.list_type();
+                        unify(&wanted, found, &mut call.subst.clone()).is_err()
+                            && !takes_argument(&wanted, found)
+                    }
+                    _ => is_settled,
                 }
             });
             let Some(ready) = ready else {
                 return;
             };
             let waiting = call.waiting.remove(ready);
-            let taken = match apply_subst(&waiting.param, &call.subst) {
-                Type::Function(taken, _) => *taken,
-                _ => Type::Any,
-            };
-            let arg_type = match self.projector_type(&waiting.projector, &taken, waiting.arg.smid())
-            {
-                Some(ty) => ty,
-                None => self.list_type(&waiting.arg, &waiting.projector),
-            };
+            call.subst.keep_what_functions_take(&waiting.param);
+            let wanted = apply_subst(&waiting.param, &call.subst);
+            let arg_type = self
+                .projector_type(&waiting.projector, &wanted, waiting.arg.smid())
+                .unwrap_or_else(|| waiting.projector.list_type().clone());
             self.take_argument(
                 &waiting.arg,
                 &waiting.param,
@@ -2327,23 +2340,37 @@ impl Checker {
         }
     }
 
-    /// The type of `projector` as a function of a `taken`, or `None` if it is no
-    /// more than its type says.
-    fn projector_type(&mut self, projector: &Projector, taken: &Type, smid: Smid) -> Option<Type> {
-        let given = match projector {
-            Projector::Item(index) => self.item_at(taken, *index, smid)?,
-            Projector::Call(call) => {
-                let mut call = (**call).clone();
-                let Type::Function(param, result) = call.ty else {
+    /// The type of `projector` where a function of type `wanted` is, or `None`
+    /// if it is no more than the type that it has for a list.
+    fn projector_type(&mut self, projector: &Projector, wanted: &Type, smid: Smid) -> Option<Type> {
+        match projector {
+            Projector::Item(index, _) => {
+                let Type::Function(taken, _) = wanted else {
                     return None;
                 };
-                unify(&param, taken, &mut call.subst).ok()?;
-                call.ty = *result;
-                self.check_waiting(&mut call);
-                self.shown_type(&call)
+                let item = self.item_at(taken, *index, smid)?;
+                Some(Type::Function(taken.clone(), Box::new(item)))
             }
-        };
-        Some(Type::Function(Box::new(taken.clone()), Box::new(given)))
+            Projector::Call(call) => {
+                let mut call = (**call).clone();
+                let mut wanted = wanted;
+                let mut taken = Vec::new();
+                while let (Type::Function(param, result), Type::Function(given, rest)) =
+                    (&call.ty, wanted)
+                {
+                    unify(param, given, &mut call.subst).ok()?;
+                    taken.push(given);
+                    wanted = rest;
+                    call.ty = (**result).clone();
+                }
+                self.check_waiting(&mut call);
+                let result = self.shown_type(&call);
+                Some(taken.into_iter().rev().fold(result, |result, given| {
+                    let given = apply_subst(given, &call.subst);
+                    Type::Function(Box::new(given), Box::new(result))
+                }))
+            }
+        }
     }
 
     /// The type of the item at `index` of a tuple or prefix list `ty`, or of
@@ -2381,22 +2408,20 @@ impl Checker {
         }
     }
 
-    /// The type that `projector`, which is `expr`, has for a list.
-    fn list_type(&mut self, expr: &RcExpr, projector: &Projector) -> Type {
-        match projector {
-            Projector::Item(_) => self.synthesise(expr),
-            Projector::Call(call) => call.shown.clone(),
-        }
-    }
-
     /// The type of `call` as it stands. An argument that still waits has the
-    /// type that it has for a list.
+    /// type that it has for the pair found so far, or else for a list.
     fn shown_type(&mut self, call: &PartialCall) -> Type {
         let mut subst = call.subst.clone();
+        let warnings = self.warnings.len();
         for waiting in &call.waiting {
-            let arg_type = self.list_type(&waiting.arg, &waiting.projector);
+            let wanted = apply_subst(&waiting.param, &subst);
+            let arg_type = self
+                .projector_type(&waiting.projector, &wanted, waiting.arg.smid())
+                .unwrap_or_else(|| waiting.projector.list_type().clone());
             let _ = unify(&waiting.param, &arg_type, &mut subst);
         }
+        // The argument warns when it is checked.
+        self.warnings.truncate(warnings);
         apply_subst(&call.ty, &subst)
     }
 
@@ -3200,9 +3225,9 @@ impl Checker {
 
         // A projection over pairs has a type of its own for the pair expected.
         let projection = match expected {
-            Type::Function(taken, _) => self
+            Type::Function(..) => self
                 .projector(expr)
-                .and_then(|projector| self.projector_type(&projector, taken, smid)),
+                .and_then(|projector| self.projector_type(&projector, expected, smid)),
             _ => None,
         };
         let found = match projection {
@@ -4748,10 +4773,38 @@ struct WaitingArgument {
 /// A function whose type depends on that of the pair it is given.
 #[derive(Clone)]
 enum Projector {
-    /// `first`, `second` and the like: the item at an index.
-    Item(usize),
+    /// `first`, `second` and the like: the item at an index. The type is the
+    /// one it has for a list, found where the projection is written, since the
+    /// call may be used where its names mean something else.
+    Item(usize, Type),
     /// A call that was given one, such as `second ; f`.
     Call(Box<PartialCall>),
+}
+
+impl Projector {
+    /// The type that it has for a list.
+    fn list_type(&self) -> &Type {
+        match self {
+            Projector::Item(_, ty) => ty,
+            Projector::Call(call) => &call.shown,
+        }
+    }
+}
+
+/// Whether `ty`, the type of a projection, is one that any projection has,
+/// such as the prelude's `[a] → a`, and not an annotation that says what the
+/// list or its item is.
+fn is_type_of_any_projection(ty: &Type) -> bool {
+    match ty {
+        Type::Function(list, item) => {
+            !is_informative(list)
+                || list
+                    .as_list()
+                    .or_else(|| list.as_non_empty())
+                    .is_some_and(|of| matches!(of, Type::Var(..)) && *of == **item)
+        }
+        ty => !is_informative(ty),
+    }
 }
 
 /// Apply a `head`/`tail` projection to a known `Tuple` or `PrefixList` type.
