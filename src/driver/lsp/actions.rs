@@ -219,10 +219,7 @@ fn wrap_declarations(
 
     let names = Names::of(root);
     let mut declared: HashMap<String, usize> = HashMap::new();
-    for name in declarations
-        .iter()
-        .filter_map(|d| scope::declared_name(&d.head()?))
-    {
+    for name in declarations.iter().flat_map(scope::declared_names) {
         *declared.entry(name_of(&name)).or_default() += 1;
     }
     let namespace = names.unused("my-ns");

@@ -63,3 +63,8 @@ tests/harness/typecheck/112_check_strict_parse_error_exits_nonzero.eu
 ## takes only a block, a string or a symbol after the backtick. Rare in
 ## practice; it is the subject of this fixture.
 tests/harness/typecheck/253_metadata_in_parentheses.eu
+
+## Patterns as declaration heads (`[a, b]: e`, `{x y}: e`): the grammar does not
+## read them yet (eu-jnam, step 5).
+tests/harness/365_destructuring_declarations.eu
+tests/harness/typecheck/260_destructuring_declarations.eu

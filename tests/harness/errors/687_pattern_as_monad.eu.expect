@@ -1,0 +1,3 @@
+exit: 1
+stderr: "'monad' metadata cannot apply to a declaration that takes a value apart"
+location: 2:5

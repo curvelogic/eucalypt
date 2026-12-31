@@ -1,0 +1,3 @@
+exit: 1
+stderr: "invalid pattern in declaration head: expected a name, a list pattern or a block pattern"
+location: 2:10

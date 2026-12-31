@@ -6,7 +6,7 @@
 use super::{
     desugarable::Desugarable,
     desugarer::Desugarer,
-    pattern::{bind_params, parse_pattern, Pattern},
+    pattern::{bind_params, hidden_names, is_hidden_name, parse_pattern, Destructuring, Pattern},
     rowan_disembed::core_from_rowan_embedding,
 };
 use crate::core::desugar::literal::written_text;
@@ -14,7 +14,10 @@ use crate::core::metadata::{
     normalise_metadata, strip_desugar_phase_metadata, DesugarPhaseBlockMetadata,
     DesugarPhaseDeclarationMetadata, ReadMetadata, TraceSpec,
 };
-use crate::core::metadata_keys::{metadata_mistakes, MetadataPart, MetadataSite, MONAD};
+use crate::core::metadata_keys::{
+    extract_bool, metadata_mistakes, MetadataKey, MetadataPart, MetadataSite, ASSOCIATES, MONAD,
+    PRECEDENCE, RESULT_DEF, TARGET, TYPE, TYPE_DEF,
+};
 use crate::core::typecheck::error::TypeWarning;
 use crate::{
     common::{
@@ -174,7 +177,7 @@ fn desugar_declaration_body_with_patterns(
         let smid = desugarer.new_smid(span);
         let value = core::var(smid, all_env_vars[&m.value].clone());
         let bindings = m
-            .bindings(smid, &value)
+            .bindings(&value, |_| smid)
             .into_iter()
             .map(|(name, expr)| (all_env_vars[&name].clone(), expr))
             .collect();
@@ -673,9 +676,21 @@ fn lookup_monad_type(
     }
 }
 
-/// The levels each bind of a monadic block adds: a call, and the lambda that
-/// holds the rest of the block.
-const LEVELS_PER_BIND: usize = 2;
+/// The levels that the bind for `decl`, in a monadic block, adds: a call, the
+/// lambda that holds the rest of the block, and a `let` for each block or list
+/// pattern in the head.
+fn bind_level_count(decl: &rowan_ast::Declaration) -> usize {
+    let kind = decl.head().map(|head| head.classify_declaration());
+    let lets = match kind {
+        Some(rowan_ast::DeclarationKind::Destructure(pattern)) => pattern
+            .syntax()
+            .descendants()
+            .filter(|n| matches!(n.kind(), SyntaxKind::LIST | SyntaxKind::BLOCK))
+            .count(),
+        _ => 0,
+    };
+    2 + lets
+}
 
 /// Check that the chain of binds a monadic block desugars to, each nested in
 /// a lambda inside the one before, stays within [`MAX_EXPRESSION_DEPTH`],
@@ -687,14 +702,15 @@ fn check_bind_chain_depth(
     decls: &[rowan_ast::Declaration],
     desugarer: &mut Desugarer,
 ) -> Result<(), CoreError> {
-    let left = MAX_EXPRESSION_DEPTH.saturating_sub(desugarer.bind_levels());
-    match decls.get(left / LEVELS_PER_BIND) {
-        Some(decl) => {
+    let mut levels = desugarer.bind_levels();
+    for decl in decls {
+        levels += bind_level_count(decl);
+        if levels > MAX_EXPRESSION_DEPTH {
             let span = declaration_span_excluding_metadata(decl);
-            Err(CoreError::NestedTooDeeply(desugarer.new_smid(span)))
+            return Err(CoreError::NestedTooDeeply(desugarer.new_smid(span)));
         }
-        None => Ok(()),
     }
+    Ok(())
 }
 
 /// Desugar a monadic block using a monad spec.
@@ -720,124 +736,9 @@ fn desugar_monadic_block(
     monad_type: Option<&str>,
     desugarer: &mut Desugarer,
 ) -> Result<RcExpr, CoreError> {
-    if decls.is_empty() {
-        return Err(CoreError::EmptyMonadicBlock(smid));
-    }
-    check_bind_chain_depth(&decls, desugarer)?;
-    check_monadic_declarations(&decls, desugarer)?;
-    let outer_levels = desugarer.bind_levels();
-
-    // We need to push all bind-names into the environment before desugaring
-    // any bodies, so that later bodies can reference earlier names.
-    // All declaration names become bind names (the return expr is separate).
-    let bind_names: Vec<String> = decls
-        .iter()
-        .map(extract_declaration_name)
-        .collect::<Result<Vec<_>, CoreError>>()?;
-
-    // Push bind names into environment so bodies can reference earlier bindings
-    if !bind_names.is_empty() {
-        desugarer.env_mut().push_keys(bind_names.iter().cloned());
-    }
-
-    // Collect bind var names while names are in scope
-    let bind_vars: Vec<String> = bind_names
-        .iter()
-        .map(|name| desugarer.env().get(name).unwrap().clone())
-        .collect();
-
-    // Desugar all declaration bodies (in order) with bind names in scope.
-    // Each entry carries (name, value, smid) �� the smid is from the
-    // individual declaration's name identifier so that lambdas in the
-    // bind chain have unique source locations that match the token
-    // positions used by inlay hint lookups.
-    let mut name_value_pairs: Vec<(String, RcExpr, Smid)> = Vec::with_capacity(decls.len());
-    for (i, decl) in decls.iter().enumerate() {
-        let decl_name = bind_names[i].clone();
-        desugarer.set_bind_levels(outer_levels + LEVELS_PER_BIND * i);
-        let span =
-            name_identifier_span(decl).unwrap_or_else(|| declaration_span_excluding_metadata(decl));
-        let value = if let Some(body) = decl.body() {
-            if let Some(soup) = body.soup() {
-                let expr = soup.desugar(desugarer)?;
-                desugarer.varify(expr)
-            } else {
-                if !bind_names.is_empty() {
-                    desugarer.env_mut().pop();
-                }
-                return Err(CoreError::InvalidEmbedding(
-                    "empty monadic block declaration body".to_string(),
-                    desugarer.new_smid(span),
-                ));
-            }
-        } else {
-            if !bind_names.is_empty() {
-                desugarer.env_mut().pop();
-            }
-            return Err(CoreError::InvalidEmbedding(
-                "missing monadic block declaration body".to_string(),
-                desugarer.new_smid(span),
-            ));
-        };
-        let decl_smid = desugarer.new_smid(span);
-        let value = wrap_with_type_hint(value, monad_type, decl_smid);
-        name_value_pairs.push((decl_name, value, decl_smid));
-    }
-
-    // Desugar the return expression (potentially a dot chain) now that
-    // bind names are in scope.
-    desugarer.set_bind_levels(outer_levels + LEVELS_PER_BIND * decls.len());
-    let return_expr = desugar_return_chain(return_elems, smid, desugarer)?;
-    desugarer.set_bind_levels(outer_levels);
-
-    // Pop bind names from environment
-    if !bind_names.is_empty() {
-        desugarer.env_mut().pop();
-    }
-
-    // Build the bind chain right-to-left.
-    // For Explicit spec: call bind_name(value, lambda) and return_name(expr)
-    // For Namespace spec: emit lookup expressions ns.bind(value, lambda) and ns.return(expr)
-    use super::desugarer::MonadSpec;
-    let mut result = match spec {
-        MonadSpec::Explicit { return_name, .. } => {
-            let return_fn = desugarer.varify(RcExpr::from(Expr::Name(smid, return_name.clone())));
-            RcExpr::from(Expr::App(smid, return_fn, vec![return_expr]))
-        }
-        MonadSpec::Namespace(ns) => {
-            // ns.return(return_expr)
-            let ns_var = desugarer.varify(RcExpr::from(Expr::Name(smid, ns.clone())));
-            core::app(
-                smid,
-                core::lookup(smid, ns_var, "return", None),
-                vec![return_expr],
-            )
-        }
-    };
-
-    // Build bind chain from right-to-left using all pairs.
-    // Each lambda gets the individual declaration's Smid so that
-    // lambda_params in the type checker can be keyed uniquely.
-    for ((_, value, decl_smid), bind_var) in name_value_pairs.into_iter().zip(bind_vars).rev() {
-        let lambda = core::lam(decl_smid, vec![bind_var], result);
-        result = match spec {
-            MonadSpec::Explicit { bind_name, .. } => {
-                let bind_fn = desugarer.varify(RcExpr::from(Expr::Name(smid, bind_name.clone())));
-                RcExpr::from(Expr::App(smid, bind_fn, vec![value, lambda]))
-            }
-            MonadSpec::Namespace(ns) => {
-                // ns.bind(value, lambda)
-                let ns_var = desugarer.varify(RcExpr::from(Expr::Name(smid, ns.clone())));
-                core::app(
-                    smid,
-                    core::lookup(smid, ns_var, "bind", None),
-                    vec![value, lambda],
-                )
-            }
-        };
-    }
-
-    Ok(result)
+    desugar_bind_chain(smid, decls, spec, monad_type, desugarer, |_, desugarer| {
+        desugar_return_chain(return_elems, smid, desugarer)
+    })
 }
 
 /// Desugar a monadic block with implicit return semantics (no `.expr`).
@@ -858,132 +759,159 @@ fn desugar_monadic_block_implicit(
     monad_type: Option<&str>,
     desugarer: &mut Desugarer,
 ) -> Result<RcExpr, CoreError> {
+    desugar_bind_chain(
+        smid,
+        decls,
+        spec,
+        monad_type,
+        desugarer,
+        |steps, desugarer| {
+            let results = steps.iter().flat_map(|step| step.results(smid, desugarer));
+            Ok(implicit_return_block(smid, results.collect()))
+        },
+    )
+}
+
+/// The block that a monadic block returns if it does not say what to: each
+/// name with its value, given as an expression where the block is.
+///
+/// A bare `Expr::Block({a: a})` compiles to a letrec whose bindings shadow
+/// the names outside, which makes `{a: a}` refer to itself. `core::let_` and
+/// `core::default_let` do too, because `close_let_scope` closes the values
+/// over the names of the let.
+///
+/// So the `let` and the block in it are built by hand: the values of the
+/// `let` are not closed over its names, and the block reads its bindings
+/// through bound variables (scope 0).
+fn implicit_return_block(smid: Smid, results: Vec<(String, RcExpr)>) -> RcExpr {
+    if results.is_empty() {
+        return core::block(smid, std::iter::empty::<(String, RcExpr)>());
+    }
+    let body_block = core::block(
+        smid,
+        results.iter().enumerate().map(|(i, (name, _))| {
+            let bound = Var::Bound(BoundVar {
+                scope: 0,
+                binder: i as u32,
+                name: Some(name.clone()),
+            });
+            (name.clone(), RcExpr::from(Expr::Var(smid, bound)))
+        }),
+    );
+    let let_bindings: Vec<CoreBinding<RcExpr>> = results
+        .into_iter()
+        .map(|(name, value)| CoreBinding::new(name, value))
+        .collect();
+    RcExpr::from(Expr::Let(
+        smid,
+        Scope {
+            pattern: let_bindings,
+            body: body_block,
+        },
+        LetType::OtherLet,
+    ))
+}
+
+/// The bind for one declaration of a monadic block
+struct BindStep {
+    /// The parameter of the lambda that holds the rest of the block
+    param: String,
+    /// How the parameter is taken apart, if the head is a pattern
+    destructuring: Option<Destructuring>,
+    /// The monadic value
+    value: RcExpr,
+    smid: Smid,
+}
+
+impl BindStep {
+    /// The names that it binds, but for `_`, and their values.
+    ///
+    /// A name from a pattern is read from the parameter again, and not from
+    /// the `let` that has the name in the rest of the block: a later pass can
+    /// open that `let`, and the name would then be taken for the one in the
+    /// `let` of the implicit return.
+    fn results(&self, smid: Smid, desugarer: &mut Desugarer) -> Vec<(String, RcExpr)> {
+        let mut results = match &self.destructuring {
+            Some(destructuring) => destructuring.bindings(desugarer),
+            None => vec![(self.param.clone(), core::var(smid, self.param.clone()))],
+        };
+        results.retain(|(name, _)| name != "_" && !is_hidden_name(name));
+        results
+    }
+}
+
+/// Desugar the declarations of a monadic block as a chain of binds, around
+/// the expression that `return_expr` gives, for which all their names are in
+/// scope.
+fn desugar_bind_chain(
+    smid: Smid,
+    decls: Vec<rowan_ast::Declaration>,
+    spec: &super::desugarer::MonadSpec,
+    monad_type: Option<&str>,
+    desugarer: &mut Desugarer,
+    return_expr: impl FnOnce(&[BindStep], &mut Desugarer) -> Result<RcExpr, CoreError>,
+) -> Result<RcExpr, CoreError> {
     if decls.is_empty() {
         return Err(CoreError::EmptyMonadicBlock(smid));
     }
     check_bind_chain_depth(&decls, desugarer)?;
-    check_monadic_declarations(&decls, desugarer)?;
+    let names = check_monadic_declarations(&decls, desugarer)?;
     let outer_levels = desugarer.bind_levels();
 
-    // Push all bind names into scope first.
-    let bind_names: Vec<String> = decls
-        .iter()
-        .map(extract_declaration_name)
-        .collect::<Result<Vec<_>, CoreError>>()?;
+    // Push all the names before desugaring any body, so that later bodies can
+    // refer to earlier names.
+    desugarer.env_mut().push_keys(names);
 
-    if !bind_names.is_empty() {
-        desugarer.env_mut().push_keys(bind_names.iter().cloned());
-    }
-
-    // Collect the bind var names while names are in scope.
-    let bind_vars: Vec<String> = bind_names
-        .iter()
-        .map(|name| desugarer.env().get(name).unwrap().clone())
-        .collect();
-
-    // Desugar all declaration bodies.
-    let mut name_value_pairs: Vec<(String, RcExpr, Smid)> = Vec::with_capacity(decls.len());
-    for (i, decl) in decls.iter().enumerate() {
-        let decl_name = bind_names[i].clone();
-        desugarer.set_bind_levels(outer_levels + LEVELS_PER_BIND * i);
+    // Each step has the smid of its own name, so that the lambdas in the
+    // chain have distinct source locations that match the token positions
+    // used by inlay hint lookups.
+    let mut steps: Vec<BindStep> = Vec::with_capacity(decls.len());
+    let mut hidden = hidden_names();
+    let mut levels = outer_levels;
+    for decl in &decls {
+        desugarer.set_bind_levels(levels);
+        levels += bind_level_count(decl);
+        let destructuring = Destructuring::of(decl, &mut hidden, desugarer)?;
+        let param = match &destructuring {
+            Some(destructuring) => destructuring.value.clone(),
+            None => extract_declaration_name(decl)?,
+        };
         let span =
             name_identifier_span(decl).unwrap_or_else(|| declaration_span_excluding_metadata(decl));
-        let value = if let Some(body) = decl.body() {
-            if let Some(soup) = body.soup() {
+        let value = match decl.body().map(|body| body.soup()) {
+            Some(Some(soup)) => {
                 let expr = soup.desugar(desugarer)?;
                 desugarer.varify(expr)
-            } else {
-                if !bind_names.is_empty() {
-                    desugarer.env_mut().pop();
-                }
+            }
+            missing => {
+                desugarer.env_mut().pop();
+                let what = if missing.is_some() {
+                    "empty"
+                } else {
+                    "missing"
+                };
                 return Err(CoreError::InvalidEmbedding(
-                    "empty monadic block declaration body".to_string(),
+                    format!("{what} monadic block declaration body"),
                     desugarer.new_smid(span),
                 ));
             }
-        } else {
-            if !bind_names.is_empty() {
-                desugarer.env_mut().pop();
-            }
-            return Err(CoreError::InvalidEmbedding(
-                "missing monadic block declaration body".to_string(),
-                desugarer.new_smid(span),
-            ));
         };
-        let decl_smid = desugarer.new_smid(span);
-        let value = wrap_with_type_hint(value, monad_type, decl_smid);
-        name_value_pairs.push((decl_name, value, decl_smid));
+        let smid = desugarer.new_smid(span);
+        steps.push(BindStep {
+            param,
+            destructuring,
+            value: wrap_with_type_hint(value, monad_type, smid),
+            smid,
+        });
     }
 
+    desugarer.set_bind_levels(levels);
+    let return_expr = return_expr(&steps, desugarer)?;
     desugarer.set_bind_levels(outer_levels);
+    desugarer.env_mut().pop();
 
-    // Synthesise the implicit return block from all non-underscore bind names.
-    //
-    // We need: return({a: a_λ, b: b_λ}) where a_λ, b_λ are the lambda-bound
-    // variables from the bind chain.
-    //
-    // A bare Expr::Block({a: a_λ, b: b_λ}) compiles to a letrec whose bindings
-    // shadow the lambda params — {a: a} self-references.  core::let_ and
-    // core::default_let also self-reference because close_let_scope closes
-    // binding values over the let's own names.
-    //
-    // Fix: build Let + Block manually.  The Let binding values are the
-    // lambda-bound FreeVars (NOT closed over the Let's names).  The Block body
-    // references the Let bindings via BoundVar(scope=0).  This way the Let
-    // captures the lambda vars, and the Block reads from the Let.
-    let non_underscore: Vec<(String, String)> = bind_names
-        .iter()
-        .zip(bind_vars.iter())
-        .filter(|(name, _)| name.as_str() != "_")
-        .map(|(name, fv)| (name.clone(), fv.clone()))
-        .collect();
-
-    let return_expr = if non_underscore.is_empty() {
-        core::block(smid, std::iter::empty::<(String, RcExpr)>())
-    } else {
-        // Let bindings: each value is the lambda-bound FreeVar.
-        // These must NOT be closed over the Let's own names.
-        let let_bindings: Vec<CoreBinding<RcExpr>> = non_underscore
-            .iter()
-            .map(|(name, fv)| CoreBinding::new(name.clone(), core::var(smid, fv.clone())))
-            .collect();
-
-        // Body: Block where each key reads from the Let (BoundVar scope=0).
-        let body_block = core::block(
-            smid,
-            non_underscore.iter().enumerate().map(|(i, (name, _))| {
-                (
-                    name.clone(),
-                    RcExpr::from(Expr::Var(
-                        smid,
-                        Var::Bound(BoundVar {
-                            scope: 0,
-                            binder: i as u32,
-                            name: Some(name.clone()),
-                        }),
-                    )),
-                )
-            }),
-        );
-
-        // Construct the Let Scope directly — skip close_let_scope which
-        // would close the binding FreeVars over the Let's own names.
-        RcExpr::from(Expr::Let(
-            smid,
-            Scope {
-                pattern: let_bindings,
-                body: body_block,
-            },
-            LetType::OtherLet,
-        ))
-    };
-
-    // Pop bind names from scope.
-    if !bind_names.is_empty() {
-        desugarer.env_mut().pop();
-    }
-
-    // Build the bind chain using the same logic as desugar_monadic_block.
+    // For an Explicit spec: call bind_name(value, lambda) and return_name(expr)
+    // For a Namespace spec: call ns.bind(value, lambda) and ns.return(expr)
     use super::desugarer::MonadSpec;
     let mut result = match spec {
         MonadSpec::Explicit { return_name, .. } => {
@@ -1000,19 +928,23 @@ fn desugar_monadic_block_implicit(
         }
     };
 
-    for ((_, value, decl_smid), bind_var) in name_value_pairs.into_iter().zip(bind_vars).rev() {
-        let lambda = core::lam(decl_smid, vec![bind_var], result);
+    // The last bind is the innermost.
+    for step in steps.into_iter().rev() {
+        if let Some(destructuring) = step.destructuring {
+            result = destructuring.wrap(result, desugarer);
+        }
+        let lambda = core::lam(step.smid, vec![step.param], result);
         result = match spec {
             MonadSpec::Explicit { bind_name, .. } => {
                 let bind_fn = desugarer.varify(RcExpr::from(Expr::Name(smid, bind_name.clone())));
-                RcExpr::from(Expr::App(smid, bind_fn, vec![value, lambda]))
+                RcExpr::from(Expr::App(smid, bind_fn, vec![step.value, lambda]))
             }
             MonadSpec::Namespace(ns) => {
                 let ns_var = desugarer.varify(RcExpr::from(Expr::Name(smid, ns.clone())));
                 core::app(
                     smid,
                     core::lookup(smid, ns_var, "bind", None),
-                    vec![value, lambda],
+                    vec![step.value, lambda],
                 )
             }
         };
@@ -1291,6 +1223,24 @@ fn desugar_declaration_body(
     Ok((body, arg_vars))
 }
 
+/// Desugar the metadata of a declaration, just as it is written.
+fn desugar_declaration_metadata(
+    decl: &rowan_ast::Declaration,
+    desugarer: &mut Desugarer,
+) -> Result<Option<RcExpr>, CoreError> {
+    let Some(soup) = decl.meta().and_then(|meta| meta.soup()) else {
+        return Ok(None);
+    };
+    let defines_result = matches!(
+        soup.elements().next(),
+        Some(rowan_ast::Element::Block(b)) if block_defines_result(&b)
+    );
+    desugarer.allow_infer_typedata = defines_result;
+    let desugared = soup.desugar(desugarer);
+    desugarer.allow_infer_typedata = false;
+    desugared.map(Some)
+}
+
 /// Extract declaration components from a Rowan Declaration
 fn extract_rowan_declaration_components(
     decl: &rowan_ast::Declaration,
@@ -1299,22 +1249,7 @@ fn extract_rowan_declaration_components(
     let span = declaration_span_excluding_metadata(decl);
 
     // Extract metadata first
-    let metadata = if let Some(meta) = decl.meta() {
-        if let Some(meta_soup) = meta.soup() {
-            let defines_result = matches!(
-                meta_soup.elements().next(),
-                Some(rowan_ast::Element::Block(b)) if block_defines_result(&b)
-            );
-            desugarer.allow_infer_typedata = defines_result;
-            let desugared = meta_soup.desugar(desugarer);
-            desugarer.allow_infer_typedata = false;
-            Some(desugared?)
-        } else {
-            None
-        }
-    } else {
-        None
-    };
+    let metadata = desugar_declaration_metadata(decl, desugarer)?;
 
     // Extract head information (name, args, operator status) BEFORE body
     // so we can push args to environment for body desugaring
@@ -1356,7 +1291,7 @@ fn extract_rowan_declaration_components(
                     let arg_names: Vec<String> = patterns
                         .into_iter()
                         .map(|p| match p {
-                            Pattern::Simple(n) => n,
+                            Pattern::Simple(n) => n.text,
                             _ => unreachable!(),
                         })
                         .collect();
@@ -1516,7 +1451,9 @@ fn extract_rowan_declaration_components(
                     fixity: None,
                 })
             }
-            rowan_ast::DeclarationKind::MalformedHead(_) => Err(CoreError::InvalidEmbedding(
+            // One that takes a value apart is dealt with before this.
+            rowan_ast::DeclarationKind::Destructure(_)
+            | rowan_ast::DeclarationKind::MalformedHead(_) => Err(CoreError::InvalidEmbedding(
                 "malformed declaration head".to_string(),
                 desugarer.new_smid(span),
             )),
@@ -2268,7 +2205,9 @@ fn extract_declaration_name(decl: &rowan_ast::Declaration) -> Result<String, Cor
                     )
                 })
             }
-            rowan_ast::DeclarationKind::MalformedHead(_) => Err(CoreError::InvalidEmbedding(
+            // One that takes a value apart is dealt with before this.
+            rowan_ast::DeclarationKind::Destructure(_)
+            | rowan_ast::DeclarationKind::MalformedHead(_) => Err(CoreError::InvalidEmbedding(
                 "malformed declaration head".to_string(),
                 Smid::default(),
             )),
@@ -2286,6 +2225,26 @@ fn extent(elements: &[Element]) -> Option<rowan::TextRange> {
     let first = elements.first()?.syntax().text_range();
     let last = elements.last()?.syntax().text_range();
     Some(first.cover(last))
+}
+
+/// Where `key` is written in the metadata `soup`.
+fn metadata_key_span(soup: &rowan_ast::Soup, key: &str) -> Option<Span> {
+    let Some(Element::Block(block)) = soup.unwrapped_singleton() else {
+        return None;
+    };
+    let decl = block
+        .declarations()
+        .find(|decl| declaration_key(decl).as_deref() == Some(key))?;
+    name_identifier_span(&decl)
+}
+
+/// Where `key` is written in the metadata `soup`, or all of it if the key is
+/// only implied, as `:main` implies `target`.
+fn metadata_key_or_soup_span(soup: &rowan_ast::Soup, key: &str) -> Span {
+    metadata_key_span(soup, key).unwrap_or_else(|| {
+        let elements: Vec<Element> = soup.elements().collect();
+        text_range_to_span(extent(&elements).unwrap_or(soup.syntax().text_range()))
+    })
 }
 
 /// Record a warning for each mistake in one piece of metadata.
@@ -2399,6 +2358,216 @@ fn check_leading_expression(
     desugarer.record_warnings([warning]);
 }
 
+/// The value of a declaration whose metadata has `embedding:`, read from its
+/// body as it is written.
+fn desugar_embedded_body(
+    decl: &rowan_ast::Declaration,
+    embedding: &str,
+    span: Span,
+    desugarer: &mut Desugarer,
+) -> Result<RcExpr, CoreError> {
+    if embedding != "core" {
+        return Err(CoreError::UnknownEmbedding(embedding.to_string()));
+    }
+    match decl.body().map(|body| body.soup()) {
+        Some(Some(soup)) => core_from_rowan_embedding(desugarer, &soup),
+        missing => {
+            let what = if missing.is_some() {
+                "empty"
+            } else {
+                "missing"
+            };
+            Err(CoreError::InvalidEmbedding(
+                format!("{what} declaration body in core embedding"),
+                desugarer.new_smid(span),
+            ))
+        }
+    }
+}
+
+/// Wrap the value of the declaration `name` in the calls that trace it.
+///
+///   entry-only  →  TRACE_ENTRY(name, arg_pairs, is_strict, body)
+///   entry+exit  →  TRACE_ENTRY(name, arg_pairs, is_strict, TRACE_EXIT(name, body, is_strict))
+///
+/// TRACE_ENTRY fires first (it is the outer call) then returns its 4th arg.
+/// For entry+exit mode the 4th arg is TRACE_EXIT(…), which fires when the
+/// result is forced.  This guarantees entry is always logged before exit.
+fn wrap_in_trace(
+    mut expr: RcExpr,
+    spec: &TraceSpec,
+    smid: Smid,
+    name: &str,
+    args: &[String],
+) -> RcExpr {
+    let name_str = core::str(smid, name);
+
+    // Build the arg-pairs list: ["arg1", arg1, "arg2", arg2, ...]
+    let arg_pairs: Vec<RcExpr> = args
+        .iter()
+        .flat_map(|arg_name| [core::str(smid, arg_name), core::var(smid, arg_name.clone())])
+        .collect();
+    let arg_pairs_list = core::list(smid, arg_pairs);
+
+    let is_strict = matches!(spec, TraceSpec::Strict | TraceSpec::StrictExit);
+    let with_exit = matches!(spec, TraceSpec::Exit | TraceSpec::StrictExit);
+    let strict_bool = core::bool_(smid, is_strict);
+
+    // For entry+exit: wrap body in TRACE_EXIT first, then wrap in TRACE_ENTRY.
+    if with_exit {
+        expr = core::app(
+            smid,
+            core::bif(smid, "TRACE_EXIT"),
+            vec![name_str.clone(), expr, strict_bool.clone()],
+        );
+    }
+
+    // TRACE_ENTRY(name, arg_pairs, is_strict, body_or_exit_wrapped_body)
+    core::app(
+        smid,
+        core::bif(smid, "TRACE_ENTRY"),
+        vec![name_str, arg_pairs_list, strict_bool, expr],
+    )
+}
+
+/// The metadata keys that say something about one value, or give one name, and
+/// so cannot be shared by the names in a pattern.
+static ONE_NAME_KEYS: [&MetadataKey; 4] = [&TARGET, &PRECEDENCE, &ASSOCIATES, &MONAD];
+
+/// The metadata keys that describe the value that a pattern takes apart, and
+/// not each of the names it binds.
+static WHOLE_VALUE_KEYS: [&MetadataKey; 3] = [&TYPE, &TYPE_DEF, &RESULT_DEF];
+
+/// Report metadata that cannot apply to a declaration with a pattern for its
+/// head: a key for a single name, or a type alias to be called after the
+/// declaration, which has no name of its own.
+fn check_destructuring_metadata(
+    entries: &BlockMap<RcExpr>,
+    soup: &rowan_ast::Soup,
+    desugarer: &mut Desugarer,
+) -> Result<(), CoreError> {
+    let is_own_name = |key: &MetadataKey| {
+        [TYPE_DEF.name, RESULT_DEF.name].contains(&key.name)
+            && key.get(entries).and_then(extract_bool) == Some(true)
+    };
+    let misplaced = ONE_NAME_KEYS
+        .iter()
+        .find(|key| key.get(entries).is_some())
+        .or_else(|| WHOLE_VALUE_KEYS.iter().find(|key| is_own_name(key)));
+    let Some(key) = misplaced else {
+        return Ok(());
+    };
+    let smid = desugarer.new_smid(metadata_key_or_soup_span(soup, key.name));
+    Err(CoreError::MetadataNeedsOneName(smid, key.name.to_string()))
+}
+
+/// Desugar a declaration whose head is a pattern: a hidden binding for the
+/// value, so that it is evaluated once at most, and one for each name.
+///
+/// The metadata goes to every name, except for what describes the whole value.
+fn desugar_destructuring(
+    decl: &rowan_ast::Declaration,
+    pattern: &Destructuring,
+    desugarer: &mut Desugarer,
+) -> Result<Vec<(String, RcExpr)>, CoreError> {
+    let span = declaration_span_excluding_metadata(decl);
+
+    // What is inside the value belongs to a declaration with no name: call it
+    // by its pattern.
+    let head = decl.head().map(|h| h.syntax().text().to_string());
+    desugarer.push_pattern(head.unwrap_or_default().trim());
+
+    let written = desugar_declaration_metadata(decl, desugarer)?;
+    let mut metadata = written.as_ref().map(|m| normalise_metadata(m, Some("")));
+    let spec: DesugarPhaseDeclarationMetadata = metadata
+        .as_mut()
+        .and_then(|m| m.read_metadata().ok())
+        .unwrap_or_default();
+    let soup = decl.meta().and_then(|meta| meta.soup());
+    if let (Some(metadata), Some(written), Some(soup)) = (&metadata, &written, &soup) {
+        check_metadata(
+            metadata,
+            written,
+            soup,
+            MetadataSite::Declaration,
+            desugarer,
+        );
+        if let Expr::Block(_, entries) = &*metadata.inner {
+            check_destructuring_metadata(entries, soup, desugarer)?;
+        }
+    }
+
+    let mut value = match &spec.embedding {
+        Some(embedding) => desugar_embedded_body(decl, embedding, span, desugarer)?,
+        None => desugar_declaration_body(decl, desugarer, &[], span)?.0,
+    };
+    let (for_value, for_names) = match &metadata {
+        Some(m) => split_metadata(m, |key| WHOLE_VALUE_KEYS.iter().any(|k| k.name == key)),
+        None => (None, None),
+    };
+    if let Some(m) = for_value {
+        value = RcExpr::from(Expr::Meta(desugarer.new_smid(span), value, m));
+    }
+    if let Some(inputs) = spec.imports {
+        let import_smid = desugarer.new_smid(span);
+        let imports = desugarer.translate_inner_imports(import_smid, inputs)?;
+        value = imports
+            .iter()
+            .rfold(value, |acc, import| import.rebody(acc));
+    }
+    desugarer.pop_pattern();
+
+    let mut bindings = vec![(pattern.value.clone(), value)];
+    for (name, mut expr) in pattern.bindings(desugarer) {
+        if !is_hidden_name(&name) {
+            desugarer.push(&name);
+            if let (Some(doc), true) = (&spec.doc, desugarer.in_base_file()) {
+                desugarer.record_doc(doc.clone(), &name, vec![]);
+            }
+            if let Some(deprecated) = &spec.deprecated {
+                desugarer.record_deprecation(&name, deprecated.clone());
+            }
+            if let Some(blame) = spec.blame.clone() {
+                desugarer.record_blame(&name, blame);
+            }
+            let smid = written_smid(&expr);
+            if let Some(trace) = &spec.trace {
+                expr = wrap_in_trace(expr, trace, smid, &name, &[]);
+            }
+            if let Some(m) = &for_names {
+                expr = RcExpr::from(Expr::Meta(smid, expr, m.clone()));
+            }
+            desugarer.pop();
+        }
+        bindings.push((name, expr));
+    }
+    Ok(bindings)
+}
+
+/// Divide metadata in two: the entries that `is_for_value` picks, and the rest
+/// of what a program can see. Metadata that is not a block is all in the rest.
+fn split_metadata(
+    metadata: &RcExpr,
+    is_for_value: impl Fn(&str) -> bool,
+) -> (Option<RcExpr>, Option<RcExpr>) {
+    let kept = strip_desugar_phase_metadata(metadata, MetadataSite::Declaration);
+    match &*kept.inner {
+        Expr::ErrEliminated => (None, None),
+        Expr::Block(smid, entries) => {
+            let part = |wanted: bool| {
+                let part: BlockMap<RcExpr> = entries
+                    .iter()
+                    .filter(|(key, _)| is_for_value(key) == wanted)
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect();
+                (!part.is_empty()).then(|| RcExpr::from(Expr::Block(*smid, part)))
+            };
+            (part(true), part(false))
+        }
+        _ => (None, Some(kept)),
+    }
+}
+
 /// Convert Rowan declaration to binding for let expression
 fn rowan_declaration_to_binding(
     decl: &rowan_ast::Declaration,
@@ -2464,6 +2633,13 @@ fn rowan_declaration_to_binding(
 
     // Handle target metadata
     if let Some(target) = &metadata.target {
+        if desugarer.in_value_taken_apart() {
+            let soup = decl.meta().and_then(|meta| meta.soup());
+            let span = soup.map_or(components.span, |soup| {
+                metadata_key_or_soup_span(&soup, TARGET.name)
+            });
+            return Err(CoreError::TargetOutOfReach(desugarer.new_smid(span)));
+        }
         desugarer.record_target(
             target.to_string(),
             metadata.doc.unwrap_or_default(),
@@ -2507,32 +2683,10 @@ fn rowan_declaration_to_binding(
     // We need to get the original FreeVars that were used, not create new ones
 
     // Desugar the body expression
-    let mut expr = if let Some(embedding) = &metadata.embedding {
-        if embedding == "core" {
-            // For core embedding, we use the raw Rowan body before desugaring
-            let raw_body = if let Some(body) = decl.body() {
-                if let Some(body_soup) = body.soup() {
-                    body_soup
-                } else {
-                    return Err(CoreError::InvalidEmbedding(
-                        "empty declaration body in core embedding".to_string(),
-                        desugarer.new_smid(components.span),
-                    ));
-                }
-            } else {
-                return Err(CoreError::InvalidEmbedding(
-                    "missing declaration body in core embedding".to_string(),
-                    desugarer.new_smid(components.span),
-                ));
-            };
-
-            core_from_rowan_embedding(desugarer, &raw_body)?
-        } else {
-            return Err(CoreError::UnknownEmbedding(embedding.clone()));
-        }
-    } else {
+    let mut expr = match &metadata.embedding {
+        Some(embedding) => desugar_embedded_body(decl, embedding, components.span, desugarer)?,
         // Body is already desugared and variable resolution was done during soup processing
-        components.body
+        None => components.body,
     };
 
     // Wrap body in trace calls if trace metadata was specified.
@@ -2541,45 +2695,9 @@ fn rowan_declaration_to_binding(
     // `__TRACE_ENTRY` call sits inside the lambda body and has access
     // to the argument values via the free variable references that will
     // be bound when the lambda closes over them.
-    //
-    // Design:
-    //   entry-only  →  TRACE_ENTRY(name, arg_pairs, is_strict, body)
-    //   entry+exit  →  TRACE_ENTRY(name, arg_pairs, is_strict, TRACE_EXIT(name, body, is_strict))
-    //
-    // TRACE_ENTRY fires first (it is the outer call) then returns its 4th arg.
-    // For entry+exit mode the 4th arg is TRACE_EXIT(…), which fires when the
-    // result is forced.  This guarantees entry is always logged before exit.
     if let Some(ref trace_spec) = metadata.trace {
         let smid = desugarer.new_smid(components.span);
-        let name_str = core::str(smid, &components.name);
-
-        // Build the arg-pairs list: ["arg1", arg1, "arg2", arg2, ...]
-        let arg_pairs: Vec<RcExpr> = components
-            .args
-            .iter()
-            .flat_map(|arg_name| [core::str(smid, arg_name), core::var(smid, arg_name.clone())])
-            .collect();
-        let arg_pairs_list = core::list(smid, arg_pairs);
-
-        let is_strict = matches!(trace_spec, TraceSpec::Strict | TraceSpec::StrictExit);
-        let with_exit = matches!(trace_spec, TraceSpec::Exit | TraceSpec::StrictExit);
-        let strict_bool = core::bool_(smid, is_strict);
-
-        // For entry+exit: wrap body in TRACE_EXIT first, then wrap in TRACE_ENTRY.
-        if with_exit {
-            expr = core::app(
-                smid,
-                core::bif(smid, "TRACE_EXIT"),
-                vec![name_str.clone(), expr, strict_bool.clone()],
-            );
-        }
-
-        // TRACE_ENTRY(name, arg_pairs, is_strict, body_or_exit_wrapped_body)
-        expr = core::app(
-            smid,
-            core::bif(smid, "TRACE_ENTRY"),
-            vec![name_str, arg_pairs_list, strict_bool, expr],
-        );
+        expr = wrap_in_trace(expr, trace_spec, smid, &components.name, &components.args);
     }
 
     // Wrap in lambda if there are arguments
@@ -2638,7 +2756,8 @@ fn rowan_declaration_to_binding(
 
 /// The key a block or unit declaration binds: its property or function
 /// name, its operator symbol or its bracket pair name.  `None` for a
-/// declaration with a malformed head or no head.
+/// declaration with a malformed head or no head, and for one that takes a
+/// value apart, which can bind any number of names (see [`declared_names`]).
 fn declaration_key(decl: &rowan_ast::Declaration) -> Option<String> {
     let head = decl.head()?;
     match head.classify_declaration() {
@@ -2654,7 +2773,24 @@ fn declaration_key(decl: &rowan_ast::Declaration) -> Option<String> {
         rowan_ast::DeclarationKind::BracketBlockDef(_, bracket_expr) => {
             bracket_expr.bracket_pair_name()
         }
-        rowan_ast::DeclarationKind::MalformedHead(_) => None,
+        rowan_ast::DeclarationKind::Destructure(_)
+        | rowan_ast::DeclarationKind::MalformedHead(_) => None,
+    }
+}
+
+/// The names that a declaration binds, and where each is written: its key,
+/// or, if it takes a value apart, every name in the pattern.
+fn declared_names(decl: &rowan_ast::Declaration) -> Vec<(String, TextRange)> {
+    match decl.head().map(|head| head.classify_declaration()) {
+        Some(rowan_ast::DeclarationKind::Destructure(pattern)) => {
+            rowan_ast::pattern_names(pattern.syntax())
+                .map(|name| (name.value().to_string(), name.syntax().text_range()))
+                .collect()
+        }
+        _ => declaration_key(decl)
+            .map(|key| (key, head_range(decl)))
+            .into_iter()
+            .collect(),
     }
 }
 
@@ -2686,17 +2822,48 @@ fn check_distinct(
     Ok(())
 }
 
-/// Check that each key of one block or file is declared once.
+/// The keys of one block or file, checked to be declared once each.
 ///
 /// A key that a merge (`<<`) overrides is in another block, and is no repeat.
-fn check_distinct_keys(
+fn distinct_keys(
     declarations: impl Iterator<Item = rowan_ast::Declaration>,
     desugarer: &mut Desugarer,
-) -> Result<(), CoreError> {
-    let keys: Vec<_> = declarations
-        .filter_map(|decl| Some((declaration_key(&decl)?, head_range(&decl))))
-        .collect();
-    check_distinct(keys, RepeatedIn::Block, desugarer)
+) -> Result<Vec<String>, CoreError> {
+    let names: Vec<_> = declarations.flat_map(|d| declared_names(&d)).collect();
+    let keys = names.iter().map(|(name, _)| name.clone()).collect();
+    check_distinct(names, RepeatedIn::Block, desugarer)?;
+    Ok(keys)
+}
+
+/// Desugar the declarations of one block or file to the bindings of a `let`.
+/// Those that are not keys have hidden names (see [`is_hidden_name`]).
+fn desugar_declarations(
+    declarations: impl Iterator<Item = rowan_ast::Declaration>,
+    desugarer: &mut Desugarer,
+) -> Result<Vec<(String, RcExpr)>, CoreError> {
+    let mut hidden = hidden_names();
+    let mut bindings = Vec::new();
+    for decl in declarations {
+        match Destructuring::of(&decl, &mut hidden, desugarer)? {
+            Some(pattern) => bindings.extend(desugar_destructuring(&decl, &pattern, desugarer)?),
+            None => bindings.push(rowan_declaration_to_binding(&decl, desugarer)?),
+        }
+    }
+    Ok(bindings)
+}
+
+/// The content of a block or file with these bindings: each key, and a
+/// reference to the binding for it.
+///
+/// Internal bindings (export: :internal) are left out, so that they are
+/// invisible to importers and to rendered output (M2), as are hidden ones.
+/// They remain in the let scope so that sibling bindings can still use them.
+fn block_content(bindings: &[(String, RcExpr)]) -> BlockMap<RcExpr> {
+    bindings
+        .iter()
+        .filter(|(name, expr)| !is_hidden_name(name) && !has_internal_export(expr))
+        .map(|(name, expr)| (name.clone(), core::var(written_smid(expr), name.clone())))
+        .collect()
 }
 
 /// Check that each parameter in `patterns`, which have been read as parameter
@@ -2707,22 +2874,8 @@ fn check_distinct_parameters(
 ) -> Result<(), CoreError> {
     let names: Vec<_> = patterns
         .into_iter()
-        .flat_map(|pattern| pattern.descendants())
-        .filter(|node| {
-            // In `{x: a}` the parameter is `a`, and `x` is the field it is read from.
-            node.parent()
-                .is_none_or(|p| p.kind() != SyntaxKind::DECL_HEAD)
-        })
-        .filter_map(|node| {
-            let range = node.text_range();
-            match rowan_ast::Name::cast(node)?.identifier()? {
-                rowan_ast::Identifier::NormalIdentifier(id) => {
-                    Some((id.value().to_string(), range))
-                }
-                _ => None,
-            }
-        })
-        .filter(|(name, _)| name != "_")
+        .flat_map(|pattern| rowan_ast::pattern_names(&pattern).collect::<Vec<_>>())
+        .map(|name| (name.value().to_string(), name.syntax().text_range()))
         .collect();
     check_distinct(names, RepeatedIn::Parameters, desugarer)
 }
@@ -2730,25 +2883,27 @@ fn check_distinct_parameters(
 /// Check the declarations of a monadic block. Each is a step whose result has
 /// the name for the steps after it, so it can have no parameters, and a name
 /// used twice would hide the first result. `_` is for a result not wanted.
+///
+/// Returns the names that they bind, in order.
 fn check_monadic_declarations(
     decls: &[rowan_ast::Declaration],
     desugarer: &mut Desugarer,
-) -> Result<(), CoreError> {
+) -> Result<Vec<String>, CoreError> {
     let mut names = vec![];
     for decl in decls {
-        let kind = decl.head().map(|head| head.classify_declaration());
-        let Some(name) = declaration_key(decl) else {
-            continue;
-        };
-        if !matches!(kind, Some(rowan_ast::DeclarationKind::Property(_))) {
-            let smid = desugarer.new_smid(text_range_to_span(head_range(decl)));
-            return Err(CoreError::FunctionInMonadicBlock(smid, name));
+        if let Some(name) = declaration_key(decl) {
+            let kind = decl.head().map(|head| head.classify_declaration());
+            if !matches!(kind, Some(rowan_ast::DeclarationKind::Property(_))) {
+                let smid = desugarer.new_smid(text_range_to_span(head_range(decl)));
+                return Err(CoreError::FunctionInMonadicBlock(smid, name));
+            }
         }
-        if name != "_" {
-            names.push((name, head_range(decl)));
-        }
+        names.extend(declared_names(decl));
     }
-    check_distinct(names, RepeatedIn::MonadicBlock, desugarer)
+    names.retain(|(name, _)| name != "_");
+    let in_order = names.iter().map(|(name, _)| name.clone()).collect();
+    check_distinct(names, RepeatedIn::MonadicBlock, desugarer)?;
+    Ok(in_order)
 }
 
 /// Block desugaring - proper implementation following legacy architecture
@@ -2782,29 +2937,15 @@ impl Desugarable for rowan_ast::Block {
         };
 
         // Collect declaration names for environment
-        let keys: Vec<_> = self
-            .declarations()
-            .filter_map(|decl| declaration_key(&decl))
-            .collect();
-        check_distinct_keys(self.declarations(), desugarer)?;
+        let keys = distinct_keys(self.declarations(), desugarer)?;
 
         desugarer.env_mut().push_keys(keys);
 
         // Convert declarations to bindings
-        let bindings = self
-            .declarations()
-            .map(|decl| rowan_declaration_to_binding(&decl, desugarer))
-            .collect::<Result<Vec<_>, CoreError>>()?;
+        let bindings = desugar_declarations(self.declarations(), desugarer)?;
 
         // Create block body mapping names to variables.
-        // Internal bindings (export: :internal) are excluded from the block-value
-        // field list so they are invisible to importers and to rendered output (M2).
-        // They remain in the let scope so that sibling bindings can still use them.
-        let body_elements: BlockMap<RcExpr> = bindings
-            .iter()
-            .filter(|(_, expr)| !has_internal_export(expr))
-            .map(|(name, expr)| (name.clone(), core::var(written_smid(expr), name.clone())))
-            .collect();
+        let body_elements = block_content(&bindings);
 
         // Create body - check for parse-embed override
         let body = if let Some(embed_key) = block_meta.parse_embed {
@@ -2868,7 +3009,11 @@ fn unit_meta_starts_with_block(unit: &rowan_ast::Unit) -> bool {
 impl Desugarable for rowan_ast::Unit {
     fn bound_names(&self) -> Vec<String> {
         let mut names = import_names(self.syntax());
-        names.extend(self.declarations().filter_map(|d| declaration_key(&d)));
+        names.extend(
+            self.declarations()
+                .flat_map(|d| declared_names(&d))
+                .map(|(name, _)| name),
+        );
         names
     }
 
@@ -2916,31 +3061,17 @@ impl Desugarable for rowan_ast::Unit {
         };
 
         // Collect declaration names for environment
-        let keys: Vec<_> = self
-            .declarations()
-            .filter_map(|decl| declaration_key(&decl))
-            .collect();
-        check_distinct_keys(self.declarations(), desugarer)?;
+        let keys = distinct_keys(self.declarations(), desugarer)?;
 
         desugarer.bind_unit_names(keys.iter().cloned());
         desugarer.env_mut().push_keys(keys);
 
         // Convert declarations to bindings
-        let bindings = self
-            .declarations()
-            .map(|decl| rowan_declaration_to_binding(&decl, desugarer))
-            .collect::<Result<Vec<_>, CoreError>>()?;
+        let bindings = desugar_declarations(self.declarations(), desugarer)?;
         desugarer.note_unit_bindings(&bindings);
 
         // Create unit body mapping names to variables.
-        // Internal bindings (export: :internal) are excluded from the block-value
-        // field list so they are invisible to importers and to rendered output (M2).
-        // They remain in the let scope so that sibling bindings can still use them.
-        let body_elements: BlockMap<RcExpr> = bindings
-            .iter()
-            .filter(|(_, expr)| !has_internal_export(expr))
-            .map(|(name, expr)| (name.clone(), core::var(written_smid(expr), name.clone())))
-            .collect();
+        let body_elements = block_content(&bindings);
 
         // Remember whether there are any declarations before body_elements is moved.
         let has_no_declarations = body_elements.is_empty();

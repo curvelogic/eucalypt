@@ -185,7 +185,7 @@ impl SymbolTable {
     ) {
         let lines = &LineIndex::new(source_text);
         for decl in unit.declarations() {
-            if let Some(sym) = symbol_from_declaration(&decl, lines, uri, &source) {
+            for sym in symbols_from_declaration(&decl, lines, uri, &source) {
                 self.add(sym);
             }
         }
@@ -201,7 +201,7 @@ impl SymbolTable {
     ) {
         let lines = &LineIndex::new(source_text);
         for decl in block.declarations() {
-            if let Some(sym) = symbol_from_declaration(&decl, lines, uri, &source) {
+            for sym in symbols_from_declaration(&decl, lines, uri, &source) {
                 self.add(sym);
             }
         }
@@ -246,7 +246,48 @@ fn parameter_label(soup: &crate::syntax::rowan::ast::Soup) -> String {
     label
 }
 
-/// Extract a symbol from a declaration.
+/// Extract the symbols that a declaration defines: one, but for a pattern, which
+/// has one for each name in it.
+fn symbols_from_declaration(
+    decl: &Declaration,
+    lines: &LineIndex,
+    uri: &Url,
+    source: &SymbolSource,
+) -> Vec<SymbolInfo> {
+    let kind = decl.head().map(|head| head.classify_declaration());
+    if !matches!(kind, Some(DeclarationKind::Destructure(_))) {
+        return symbol_from_declaration(decl, lines, uri, source)
+            .into_iter()
+            .collect();
+    }
+    let documentation = metadata::documentation(decl);
+    super::scope::declared_names(decl)
+        .iter()
+        .map(|name| SymbolInfo {
+            name: super::scope::name_text(name)
+                .unwrap_or_default()
+                .to_string(),
+            kind: DeclKind::Property,
+            source: source.clone(),
+            uri: uri.clone(),
+            range: lines.range(decl.syntax().text_range()),
+            selection_range: lines.range(name.text_range()),
+            documentation: documentation.clone(),
+            // The metadata gives the type of the whole value.
+            type_annotation: None,
+            type_def: None,
+            monad_type: None,
+            is_monad: false,
+            parameters: Vec::new(),
+            children: Vec::new(),
+            is_whole: false,
+            bracket_pair_name: None,
+            bracket_mode: None,
+        })
+        .collect()
+}
+
+/// Extract a symbol from a declaration that defines one name.
 fn symbol_from_declaration(
     decl: &Declaration,
     lines: &LineIndex,
@@ -333,7 +374,7 @@ fn symbol_from_declaration(
                 Some(BracketMode::Block),
             )
         }
-        DeclarationKind::MalformedHead(_) => return None,
+        DeclarationKind::Destructure(_) | DeclarationKind::MalformedHead(_) => return None,
     };
 
     let range = lines.range(decl.syntax().text_range());
@@ -414,7 +455,7 @@ fn extract_children(
     for element in soup.elements() {
         if let crate::syntax::rowan::ast::Element::Block(block) = element {
             for inner_decl in block.declarations() {
-                if let Some(sym) = symbol_from_declaration(&inner_decl, lines, uri, source) {
+                for sym in symbols_from_declaration(&inner_decl, lines, uri, source) {
                     children.push(sym);
                 }
             }
@@ -789,5 +830,19 @@ mod tests {
         assert!(monad_names.contains(&"for"), "should include for");
         assert!(monad_names.contains(&"let"), "should include let");
         assert!(!monad_names.contains(&"x"), "should not include x");
+    }
+
+    #[test]
+    fn test_names_of_a_pattern() {
+        let source = "` { doc: \"both\" }\n[a, {k: b}]: 1\n";
+        let mut table = SymbolTable::new();
+        let unit = parse_unit(source).tree();
+        table.add_from_unit(&unit, source, &test_uri(), SymbolSource::Local);
+        for name in ["a", "b"] {
+            let found = table.lookup(name);
+            assert_eq!(found.len(), 1, "{name}");
+            assert_eq!(found[0].documentation.as_deref(), Some("both"));
+        }
+        assert!(table.lookup("k").is_empty());
     }
 }

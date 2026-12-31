@@ -10,31 +10,95 @@ use super::rowan_ast::text_range_to_span;
 use crate::common::sourcemap::Smid;
 use crate::core::{error::CoreError, expr::*};
 use crate::syntax::rowan::{
-    ast::{self as rowan_ast, HasSoup},
+    ast::{self as rowan_ast, AstToken, HasSoup},
     kind::{SyntaxKind, SyntaxNode},
 };
-use rowan::ast::AstNode;
+use rowan::{ast::AstNode, TextRange};
 use std::collections::VecDeque;
 
 /// A parsed pattern: a name, or a block or list to take apart
 #[derive(Clone)]
 pub(super) enum Pattern {
     /// Simple identifier: `x`
-    Simple(String),
+    Simple(Name),
     /// Block destructuring: `{x y}` or `{x: a  y: b}` or `{x: [a, b]}`.
     ///
     /// Each entry is `(field_name, value_pattern)`. For shorthand `{x}`,
     /// field is `"x"` and pattern is `Simple("x")`. For rename `{x: a}`,
     /// field is `"x"` and pattern is `Simple("a")`. For nested `{x: [a, b]}`,
     /// field is `"x"` and pattern is `List([Simple("a"), Simple("b")], None)`.
-    Block(Vec<(String, Pattern)>),
+    Block(Vec<(Name, Pattern)>),
     /// Fixed-length list destructuring: `[a, b, c]`, or head/tail pattern
     /// `[x : xs]` or `[a, b : rest]`.
     ///
     /// Elements are `Pattern` to support nesting: `[a, [b: c]]` has
     /// a `Simple("a")` and a `List(["b"], Some("c"))` element.
     /// The tail (after `:`) is always a simple name if present.
-    List(Vec<Pattern>, Option<String>),
+    List(Vec<Pattern>, Option<Name>),
+}
+
+/// A name in a pattern, and where it is written
+#[derive(Clone)]
+pub(super) struct Name {
+    pub(super) text: String,
+    range: TextRange,
+}
+
+impl Name {
+    fn new(id: &rowan_ast::NormalIdentifier) -> Self {
+        Name {
+            text: id.value().to_string(),
+            range: id.syntax().text_range(),
+        }
+    }
+}
+
+impl Pattern {
+    /// The pieces that it takes a value apart into, each with where the piece
+    /// is asked for, and the kind of `let` to bind them in.
+    fn pieces(self) -> (LetType, Vec<(Access, TextRange, Pattern)>) {
+        match self {
+            Pattern::Simple(name) => unreachable!("'{}' takes no value apart", name.text),
+            Pattern::Block(fields) => (
+                LetType::DestructureBlockLet,
+                fields
+                    .into_iter()
+                    .map(|(field, pattern)| (Access::Field(field.text), field.range, pattern))
+                    .collect(),
+            ),
+            Pattern::List(elements, tail) => {
+                let count = elements.len();
+                let elements = elements.into_iter().enumerate().map(|(index, pattern)| {
+                    let range = pattern.range().unwrap_or_default();
+                    (Access::Element(index), range, pattern)
+                });
+                let tail =
+                    tail.map(|name| (Access::Rest(count), name.range, Pattern::Simple(name)));
+                (LetType::DestructureListLet, elements.chain(tail).collect())
+            }
+        }
+    }
+
+    /// From the first name in it to the last; `None` if it has none.
+    fn range(&self) -> Option<TextRange> {
+        let cover = |a: TextRange, b| a.cover(b);
+        match self {
+            Pattern::Simple(name) => Some(name.range),
+            Pattern::Block(fields) => fields
+                .iter()
+                .map(|(field, pattern)| {
+                    pattern
+                        .range()
+                        .map_or(field.range, |r| field.range.cover(r))
+                })
+                .reduce(cover),
+            Pattern::List(elements, tail) => elements
+                .iter()
+                .filter_map(Pattern::range)
+                .chain(tail.iter().map(|name| name.range))
+                .reduce(cover),
+        }
+    }
 }
 
 /// Parse a block parameter pattern `{x y}` or `{x: a  y: b}` from a
@@ -59,8 +123,8 @@ pub(super) enum Pattern {
 fn parse_block_pattern(
     block: &rowan_ast::Block,
     desugarer: &mut Desugarer,
-) -> Result<Vec<(String, Pattern)>, CoreError> {
-    let mut fields: Vec<(String, Pattern)> = Vec::new();
+) -> Result<Vec<(Name, Pattern)>, CoreError> {
+    let mut fields: Vec<(Name, Pattern)> = Vec::new();
 
     for child in block.syntax().children() {
         if let Some(meta) = rowan_ast::BlockMetadata::cast(child.clone()) {
@@ -99,7 +163,7 @@ fn parse_block_pattern(
 fn parse_block_pattern_declaration(
     decl: &rowan_ast::Declaration,
     desugarer: &mut Desugarer,
-) -> Result<(String, Pattern), CoreError> {
+) -> Result<(Name, Pattern), CoreError> {
     let head = decl.head();
     let prop = match head.as_ref().map(|h| h.classify_declaration()) {
         Some(rowan_ast::DeclarationKind::Property(prop)) => prop,
@@ -111,12 +175,12 @@ fn parse_block_pattern_declaration(
             return Err(CoreError::InvalidBlockPatternContent(smid));
         }
     };
-    let field_name = prop.value().to_string();
+    let field = Name::new(&prop);
     let value_pattern = if let Some(body_soup) = decl.body().and_then(|b| b.soup()) {
         let pattern = match body_soup.singleton() {
             Some(rowan_ast::Element::Name(name)) => match name.identifier() {
                 Some(rowan_ast::Identifier::NormalIdentifier(normal)) => {
-                    Some(Pattern::Simple(normal.value().to_string()))
+                    Some(Pattern::Simple(Name::new(&normal)))
                 }
                 _ => None,
             },
@@ -153,14 +217,14 @@ fn parse_block_pattern_declaration(
                     _ => body_soup.syntax().text_range(),
                 };
                 let smid = desugarer.new_smid(text_range_to_span(range));
-                return Err(CoreError::InvalidBlockPatternField(smid, field_name));
+                return Err(CoreError::InvalidBlockPatternField(smid, field.text));
             }
         }
     } else {
         // No body in declaration — field name = binding name (shorthand)
-        Pattern::Simple(field_name.clone())
+        Pattern::Simple(field.clone())
     };
-    Ok((field_name, value_pattern))
+    Ok((field, value_pattern))
 }
 
 /// Read the shorthand field names in a block pattern, appending them to
@@ -174,13 +238,13 @@ fn parse_block_pattern_declaration(
 fn parse_block_pattern_shorthands(
     stowaways: &SyntaxNode,
     desugarer: &mut Desugarer,
-    fields: &mut Vec<(String, Pattern)>,
+    fields: &mut Vec<(Name, Pattern)>,
 ) -> Result<(), CoreError> {
     for item in stowaways.children_with_tokens() {
         if let Some(name) = item.as_node().cloned().and_then(rowan_ast::Name::cast) {
             if let Some(rowan_ast::Identifier::NormalIdentifier(normal)) = name.identifier() {
-                let field_name = normal.value().to_string();
-                fields.push((field_name.clone(), Pattern::Simple(field_name)));
+                let field = Name::new(&normal);
+                fields.push((field.clone(), Pattern::Simple(field)));
                 continue;
             }
         } else if item.kind() == SyntaxKind::COMMA || item.kind().is_trivial() {
@@ -193,7 +257,7 @@ fn parse_block_pattern_shorthands(
 }
 
 /// Parsed list pattern: (head elements, optional tail name).
-type ListPattern = (Vec<Pattern>, Option<String>);
+type ListPattern = (Vec<Pattern>, Option<Name>);
 
 /// Parse a list parameter pattern from a Rowan `List` AST node in a
 /// pattern position.
@@ -227,8 +291,7 @@ fn parse_list_pattern(
         let tail_item = all_items.last().unwrap();
         if let Some(rowan_ast::Element::Name(name)) = tail_item.singleton() {
             if let Some(rowan_ast::Identifier::NormalIdentifier(normal)) = name.identifier() {
-                let tail = normal.value().to_string();
-                Ok(Some((heads, Some(tail))))
+                Ok(Some((heads, Some(Name::new(&normal)))))
             } else {
                 Ok(None)
             }
@@ -260,19 +323,28 @@ pub(super) fn parse_pattern(
     desugarer: &mut Desugarer,
 ) -> Result<Option<Pattern>, CoreError> {
     match soup.singleton() {
-        Some(rowan_ast::Element::Name(name)) => {
+        Some(element) => parse_pattern_element(&element, desugarer),
+        None => Ok(None),
+    }
+}
+
+fn parse_pattern_element(
+    element: &rowan_ast::Element,
+    desugarer: &mut Desugarer,
+) -> Result<Option<Pattern>, CoreError> {
+    match element {
+        rowan_ast::Element::Name(name) => {
             if let Some(rowan_ast::Identifier::NormalIdentifier(normal)) = name.identifier() {
-                Ok(Some(Pattern::Simple(normal.value().to_string())))
+                Ok(Some(Pattern::Simple(Name::new(&normal))))
             } else {
                 Ok(None)
             }
         }
-        Some(rowan_ast::Element::List(list)) => {
-            Ok(parse_list_pattern(&list, desugarer)?
-                .map(|(heads, tail)| Pattern::List(heads, tail)))
-        }
-        Some(rowan_ast::Element::Block(block)) => {
-            parse_block_pattern(&block, desugarer).map(|fields| Some(Pattern::Block(fields)))
+        rowan_ast::Element::List(list) => Ok(
+            parse_list_pattern(list, desugarer)?.map(|(heads, tail)| Pattern::List(heads, tail))
+        ),
+        rowan_ast::Element::Block(block) => {
+            parse_block_pattern(block, desugarer).map(|fields| Some(Pattern::Block(fields)))
         }
         _ => Ok(None),
     }
@@ -289,6 +361,20 @@ pub(super) fn parse_pattern(
 /// escape.
 fn synthetic_param_name(n: usize) -> String {
     format!("__p'{n}")
+}
+
+/// Names for the values that the declarations of one block, file or monadic
+/// block take apart. As with [`synthetic_param_name`], none can be written in
+/// a program, and [`is_hidden_name`] can tell them from those that are.
+pub(super) fn hidden_names() -> impl Iterator<Item = String> {
+    (0..).map(|n| format!("{HIDDEN_NAME_PREFIX}{n}"))
+}
+
+const HIDDEN_NAME_PREFIX: &str = "__d'";
+
+/// Whether `name` is one of the [`hidden_names`], and so no key of a block.
+pub(super) fn is_hidden_name(name: &str) -> bool {
+    name.starts_with(HIDDEN_NAME_PREFIX)
 }
 
 /// How to reach one piece of the value that a pattern takes apart
@@ -320,6 +406,16 @@ impl Access {
     }
 }
 
+/// A name that a pattern binds to a piece of the value it takes apart
+struct Binding {
+    /// The name, which is synthetic if the piece is taken apart in its turn
+    name: String,
+    /// Which piece of the value the name is for
+    access: Access,
+    /// Where the pattern asks for that piece: a field, or an element of a list
+    range: TextRange,
+}
+
 /// What one block or list pattern binds. A pattern nested in it is a `Match`
 /// of its own, on the value of a synthetic name that this one binds.
 pub(super) struct Match {
@@ -327,22 +423,47 @@ pub(super) struct Match {
     pub(super) value: String,
     /// The kind of `let` that holds its bindings
     pub(super) let_type: LetType,
-    /// Each name it binds, and the piece of the value that the name is for
-    names: Vec<(String, Access)>,
+    names: Vec<Binding>,
 }
 
 impl Match {
     /// The names it binds, synthetic ones included.
     pub(super) fn names(&self) -> impl Iterator<Item = &String> {
-        self.names.iter().map(|(name, _)| name)
+        self.names.iter().map(|binding| &binding.name)
     }
 
-    /// Its bindings, where `value` refers to the value it takes apart.
-    pub(super) fn bindings(&self, smid: Smid, value: &RcExpr) -> Vec<(String, RcExpr)> {
+    /// From the first name in the pattern to the last.
+    fn range(&self) -> TextRange {
         self.names
             .iter()
-            .map(|(name, access)| (name.clone(), access.of(smid, value.clone())))
+            .map(|binding| binding.range)
+            .reduce(|a, b| a.cover(b))
+            .unwrap_or_default()
+    }
+
+    /// Its bindings, where `value` refers to the value it takes apart. `at`
+    /// gives the location for the expression of a piece asked for at a range.
+    pub(super) fn bindings(
+        &self,
+        value: &RcExpr,
+        mut at: impl FnMut(TextRange) -> Smid,
+    ) -> Vec<(String, RcExpr)> {
+        self.names
+            .iter()
+            .map(|b| {
+                let expr = b.access.of(at(b.range), value.clone());
+                (b.name.clone(), expr)
+            })
             .collect()
+    }
+
+    /// Its bindings, each located where the pattern asks for the piece.
+    fn located_bindings(&self, desugarer: &mut Desugarer) -> Vec<(String, RcExpr)> {
+        let smid = desugarer.new_smid(text_range_to_span(self.range()));
+        let value = core::var(smid, self.value.clone());
+        self.bindings(&value, |range| {
+            desugarer.new_smid(text_range_to_span(range))
+        })
     }
 }
 
@@ -355,7 +476,7 @@ pub(super) fn bind_params(patterns: &[Pattern]) -> (Vec<String>, Vec<Match>) {
     let mut values = Vec::new();
     for pattern in patterns {
         match pattern {
-            Pattern::Simple(name) => params.push(name.clone()),
+            Pattern::Simple(name) => params.push(name.text.clone()),
             nested => {
                 let name = synthetic.next().expect("names never run out");
                 params.push(name.clone());
@@ -378,36 +499,22 @@ pub(super) fn bind_value(
     let mut matches = Vec::new();
     let mut queue = VecDeque::from(values);
     while let Some((value, pattern)) = queue.pop_front() {
-        let (let_type, pieces): (LetType, Vec<(Access, Pattern)>) = match pattern {
-            Pattern::Simple(name) => unreachable!("'{name}' takes no value apart"),
-            Pattern::Block(fields) => (
-                LetType::DestructureBlockLet,
-                fields
-                    .into_iter()
-                    .map(|(field, pattern)| (Access::Field(field), pattern))
-                    .collect(),
-            ),
-            Pattern::List(elements, tail) => {
-                let count = elements.len();
-                (
-                    LetType::DestructureListLet,
-                    elements
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, pattern)| (Access::Element(index), pattern))
-                        .chain(tail.map(|name| (Access::Rest(count), Pattern::Simple(name))))
-                        .collect(),
-                )
-            }
-        };
+        let (let_type, pieces) = pattern.pieces();
         let names = pieces
             .into_iter()
-            .map(|(access, pattern)| match pattern {
-                Pattern::Simple(name) => (name, access),
-                nested => {
-                    let name = synthetic.next().expect("names never run out");
-                    queue.push_back((name.clone(), nested));
-                    (name, access)
+            .map(|(access, range, pattern)| {
+                let name = match pattern {
+                    Pattern::Simple(name) => name.text,
+                    nested => {
+                        let name = synthetic.next().expect("names never run out");
+                        queue.push_back((name.clone(), nested));
+                        name
+                    }
+                };
+                Binding {
+                    name,
+                    access,
+                    range,
                 }
             })
             .collect();
@@ -418,4 +525,63 @@ pub(super) fn bind_value(
         });
     }
     matches
+}
+
+/// How a list or block pattern that is the head of a declaration takes the
+/// value of the declaration apart
+pub(super) struct Destructuring {
+    /// The hidden name of the whole value
+    pub(super) value: String,
+    pub(super) matches: Vec<Match>,
+}
+
+impl Destructuring {
+    /// Read the pattern in the head of `decl`, if it has one. `hidden` gives
+    /// names for the value and for the parts of it that are taken apart.
+    pub(super) fn of(
+        decl: &rowan_ast::Declaration,
+        hidden: &mut impl Iterator<Item = String>,
+        desugarer: &mut Desugarer,
+    ) -> Result<Option<Self>, CoreError> {
+        let kind = decl.head().map(|head| head.classify_declaration());
+        let Some(rowan_ast::DeclarationKind::Destructure(element)) = kind else {
+            return Ok(None);
+        };
+        // The syntax was checked when the head was classified.
+        let Some(pattern) = parse_pattern_element(&element, desugarer)? else {
+            let span = text_range_to_span(element.syntax().text_range());
+            let smid = desugarer.new_smid(span);
+            return Err(CoreError::InvalidBlockPatternContent(smid));
+        };
+        let value = hidden.next().expect("names never run out");
+        let matches = bind_value(vec![(value.clone(), pattern)], hidden);
+        Ok(Some(Destructuring { value, matches }))
+    }
+
+    /// The bindings for all the names, each for its piece of the value: hidden
+    /// ones first, and then the others as they are written. All of them belong
+    /// in one recursive `let`, beside one for the value.
+    pub(super) fn bindings(&self, desugarer: &mut Desugarer) -> Vec<(String, RcExpr)> {
+        let mut bindings = Vec::new();
+        for m in &self.matches {
+            let starts = m.names.iter().map(|binding| binding.range.start());
+            bindings.extend(starts.zip(m.located_bindings(desugarer)));
+        }
+        bindings.retain(|(_, (name, _))| name != "_");
+        bindings.sort_by_key(|(start, (name, _))| (!is_hidden_name(name), *start));
+        bindings.into_iter().map(|(_, binding)| binding).collect()
+    }
+
+    /// Put `body`, in which the names are free, in the scope of the pattern.
+    /// What is left free is the value.
+    pub(super) fn wrap(&self, body: RcExpr, desugarer: &mut Desugarer) -> RcExpr {
+        // The first is outermost: a later one can take apart a value that an
+        // earlier one binds.
+        self.matches.iter().rev().fold(body, |body, m| {
+            let mut bindings = m.located_bindings(desugarer);
+            bindings.retain(|(name, _)| name != "_");
+            let smid = desugarer.new_smid(text_range_to_span(m.range()));
+            RcExpr::from(Expr::Let(smid, close_let_scope(bindings, body), m.let_type))
+        })
+    }
 }

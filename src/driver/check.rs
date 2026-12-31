@@ -1047,6 +1047,7 @@ fn declaration_name(decl: &Declaration) -> String {
     match head.classify_declaration() {
         ast::DeclarationKind::Property(id) => id.value().to_string(),
         ast::DeclarationKind::Function(name, _) => name.value().to_string(),
+        ast::DeclarationKind::Destructure(pattern) => pattern.syntax().text().to_string(),
         _ => "<unknown>".to_string(),
     }
 }

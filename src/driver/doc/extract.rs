@@ -157,7 +157,7 @@ pub fn extract_doc_entries(unit: &Unit) -> Vec<DocEntry> {
             }
             NodeOrToken::Node(node) => {
                 if let Some(decl) = ast::Declaration::cast(node) {
-                    if let Some(mut entry) = entry_from_declaration(&decl) {
+                    for mut entry in entries_from_declaration(&decl) {
                         entry.section = current_section.clone();
                         entries.push(entry);
                     }
@@ -199,7 +199,26 @@ fn parse_section_heading(comment: &str) -> Option<String> {
     None
 }
 
-/// Build a `DocEntry` from a single declaration node.
+/// Build the entries for a declaration: one, but for a pattern, which has one for
+/// each name in it, all with the same metadata.
+fn entries_from_declaration(decl: &ast::Declaration) -> Vec<DocEntry> {
+    let kind = decl.head().map(|head| head.classify_declaration());
+    let Some(DeclarationKind::Destructure(pattern)) = kind else {
+        return entry_from_declaration(decl).into_iter().collect();
+    };
+    ast::pattern_names(pattern.syntax())
+        .map(|name| DocEntry {
+            // A `type:` is that of the whole value, and what is in the value
+            // is not in any one name.
+            type_annotation: None,
+            alias_of: None,
+            children: vec![],
+            ..entry(decl, name.value().to_string(), DocKind::Property)
+        })
+        .collect()
+}
+
+/// Build a `DocEntry` from a declaration of one name.
 fn entry_from_declaration(decl: &ast::Declaration) -> Option<DocEntry> {
     let head = decl.head()?;
     let kind = head.classify_declaration();
@@ -238,9 +257,13 @@ fn entry_from_declaration(decl: &ast::Declaration) -> Option<DocEntry> {
                 .unwrap_or_else(|| "bracket".to_string());
             (name, DocKind::Brackets)
         }
-        DeclarationKind::MalformedHead(_) => return None,
+        DeclarationKind::Destructure(_) | DeclarationKind::MalformedHead(_) => return None,
     };
+    Some(entry(decl, name, doc_kind))
+}
 
+/// The entry for `name`, with what the metadata and body of `decl` say of it.
+fn entry(decl: &ast::Declaration, name: String, kind: DocKind) -> DocEntry {
     let doc = extract_doc(decl);
     let type_annotation = extract_meta_str(decl, keys::TYPE.name);
     let deprecated = extract_deprecation(decl);
@@ -249,10 +272,10 @@ fn entry_from_declaration(decl: &ast::Declaration) -> Option<DocEntry> {
     let see_also = extract_see_also(decl);
     let children = extract_children(decl);
 
-    Some(DocEntry {
+    DocEntry {
         name,
         namespace: None,
-        kind: doc_kind,
+        kind,
         doc,
         type_annotation,
         deprecated,
@@ -262,7 +285,7 @@ fn entry_from_declaration(decl: &ast::Declaration) -> Option<DocEntry> {
         see_also,
         alias_of: alias_of(decl),
         children,
-    })
+    }
 }
 
 /// A parameter as it is written, but for comments.
@@ -684,7 +707,7 @@ fn extract_children(decl: &ast::Declaration) -> Vec<DocEntry> {
     for element in soup.elements() {
         if let ast::Element::Block(block) = element {
             for inner_decl in block.declarations() {
-                if let Some(mut child) = entry_from_declaration(&inner_decl) {
+                for mut child in entries_from_declaration(&inner_decl) {
                     // A nested member is only a sub-namespace when it, or
                     // some public member within it, is documented (scoping
                     // blocks have no children already). Undocumented plain
@@ -788,5 +811,17 @@ mod tests {
                 None,
             ]
         );
+    }
+
+    #[test]
+    fn a_pattern_gives_an_entry_for_each_name() {
+        let source = "` { doc: \"Both ends.\" }\n[start, {at: end}]: 1\n";
+        let entries: Vec<(String, String)> = declarations(source)
+            .iter()
+            .flat_map(entries_from_declaration)
+            .map(|entry| (entry.name, entry.doc))
+            .collect();
+        let entry = |name: &str| (name.to_string(), "Both ends.".to_string());
+        assert_eq!(entries, [entry("start"), entry("end")]);
     }
 }

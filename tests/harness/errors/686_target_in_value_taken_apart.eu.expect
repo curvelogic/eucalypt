@@ -1,0 +1,3 @@
+exit: 1
+stderr: "a target cannot be inside a value that its declaration takes apart"
+location: 2:10

@@ -1,0 +1,129 @@
+{ doc: "365 declarations that take a value apart, by a list pattern or a
+        block pattern, in a file, a block and a monadic block."
+  import: "state.eu" }
+
+# In a file
+
+[first, second]: [1, 2]
+[head-one : others]: [first, second, 3]
+{ width height: tall }: { width: 10, height: 20, colour: :red }
+
+` { target: :test-file
+    doc: "the names of a pattern are names of the file" }
+test-file: {
+  t-list: [first, second] = [1, 2]
+  t-tail: [head-one, others] = [1, [2, 3]]
+  t-block: [width, tall] = [10, 20]
+  RESULT: [t-list, t-tail, t-block] all-true? then(:PASS, :FAIL)
+}
+
+` { target: :test-block
+    doc: "a pattern gives a block its names as keys, in order, and no others" }
+test-block: {
+  data: { zone: 0, [a, b]: [1, 2], {c d: e}: { c: 3, d: 4 }, f: 5 }
+  t-keys: (data keys) = [:zone, :a, :b, :c, :e, :f]
+  t-values: data = { zone: 0, a: 1, b: 2, c: 3, e: 4, f: 5 }
+  t-lookup: [data.a, data.e] = [1, 4]
+  t-merge: ({ [a, b]: [1, 2] } << { b: 3 }) = { a: 1, b: 3 }
+  t-after: { [a, b]: [1, 2] }.(a + b) = 3
+  RESULT: [t-keys, t-values, t-lookup, t-merge, t-after]
+    all-true?
+    then(:PASS, :FAIL)
+}
+
+` { target: :test-nesting
+    doc: "patterns nest, and `_` binds nothing" }
+test-nesting: {
+  data: { {p: [a, _, {b}] q: [_ : rest]}: { p: [1, 2, { b: 3 }], q: [4, 5, 6] } }
+  t-nested: data = { a: 1, b: 3, rest: [5, 6] }
+  twice: { [_, x]: [1, 2], [y, _]: [3, 4] }
+  t-twice: twice = { x: 2, y: 3 }
+  RESULT: [t-nested, t-twice] all-true? then(:PASS, :FAIL)
+}
+
+` { target: :test-scope
+    doc: "names are in scope throughout the block, whatever the order" }
+test-scope: {
+  data: { sum: a + b, [a, b]: [c, 2], {c}: { c: 1 } }
+  t-order: data = { sum: 3, a: 1, b: 2, c: 1 }
+  area({ w h }): { [x, y]: [w, h] r: x * y }.r
+  t-function: area({ w: 3, h: 4 }) = 12
+  shadowed: { a: 1, inner: { [a, b]: [2, 3], sum: a + b }.sum }
+  t-shadow: shadowed = { a: 1, inner: 5 }
+  ` :suppress
+  evens-and-odds: { [evens, odds]: [cons(0, odds map(inc)), evens map(inc)] }
+  t-recursive: (evens-and-odds.evens take(3)) = [0, 2, 4]
+  RESULT: [t-order, t-function, t-shadow, t-recursive]
+    all-true?
+    then(:PASS, :FAIL)
+}
+
+` { target: :test-laziness
+    doc: "a value is taken apart only as far as its names are used" }
+test-laziness: {
+  bad(n): panic("evaluated {n}")
+  t-element: { [a, b]: [1, bad(1)] }.a = 1
+  t-field: { {c d}: { c: 2 } }.c = 2
+  t-whole: { {e}: bad(2), f: 3 }.f = 3
+  t-tail: { [h : t]: cons(4, bad(3)) }.h = 4
+  RESULT: [t-element, t-field, t-whole, t-tail] all-true? then(:PASS, :FAIL)
+}
+
+` { target: :test-metadata
+    doc: "metadata before a pattern goes to every name in it" }
+test-metadata: {
+  data: { ` :suppress [a, b]: [1, 2], c: a + b }
+  t-suppress: (data render-as(:edn)) = c"\{:c 3\}\n"
+  told: { ` { note: "n" } {x y}: { x: [1], y: [2] } }
+  t-note: [(told.x meta).note, (told.y meta).note] = ["n", "n"]
+  typed: { ` { type: "(number, string)" } [n, s]: [1, "one"] }
+  t-typed: typed = { n: 1, s: "one" }
+  no-space: { ` :suppress[a, b]: [1, 2], c: a + b }
+  t-no-space: (no-space render-as(:edn)) = c"\{:c 3\}\n"
+  RESULT: [t-suppress, t-note, t-typed, t-no-space]
+    all-true?
+    then(:PASS, :FAIL)
+}
+
+` { target: :test-monadic-steps
+    doc: "a step of a monadic block takes its result apart" }
+test-monadic-steps: {
+  pairs: [[1, 10], [2, 20]]
+  t-for: { :for [x, y]: pairs }.(x + y) = [11, 22]
+  t-given: { :for [x, y]: pairs, z: [x, y] }.(x + z) = [2, 11, 4, 22]
+  t-implicit: { :for [x, y]: pairs } = [{ x: 1, y: 10 }, { x: 2, y: 20 }]
+  t-nested: { :let {p: [h : t]}: { p: [1, 2, 3] }, _: 0 }.(h + (t count)) = 3
+  t-implicit-nested: { :let {p: [h, _]}: { p: [1, 2] }, k: h } = { h: 1, k: 1 }
+  t-plain-too: { :let n: 1, [a, b]: [n, 2] } = { n: 1, a: 1, b: 2 }
+  RESULT: [t-for, t-given, t-implicit, t-nested, t-implicit-nested, t-plain-too]
+    all-true?
+    then(:PASS, :FAIL)
+}
+
+wrapped: monad{
+  bind(m, f): { v: f(m.v).v }
+  return(a): { v: a }
+}
+⟦{}⟧: { :monad bind(m, f): f(m), return(a): a }
+
+` { target: :test-every-monad
+    doc: "patterns work in the monads of the prelude, and in others" }
+test-every-monad: {
+  counted: { :state [a, b]: state.return([1, 2])
+                    {c}: state.return({ c: a + b }) }.(a + b + c)
+  t-state: state.eval(counted, {}) = 6
+  drawn: { :random [x, y]: random.return([3, 4]), z: random.return(x) }.(y + z)
+  t-random: random.eval(drawn, random.stream(1)) = 7
+  t-named: ({ :wrapped [p, q]: { v: [1, 2] } }.(p + q)).v = 3
+  t-brackets: ⟦ [p, q]: [1, 2], {r}: { r: q } ⟧.(p + r) = 3
+  RESULT: [t-state, t-random, t-named, t-brackets]
+    all-true?
+    then(:PASS, :FAIL)
+}
+
+` { target: :test-io
+    requires-io: true
+    doc: "the result of an action is taken apart" }
+test-io: { :io {stdout exit-code: code}: io.shell("echo hi") }.{
+  RESULT: ([stdout, code] = [c"hi\n", 0]) then(:PASS, :FAIL)
+}

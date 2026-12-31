@@ -705,6 +705,7 @@ impl HasSoup for DeclarationMetadata {}
 // - `Postfix`: `[:a-decl-postfix paren param op]` - Postfix operator (e.g. `(x^^): ...`)
 // - `Binary`: `[:a-decl-binary paren left op right]` - Binary operator (e.g. `(x + y): ...`)
 // - `BracketPair`: `[:a-decl-bracket paren bracket param]` - Bracket pair (e.g. `(⟦ x ⟧): ...`)
+// - `Destructure`: `[:a-decl-destructure pattern]` - Names for the parts of a value (e.g. `[a, b]: ...`)
 // - `MalformedHead`: `[:a-decl-malformed errors...]` - Invalid declaration head
 pub enum DeclarationKind {
     /// Property declaration (e.g. x: ...) - Embedding: `[:a-decl-prop name]`
@@ -740,6 +741,12 @@ pub enum DeclarationKind {
     /// (declarations) for monadic use.  A non-empty block here is rejected by the desugarer
     /// (`CoreError::BracketPairBlockParameter`).
     BracketBlockDef(Option<ParenExpr>, BracketExpr),
+    /// Names for the parts of a value (e.g. `{x y}: ...`, `[h : t]: ...`) -
+    /// Embedding: `[:a-decl-destructure pattern]`
+    ///
+    /// The element is a `Block` or a `List`, read as a parameter pattern is.
+    /// It declares each of its [`pattern_names`], of which there can be none.
+    Destructure(Element),
     /// Invalid declaration head - Embedding: `[:a-decl-malformed errors...]`
     MalformedHead(Vec<ParseError>),
 }
@@ -889,6 +896,30 @@ fn classify_operator(pe: ParenExpr) -> DeclarationKind {
     }
 }
 
+/// Classify a list or block that is the whole of a declaration head.
+fn classify_pattern(pattern: Element) -> DeclarationKind {
+    match pattern.invalid_pattern_part() {
+        Some(range) => DeclarationKind::MalformedHead(vec![ParseError::InvalidPattern { range }]),
+        None => DeclarationKind::Destructure(pattern),
+    }
+}
+
+/// The names that a pattern (`x`, `{x y}`, `[h : t]`) binds, in the order
+/// they are written. `pattern` can also be anything that holds patterns.
+///
+/// In `{x: a}` the name is `a`, and `x` is only the field it is read from.
+/// `_` is for a part that is not wanted, and is no name.
+pub fn pattern_names(pattern: &SyntaxNode) -> impl Iterator<Item = NormalIdentifier> {
+    pattern
+        .descendants()
+        .filter(|node| {
+            node.parent()
+                .is_none_or(|p| p.kind() != SyntaxKind::DECL_HEAD)
+        })
+        .filter_map(|node| Name::cast(node)?.identifier()?.as_normal())
+        .filter(|name| name.value() != "_")
+}
+
 impl DeclarationHead {
     /// Classify a DeclarationHead into a DeclarationKind
     pub fn classify_declaration(&self) -> DeclarationKind {
@@ -922,6 +953,10 @@ impl DeclarationHead {
                 } else if let Some(bracket) = BracketExpr::cast(items[0].clone()) {
                     // Paren-free bracket pair declaration: ⟦ x ⟧: body
                     classify_bracket_direct(bracket, self.syntax().text_range())
+                } else if let Some(pattern @ (Element::List(_) | Element::Block(_))) =
+                    Element::cast(items[0].clone())
+                {
+                    classify_pattern(pattern)
                 } else {
                     malformed()
                 }
@@ -938,14 +973,14 @@ impl DeclarationHead {
                     if let Some(args) = args {
                         let mut errors = vec![];
                         for arg in args.items() {
-                            let valid = arg
-                                .singleton()
-                                .map(|e| e.is_valid_param_pattern())
-                                .unwrap_or(false);
-                            if !valid {
+                            let invalid = match arg.singleton() {
+                                Some(pattern) => pattern.invalid_pattern_part(),
+                                None => Some(arg.syntax().text_range()),
+                            };
+                            if let Some(range) = invalid {
                                 errors.push(ParseError::InvalidFormalParameter {
                                     head_range: self.syntax().text_range(),
-                                    range: arg.syntax().text_range(),
+                                    range,
                                 })
                             }
                         }
@@ -1441,24 +1476,41 @@ impl Element {
         }
     }
 
-    /// Return true if this element is a valid formal parameter pattern.
+    /// Where this element breaks the rules for a pattern, if it does.
     ///
-    /// A valid parameter is one of:
+    /// A pattern is one of:
     /// - A normal identifier: `x`
     /// - A block pattern (block destructuring): `{x y}`
-    /// - A list pattern (list destructuring): `[a, b, c]`
-    pub fn is_valid_param_pattern(&self) -> bool {
+    /// - A list pattern (list destructuring): `[a, b, c]` or `[h : t]`, of at
+    ///   least one pattern, where `t` is a normal identifier
+    ///
+    /// What a block pattern holds is checked when it is desugared.
+    pub fn invalid_pattern_part(&self) -> Option<TextRange> {
+        let not_a_name = |element: &Element| {
+            element
+                .as_normal_identifier()
+                .is_none()
+                .then(|| element.syntax().text_range())
+        };
         match self {
-            Element::Name(n) => n
-                .identifier()
-                .and_then(|id| match id {
-                    Identifier::NormalIdentifier(_) => Some(()),
-                    _ => None,
-                })
-                .is_some(),
-            Element::Block(_) => true,
-            Element::List(_) => true,
-            _ => false,
+            Element::Block(_) => None,
+            Element::List(list) => {
+                let items: Vec<Soup> = list.items().collect();
+                let fewest = if list.has_colon() { 2 } else { 1 };
+                if items.len() < fewest {
+                    return Some(list.syntax().text_range());
+                }
+                let last = items.len() - 1;
+                items
+                    .iter()
+                    .enumerate()
+                    .find_map(|(i, item)| match item.singleton() {
+                        Some(tail) if i == last && list.has_colon() => not_a_name(&tail),
+                        Some(pattern) => pattern.invalid_pattern_part(),
+                        None => Some(item.syntax().text_range()),
+                    })
+            }
+            other => not_a_name(other),
         }
     }
 }
@@ -1480,5 +1532,60 @@ impl Unit {
 
     pub fn declarations(&self) -> AstChildren<Declaration> {
         support::children::<Declaration>(&self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::syntax::rowan::parse_unit;
+
+    /// What the heads in `source` declare: the names of a pattern, or a word
+    /// for the kind.
+    fn heads(source: &str) -> Vec<String> {
+        let unit = parse_unit(source);
+        assert_eq!(unit.errors(), &vec![], "{source}");
+        let kind = |decl: Declaration| match decl.head().unwrap().classify_declaration() {
+            DeclarationKind::Destructure(pattern) => pattern_names(pattern.syntax())
+                .map(|name| name.value().to_string())
+                .collect::<Vec<_>>()
+                .join(" "),
+            DeclarationKind::Property(_) => "property".to_string(),
+            DeclarationKind::Function(..) => "function".to_string(),
+            other => format!("{other:?}"),
+        };
+        unit.tree().declarations().map(kind).collect()
+    }
+
+    #[test]
+    fn a_list_or_block_is_a_pattern_head() {
+        assert_eq!(heads("[a, b]: r {x y}: s c: 1"), ["a b", "x y", "property"]);
+        assert_eq!(heads("a: 1 [h : t]: a {k: v}: a"), ["property", "h t", "v"]);
+        assert_eq!(heads("` :suppress [a, _, {k: [b]}]: r"), ["a b"]);
+        assert_eq!(heads("` { doc: \"d\" }\n{x}: r"), ["x"]);
+    }
+
+    #[test]
+    fn a_name_against_a_list_or_block_is_a_function() {
+        assert_eq!(heads("f[a, b]: r g{x y}: s"), ["function", "function"]);
+    }
+
+    #[test]
+    fn a_part_that_names_nothing_is_the_error() {
+        for (source, part) in [
+            ("[a, 1]: r", "1"),
+            ("[]: r", "[]"),
+            ("[a : [b]]: r", "[b]"),
+            ("f([a, 1], y): r", "1"),
+        ] {
+            let parse = parse_unit(source);
+            let part_of = |error: &ParseError| match error {
+                ParseError::InvalidPattern { range }
+                | ParseError::InvalidFormalParameter { range, .. } => &source[*range],
+                other => panic!("{source}: {other:?}"),
+            };
+            let errors: Vec<_> = parse.errors().iter().map(part_of).collect();
+            assert_eq!(errors, [part], "{source}");
+        }
     }
 }

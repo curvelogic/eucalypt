@@ -320,17 +320,17 @@ fn collect_type_hint_for_decl(
     type_env: &HashMap<String, Type>,
     hints: &mut Vec<InlayHint>,
 ) {
-    let (name, name_token) = match kind {
-        DeclarationKind::Property(id) => (id.value().to_string(), id.syntax().clone()),
-        DeclarationKind::Function(id, _) => (id.value().to_string(), id.syntax().clone()),
+    let names = match kind {
+        DeclarationKind::Property(id) | DeclarationKind::Function(id, _) => vec![id.clone()],
+        DeclarationKind::Destructure(pattern) => ast::pattern_names(pattern.syntax()).collect(),
         _ => return,
     };
 
-    if let Some(ty) = type_env.get(&name) {
-        if matches!(ty, Type::Any) {
-            return;
-        }
-        let token_range = lines.range(name_token.text_range());
+    for name in names {
+        let Some(ty) = type_env.get(name.value()).filter(|ty| **ty != Type::Any) else {
+            continue;
+        };
+        let token_range = lines.range(name.syntax().text_range());
         hints.push(InlayHint {
             position: token_range.end,
             label: InlayHintLabel::String(format!(": {ty}")),

@@ -10967,3 +10967,58 @@ pub fn test_error_629_nested_block_anaphora_in_pattern() {
 pub fn test_359_one_of_each_name() {
     run_test(&opts("359_one_of_each_name.eu"));
 }
+
+#[test]
+pub fn test_365_destructuring_declarations() {
+    run_test(&io_opts("365_destructuring_declarations.eu"));
+}
+
+#[test]
+pub fn test_error_680_pattern_names_repeated() {
+    run_error_test(&error_opts("680_pattern_names_repeated.eu"));
+}
+
+#[test]
+pub fn test_error_681_pattern_name_beside_key() {
+    run_error_test(&error_opts("681_pattern_name_beside_key.eu"));
+}
+
+#[test]
+pub fn test_error_682_pattern_name_repeated_in_steps() {
+    run_error_test(&error_opts("682_pattern_name_repeated_in_steps.eu"));
+}
+
+#[test]
+pub fn test_error_683_pattern_with_literal() {
+    run_error_test(&error_opts("683_pattern_with_literal.eu"));
+}
+
+#[test]
+pub fn test_error_684_parameter_pattern_with_literal() {
+    run_error_test(&error_opts("684_parameter_pattern_with_literal.eu"));
+}
+
+#[test]
+pub fn test_error_685_pattern_as_target() {
+    run_error_test(&error_opts("685_pattern_as_target.eu"));
+}
+
+#[test]
+pub fn test_error_686_target_in_value_taken_apart() {
+    run_error_test(&error_opts("686_target_in_value_taken_apart.eu"));
+}
+
+#[test]
+pub fn test_error_687_pattern_as_monad() {
+    run_error_test(&error_opts("687_pattern_as_monad.eu"));
+}
+
+#[test]
+pub fn test_error_688_field_missing_from_value_taken_apart() {
+    run_error_test(&error_opts("688_field_missing_from_value_taken_apart.eu"));
+}
+
+#[test]
+pub fn test_typecheck_260_destructuring_declarations() {
+    run_typecheck_test("260_destructuring_declarations.eu");
+}

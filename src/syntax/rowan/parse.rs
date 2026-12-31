@@ -1739,6 +1739,7 @@ impl BlockEventSink {
         }
 
         let mut depth = 0;
+        let mut has_args = false;
         let mut idx = self.buffer.len();
         for e in self.buffer.iter().rev() {
             idx -= 1;
@@ -1754,7 +1755,13 @@ impl BlockEventSink {
                 | ParseEvent::StartNode(BRACKET_EXPR) => {
                     break;
                 }
+                // A pattern to take a value apart with. Parameters can only
+                // follow a name.
+                ParseEvent::StartNode(LIST) | ParseEvent::StartNode(BLOCK) if !has_args => {
+                    break;
+                }
                 ParseEvent::StartNode(ARG_TUPLE) => {
+                    has_args = true;
                     depth -= 1;
                 }
                 ParseEvent::StartNode(_t) => {
