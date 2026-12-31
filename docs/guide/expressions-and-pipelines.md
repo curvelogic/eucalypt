@@ -1,5 +1,7 @@
 # Expressions and Pipelines
 
+<!-- description: Primitive types, catenation (pipeline style), currying, partial application, dot lookup, and generalised lookup -->
+
 In this chapter you will learn:
 
 - The primitive value types in eucalypt

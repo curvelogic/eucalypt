@@ -1,5 +1,7 @@
 # Anaphora (Implicit Parameters)
 
+<!-- description: Expression anaphora, block anaphora, string anaphora, generalised lookup, sections, and pseudo-lambdas -->
+
 Eucalypt doesn't have a lambda syntax in itself and prefers to
 encourage other approaches in most cases where you would use a lambda.
 

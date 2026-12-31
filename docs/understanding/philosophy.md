@@ -1,5 +1,7 @@
 # Design Philosophy
 
+<!-- description: Rationale for crypticality, operator-heavy design, catenation, cohabitation of code and data, and simplicity -->
+
 **eucalypt**, the language, is unorthodox in many respects -- probably
 more than you might realise on first acquaintance.
 

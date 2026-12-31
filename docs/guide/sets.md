@@ -1,5 +1,7 @@
 # Sets
 
+<!-- description: Creating sets, membership, adding and removing, least and greatest elements, set algebra and its operators -->
+
 Sets are collections of unique numbers, strings and symbols, and lists
 of them (such as `[x, y]` grid points), provided by the `set` namespace.
 The [prelude reference](../reference/prelude/sets.md) documents each

@@ -1,5 +1,7 @@
 # Testing with Eucalypt
 
+<!-- description: Built-in test runner, simple tests, test files, test formats, custom validators, and debug tracing -->
+
 Eucalypt has a built-in test runner which can be used to run tests
 embedded in eucalypt files.
 

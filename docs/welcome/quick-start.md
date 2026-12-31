@@ -1,5 +1,7 @@
 # Quick Start
 
+<!-- description: Installation instructions (Homebrew, Linux, source), first program, and testing your installation -->
+
 ## Installation
 
 ### On macOS via Homebrew

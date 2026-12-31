@@ -1,5 +1,7 @@
 # Frequently Asked Questions
 
+<!-- description: Common questions about installation, format conversion, functions, catenation, anaphora, block merging, data processing, and more -->
+
 ## Getting Started
 
 ### How do I install eucalypt?
@@ -53,7 +55,8 @@ eu data.yaml -x toml
 **Input formats**: YAML, JSON, JSON Lines (jsonl), TOML, EDN, XML,
 CSV, plain text, and eucalypt's own `.eu` syntax.
 
-**Output formats**: YAML (default), JSON, TOML, EDN, and plain text.
+**Output formats**: YAML (default), JSON, TOML and others: see
+[Export Formats](reference/export-formats.md).
 
 **Streaming input formats** (for large files): `jsonl-stream`,
 `csv-stream`, `text-stream`.

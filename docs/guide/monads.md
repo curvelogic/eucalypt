@@ -1,5 +1,7 @@
 # Monads and the monad() Utility
 
+<!-- description: Monadic blocks and bracket pairs, the list monad (`{ :for ... }`), and building custom monads with `monad()` -->
+
 Eucalypt has first-class support for monadic programming. This chapter
 explains the idea and the block syntax that goes with it, the list monad,
 and the `monad()` utility, which builds a monad from just `bind` and

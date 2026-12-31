@@ -1,5 +1,7 @@
 # Operators
 
+<!-- description: Custom binary/prefix/postfix operators, precedence, associativity, assertion operators, metadata operator, deep merge, and functor map -->
+
 In this chapter you will learn:
 
 - How to define custom nullary, binary, prefix, and postfix operators

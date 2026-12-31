@@ -1,5 +1,7 @@
 # IO and Shell Commands
 
+<!-- description: The IO monad, `io.shell`/`io.exec`, `{ :io ... }` blocks, and the `--allow-io` safety gate -->
+
 Eucalypt can run shell commands and other programs, pass data to them and
 use what they print. It does so through the *IO monad*.
 
