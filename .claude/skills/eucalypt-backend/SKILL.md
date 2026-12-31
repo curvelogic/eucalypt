@@ -20,14 +20,13 @@ description: Working on eucalypt's backend — the STG compiler, the bytecode en
 
 - `CLAUDE.md` — pre-commit checklist, debug environment variables, `eu dump`
   phases, "Panics Are Critical", "Review and merge"
-- `docs/development/gc-implementation.md` and
-  `docs/development/gc-verification-spec.md` — before any change under
+- `docs/development/gc-implementation.md` — before any change under
   `src/eval/memory/`. The GC is subtle: read the code carefully as well.
 - `docs/development/prelude-blob.md` — before touching the blob or its
   wire format
 - `src/eval/stg/compiler.rs`, `src/eval/bytecode/machine.rs`
 - The bead (`bd show <id>`) and any spec it references in
-  `docs/superpowers/specs/`: every phase and success criterion must be met
+  `internal/specs/`: every phase and success criterion must be met
   before the work is called complete
 
 ## Rules

@@ -28,7 +28,7 @@ pub enum Op {
     /// table by index — replacing the `binary_wrapper`/`wrap()`-compiled
     /// force-dispatch `Case`-of-`Case` tree for a whitelisted set of
     /// strict binary primops with a single opcode. See
-    /// `docs/superpowers/specs/2026-07-10-fused-primop-superinstruction-design.md`.
+    /// `git show 0.16.4:docs/superpowers/specs/2026-07-10-fused-primop-superinstruction-design.md`.
     FusedPrimop = 0x0F,
 }
 

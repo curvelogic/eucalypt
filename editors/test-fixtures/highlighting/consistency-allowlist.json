@@ -1,5 +1,5 @@
 {
-  "about": "Accepted disagreements for scripts/check-highlighting-consistency.js. A rule matches a disagreement when every field matches: highlighter (textmate, tree-sitter or *), kind (mismatch or missing), rowan and other (coarse classes, other joined with + when several, or *), text (an optional regular expression the whole token text must match) and files (optional globs, relative to the repository root). Every rule carries a reason and a reference: a group of docs/superpowers/reports/2026-11-13-textmate-vs-rowan-highlighting.md ('report group N'), or a follow-up.",
+  "about": "Accepted disagreements for scripts/check-highlighting-consistency.js. A rule matches a disagreement when every field matches: highlighter (textmate, tree-sitter or *), kind (mismatch or missing), rowan and other (coarse classes, other joined with + when several, or *), text (an optional regular expression the whole token text must match) and files (optional globs, relative to the repository root). Every rule carries a reason and a reference: a group of internal/reports/2026-11-13-textmate-vs-rowan-highlighting.md ('report group N'), or a follow-up.",
   "rules": [
     {
       "highlighter": "tree-sitter",

@@ -17,7 +17,9 @@ use thiserror::Error;
 use super::stg::compiler::CompileError;
 
 /// Trace length budget shared by the curated human/JSON trace and the
-/// objective invariant gate (design spec §5.2 invariant (v),
+/// objective invariant gate (design spec §5.2 invariant (v), which `git show
+/// 0.16.4:docs/superpowers/specs/2026-07-21-diagnostics-overhaul-design.md`
+/// shows,
 /// `tests/diagnostics_invariants.rs::TRACE_BUDGET`) — centralised here so
 /// the two cannot drift apart (eu-1tkk.7.12).
 pub const TRACE_BUDGET: usize = 12;

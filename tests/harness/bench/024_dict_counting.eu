@@ -1,5 +1,5 @@
-"Counting-by-key benchmark (dict, design note
-docs/superpowers/plans/2026-11-12-dict-design.md §10 item 3). Stone
+"Counting-by-key benchmark (dict; §10 item 3 of the design note, `git show
+0.16.4:docs/superpowers/plans/2026-11-12-dict-design.md`). Stone
 counting with public rules: a 0 becomes 1; a number with an even count of
 digits splits into its two halves; any other number is multiplied by
 2024. Eight synthetic starting stones, 75 blinks. Each blink rebuilds a

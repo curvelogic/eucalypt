@@ -1,9 +1,9 @@
 # Examples in the documentation
 
 `scripts/test-doc-examples.py` runs the examples in every page under
-`docs/`, and CI fails if one is wrong. It leaves out `docs/superpowers/`,
-and the prelude supplements, which it reads in the pages generated from
-them. Run it on the pages you change:
+`docs/`, and CI fails if one is wrong. It leaves out the prelude
+supplements, which it reads in the pages generated from them. Run it on the
+pages you change:
 
 ```sh
 python3 scripts/test-doc-examples.py docs/guide/lenses.md
@@ -96,10 +96,4 @@ An `eu` block with a declaration must run on these pages (or fail, if it is
 marked `fails`), unless it is marked `notest`. Every block and comment must
 be closed. Nothing else is enforced. `--problems` shows what is left to do.
 Take a page off the list when it has none; the script says when. Don't add
-to the list.
-
-- `docs/development/gc-verification-spec.md`
-- `docs/development/gradual-typing-spec.md`
-- `docs/development/type-alias-shorthand-spec.md`
-- `docs/development/type-system-evolution.md`
-- `docs/development/unified-streams-spec.md`
+to the list. It is empty now.

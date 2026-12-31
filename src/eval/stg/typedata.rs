@@ -91,7 +91,7 @@ fn type_to_rcexpr(ty: &Type) -> RcExpr {
         // collapse into the single boolean `open || !rows.is_empty()`.
         //
         // The element is additive growth of the versioned `t-*` surface
-        // (ROADMAP §717-724): consumers must tolerate its absence, reading a
+        // (ROADMAP §5.4): consumers must tolerate its absence, reading a
         // two-element `[:t-record {…}]` as closed.
         Type::Record { fields, open, rows } => {
             let field_exprs: Vec<(String, RcExpr)> = fields

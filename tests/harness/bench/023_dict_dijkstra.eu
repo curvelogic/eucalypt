@@ -1,5 +1,6 @@
-"Dijkstra benchmark (dict as priority queue, design note
-docs/superpowers/plans/2026-11-12-dict-design.md §7 and §10 item 3).
+"Dijkstra benchmark (dict as priority queue; §7 and §10 item 3 of the
+design note, `git show
+0.16.4:docs/superpowers/plans/2026-11-12-dict-design.md`).
 Shortest path across a synthetic 141 by 141 grid from [0, 0] to
 [140, 140], moving to the four neighbours, paying the weight of each cell
 entered: ((7x + 13y + xy) mod 9) + 1. The queue is a dict keyed by

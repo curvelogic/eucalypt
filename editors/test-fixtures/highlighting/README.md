@@ -48,4 +48,4 @@ the command line replace the corpus. A rule that no longer matches
 anything is reported as a warning: remove it once the defect it accepts
 is fixed. The comparison is on coarse classes where the highlighters are
 meant to agree (every kind of name reference compares as `name`); see
-`docs/superpowers/reports/2026-11-14-highlighting-consistency-check.md`.
+`internal/reports/2026-11-14-highlighting-consistency-check.md`.

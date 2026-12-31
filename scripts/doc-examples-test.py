@@ -420,7 +420,7 @@ class DocExamples(unittest.TestCase):
 
     def test_excluded_pages(self):
         self.passes({"page.md": fence("eu", "x: 1"),
-                     "superpowers/plan.md": fence("", "?")}, "1 blocks")
+                     "reference/prelude/supplements/sets.md": fence("", "?")}, "1 blocks")
 
     def test_counts_add_up(self):
         _, output = run(fence("eu", "x: 1") + fence("yaml", "x: 1")

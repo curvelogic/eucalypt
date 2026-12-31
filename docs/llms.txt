@@ -85,6 +85,7 @@ evaluation and purely functional semantics.
 - [Error Messages Guide](https://eucalypt.curvelogic.info/docs/reference/error-messages/): How to read a diagnostic, the common errors with their causes and fixes, and error output as JSON
 - [Error Codes](https://eucalypt.curvelogic.info/docs/reference/error-codes/): The stable error codes such as `EU-EVAL-TYPE`: what each means, an example, and how to fix it
 - [Agent Reference](https://eucalypt.curvelogic.info/docs/reference/agent-reference/): Dense reference for AI coding agents: syntax, prelude functions, pipeline patterns, and common pitfalls
+- [Stability Policy](https://eucalypt.curvelogic.info/docs/reference/stability-policy/): What will not change without warning, what may, and what a version number promises
 
 ## Understanding Eucalypt
 

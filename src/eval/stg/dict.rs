@@ -8,7 +8,7 @@
 //! memo_cell`), so a value is computed at most once however many dicts share
 //! it, and self-referential memo tables work.
 //!
-//! See `docs/superpowers/plans/2026-11-12-dict-design.md`.
+//! See `git show 0.16.4:docs/superpowers/plans/2026-11-12-dict-design.md`.
 
 use crate::eval::intrinsics::CustomWrapper;
 use std::collections::HashMap;
