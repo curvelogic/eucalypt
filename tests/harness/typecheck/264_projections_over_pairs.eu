@@ -1,0 +1,84 @@
+{ doc: "`first`, `second`, `key` and `value` give the item at one place of a pair, given as functions as well as called (eu-8ri2p)." }
+
+` { type: s"[(string, number)]" }
+ps: [["b", 1], ["a", 2]]
+
+` { type: s"string → string → bool" }
+before(a, b): a str.lt(b)
+
+` { type: s"{ .. }" }
+accepted: {
+  ` { type: s"[(string, number)]" }
+  by-first: ps sort-by(first, before)
+  ` { type: s"[(string, number)]" }
+  by-second: ps sort-by(second, <) sort-by-num(value)
+  ` { type: s"[(string, number)]" }
+  by-key: ps sort-by(key, before)
+  ` { type: s"[string]" }
+  firsts: ps map(first) sort-by(identity, before)
+  ` { type: s"[string]" }
+  composed: ps map(first ; str.to-upper)
+  ` { type: s"[string]" }
+  composed-after: ps map(str.to-upper ∘ key)
+  ` { type: s"[(string, number)] → [(string, number)]" }
+  sorter: sort-by-num(second)
+  ` { type: s"(string, number) → number" }
+  size: second
+  size-of: second
+  ` { type: s"[(string, number)]" }
+  by-alias: ps sort-by-num(size-of)
+  ` { type: s"[(string, (number, symbol))]" }
+  nested: [["a", [1, :b]]]
+  ` { type: s"[symbol]" }
+  inner: nested map(second ; second)
+  ` { type: s"[(symbol, number) | (string, number)]" }
+  mixed: [[:a, 1], ["b", 2]]
+  ` { type: s"[number]" }
+  mixed-seconds: mixed map(second)
+  ` { type: s"[[symbol, number…]]" }
+  rows: [[:a, 1], [:b]]
+  ` { type: s"[symbol]" }
+  tags: rows map(first)
+  ` { type: s"[number]" }
+  of-none: [] map(first)
+  ` { type: s"[number]" }
+  of-lists: [[1, 2], [3]] map(first)
+}
+
+` { type: s"[[a]] → [a]" }
+heads(xs): xs map(first)
+
+` { type: s"<(b, b) => (a → b) → [a] → b" }
+top-by(f, xs): xs map(f) head
+
+` { type: s"string" }
+top-name: ps top-by(first)
+
+wrong-key: ps sort-by-num(first)
+wrong-value: ps sort-by(value, before)
+wrong-composed: ps map(second ; str.to-upper)
+wrong-item: [1, 2] map(first)
+wrong-place: ps map(second ; second)
+
+` { type: s"[number]" }
+wrong-list: ps map(key)
+
+` { type: s"[(string, number)] → [string]" }
+wrong-partial: map(second)
+
+` { type: s"(string, number) → string" }
+wrong-annotation: value
+
+` { type: s"[(string, number)] → [(string, number)]" }
+wrong-sorter: sort-by-num(key)
+
+` { type: s"number" }
+wrong-top: ps top-by(first)
+
+third(p): p tail tail head
+wrong-third: ps map(third)
+
+` { type: s"[(symbol, number) | (string, number)]" }
+either-pairs: [[:a, 1], ["b", 2]]
+right-of-either: either-pairs sort-by-num(value)
+wrong-of-either: either-pairs sort-by-str(value)

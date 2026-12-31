@@ -10650,6 +10650,12 @@ pub fn test_typecheck_256_list_lengths() {
     run_typecheck_test("256_list_lengths.eu");
 }
 
+/// Test 264: `first`, `second`, `key` and `value` given as functions over pairs
+#[test]
+pub fn test_typecheck_264_projections_over_pairs() {
+    run_typecheck_test("264_projections_over_pairs.eu");
+}
+
 /// A number where a string function takes a string: an error that says so, with a code and a place.
 #[test]
 pub fn test_error_601_wrong_argument_string() {

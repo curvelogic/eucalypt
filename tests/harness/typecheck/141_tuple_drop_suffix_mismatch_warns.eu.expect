@@ -1,2 +1,3 @@
 exit: 1
-stderr: "found [(:foo, {..}) | number]"
+stderr: "141_tuple_drop_suffix_mismatch_warns.eu:7:22"
+stderr: "expected ((:foo, {..}) | number) → a, found [a] → a"

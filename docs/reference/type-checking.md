@@ -322,6 +322,23 @@ second(pair) # type: number  (index 1)
 Any user-defined function whose body is `xs tail head` (or `xs tail tail head`,
 etc.) acquires the same precise projection typing automatically.
 
+A projection given to another function as an argument is just as precise,
+whichever argument says what the pairs are, and so is a composition that starts
+with one:
+
+```eu
+` { type: s"[(string, number)]" }
+stock: [["pear", 3], ["fig", 12]]
+
+stock sort-by-num(second)           # type: [(string, number)]
+stock map(key)                      # type: [string]
+stock map(first ; str.to-upper)     # type: [string]
+stock sort-by-num(first)            # warns: `first` gives a string
+```
+
+Of a list, whose items are all of one type, a projection gives an item of that
+type, as its own type `[a] → a` says.
+
 `drop` with a literal count keeps the shape of what is left, so a
 heterogeneous list such as an imported XML element can be mapped or
 filtered after its tag and attributes are dropped. A binding that is
