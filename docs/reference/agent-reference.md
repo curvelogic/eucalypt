@@ -630,6 +630,10 @@ point(1, 2)                   # => { x: 1 y: 2 }
 sum-of: { x: • y: • }.(x + y)
 sum-of(1, 2)                  # => 3
 
+# A monadic block with a • is a function too
+doubles: { :for x: • }.(x * 2)
+doubles([1, 2])               # => [2, 4]
+
 # String anaphora
 [1,2,3] map("item: {}")       # => ["item: 1", "item: 2", "item: 3"]
 swap: "{1},{0}"               # two-param function, reversed order

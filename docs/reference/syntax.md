@@ -396,6 +396,9 @@ element: a name (`.r`), a parenthesised expression (`.(x + y)`), a list, or
 a block.  With implicit return, bound names (excluding `_`) are collected into
 a return block automatically.
 
+A monadic block with a block anaphor (`•`, `•0`) of its own is a function, as a
+plain block is: `{ :for x: • }.(x * 2)` takes a list.
+
 **Example — identity monad (bracket pair, explicit return):**
 
 ```eu

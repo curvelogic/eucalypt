@@ -9997,23 +9997,23 @@ pub fn test_nested_too_deeply() {
     // At the limit, and one level past it. When that level is the expression
     // as a whole, the error is at its start, not at something wrapped around
     // it. Long sums make up the depth: 10,000 brackets or steps take too long
-    // here.
+    // here. A monadic block is one level itself, and two for each step.
     let sum = |terms: usize| format!("{}1", "1 + ".repeat(terms - 1));
     let list = |terms| format!("r: {}{}{}\n", "[".repeat(100), sum(terms), "]".repeat(100));
     let steps: String = (0..49).map(|i| format!("a{i}: 1\n")).collect();
     let monadic = |terms| format!("r: {{ :let\n{steps}a49: {}\n}}.a0\n", sum(terms));
     assert_not_nested_too_deeply("sum at the limit", &format!("r: {}\n", sum(10_000)));
     assert_not_nested_too_deeply("list at the limit", &list(9_900));
-    assert_not_nested_too_deeply("monadic block at the limit", &monadic(9_900));
+    assert_not_nested_too_deeply("monadic block at the limit", &monadic(9_899));
     let source = format!("r: {}\n", sum(10_001));
     assert_nested_too_deeply("sum just too deep", &source, "1:40002");
     assert_nested_too_deeply("list just too deep", &list(9_901), "1:4");
-    assert_nested_too_deeply("monadic block just too deep", &monadic(9_901), "1:4");
+    assert_nested_too_deeply("monadic block just too deep", &monadic(9_900), "1:4");
 
     // Each step of a monadic block is nested inside the one before.
     let steps: String = (0..LEVELS).map(|i| format!("a{i}: 1\n")).collect();
     let source = format!("r: {{ :let\n{steps}}}.a0\n");
-    assert_nested_too_deeply("monadic block", &source, "5002:1");
+    assert_nested_too_deeply("monadic block", &source, "5001:1");
 
     // So is each list in a step's pattern: 102 levels a step.
     let (open, close) = ("[".repeat(100), "]".repeat(100));
@@ -11058,6 +11058,11 @@ pub fn test_error_687_pattern_as_monad() {
 #[test]
 pub fn test_error_688_field_missing_from_value_taken_apart() {
     run_error_test(&error_opts("688_field_missing_from_value_taken_apart.eu"));
+}
+
+#[test]
+pub fn test_error_693_nested_block_anaphora_in_monadic_block() {
+    run_error_test(&error_opts("693_nested_block_anaphora_in_monadic_block.eu"));
 }
 
 #[test]
