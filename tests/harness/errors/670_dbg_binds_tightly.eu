@@ -2,4 +2,5 @@ sum: ▶ 101 + 1
 item: ▶ [201, 202] !! 1
 composed: 301 (▶ (+ 1) ; (* 2))
 postfix: ▶ 401 ✓
-looked-up: ▶ {a: 501, b: 502}.a
+pair: {a: 501, b: 502}
+looked-up: ▶ pair.a
