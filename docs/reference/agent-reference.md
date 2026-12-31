@@ -1059,9 +1059,9 @@ v vec.nth(1)                     # => 20
 
 A dict is a persistent dictionary ordered by key, with O(log n) `get`,
 `assoc` and `dissoc`. Keys are numbers, strings, symbols, or lists of those
-(nested at most 32 deep), not booleans or `null`; `1` and `1.0` are the same key. Values are lazy
-and computed at most once, so a dict can refer to itself as a memo table.
-Collection argument last, as for sets.
+(nested at most 32 deep), not booleans or `null`; `1` and `1.0` are the same
+key. Values are lazy and computed at most once, so a dict can refer to itself
+as a memo table. Collection argument last, as for sets.
 
 <!-- doctest setup
 d: [[:b, 2], [:a, 1]] dict.of

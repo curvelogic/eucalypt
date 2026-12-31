@@ -93,9 +93,10 @@ impl StgIntrinsic for VecNth {
         let prim = v
             .get(n)
             .ok_or_else(|| ExecutionError::VecIndexOutOfRange(smid, index, v.len()))?;
-        // Return the value as a program sees it (boxed, or a boolean or null) so that the result is comparable via the EQ
-        // wrapper's Cons branches, matching the format of list elements and
-        // the output of other intrinsics.
+        // Return the value as a program sees it (boxed, or a boolean or
+        // null) so that the result is comparable via the EQ wrapper's Cons
+        // branches, matching the format of list elements and the output of
+        // other intrinsics.
         let value = primitive_value(machine, view, &prim)?;
         machine.set_result(value)
     }

@@ -309,7 +309,8 @@ steps: bfs(moves, = [6, 3], [0, 0]) //=> 17
 
 A state need not be a cell. When the puzzle depends on more than position
 (the direction you face, the keys you hold), make the state a list of all
-of it, such as `[x, y, dir]`; sets and dicts take any list of primitives.
+of it, such as `[x, y, dir]`. A set takes any list of primitives, and a dict
+any list of numbers, strings and symbols.
 
 ### Dijkstra's algorithm
 

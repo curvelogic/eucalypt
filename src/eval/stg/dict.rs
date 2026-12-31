@@ -177,8 +177,8 @@ fn key_arg(
     key_of(machine, view, &v, 0)
 }
 
-/// Render a key for an error message: null, booleans and numbers as they print, strings
-/// quoted, symbols as `:name`, lists bracketed.
+/// Render a key for an error message: null, booleans and numbers as they
+/// print, strings quoted, symbols as `:name`, lists bracketed.
 fn render_key(machine: &dyn IntrinsicMachine, view: MutatorHeapView<'_>, key: &DictKey) -> String {
     match key {
         DictKey::Null => "null".to_string(),
@@ -201,8 +201,7 @@ fn render_key(machine: &dyn IntrinsicMachine, view: MutatorHeapView<'_>, key: &D
 }
 
 /// Convert a stored key back to a eucalypt value: scalars as a program
-/// sees them, and
-/// cons-lists for list keys.
+/// sees them, and cons-lists for list keys.
 pub(crate) fn key_value(
     machine: &dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,

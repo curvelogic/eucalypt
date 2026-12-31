@@ -405,9 +405,10 @@ impl<'a> Dict<'a> {
         t.map_or(0, |p| self.node(p).size)
     }
 
-    /// The total key order: null < false < true < numbers (exactly, integers and floats compared
-    /// by value, `-0.0` = `0.0`, NaN greatest) < strings (by UTF-8 bytes) <
-    /// symbols (by name) < lists (lexicographically, a prefix first).
+    /// The total key order: null < false < true < numbers (exactly, integers
+    /// and floats compared by value, `-0.0` = `0.0`, NaN greatest) < strings
+    /// (by UTF-8 bytes) < symbols (by name) < lists (lexicographically, a
+    /// prefix first).
     pub fn cmp_keys(&self, a: &DictKey, b: &DictKey) -> Ordering {
         use DictKey::*;
         match (a, b) {
