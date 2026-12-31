@@ -5401,31 +5401,9 @@ result: 25
 Without precedence rules, operator expressions would be ambiguous. In
 eucalypt, precedence determines which operators bind more tightly.
 
-The prelude defines the standard precedence levels:
-
-| Level | Name | Operators |
-|-------|------|-----------|
-| 95 | prefix | `↑` (head) |
-| 90 | lookup | `.`, `~` (safe lookup) |
-| 88 | bool-unary | `!`, `¬` (prefix); `✓` (postfix not-null) |
-| 88 | -- | `∘`, `;` (composition) |
-| 85 | exp | `^`, `!!` (nth) |
-| 80 | prod | `*`, `/`, `÷`, `%` |
-| 75 | sum | `+`, `-` |
-| 60 | shift | (shift operators, reserved) |
-| 55 | bitwise | (bitwise operators, reserved) — `‖` (cons) also uses this numeric level |
-| 50 | cmp | `<`, `>`, `<=`, `>=` |
-| 45 | append | `++`, `<<` |
-| 42 | map | `<$>` (functor map) |
-| 40 | eq | `=`, `!=` |
-| 35 | bool-prod | `&&`, `∧` |
-| 30 | bool-sum | `\|\|`, `∨` |
-| 20 | cat | (catenation) |
-| 15 | clause | `=>`, `⇒` (cond clause builder) |
-| 10 | apply | `@` |
-| 5 | meta | `//`, `//<<`, `//=`, `//=>`, `//=?`, `//=?>`, `//!` |
-
-Higher numbers bind more tightly:
+Each operator has a number, its precedence. The
+[Operator Precedence Table](../reference/prelude/operators.md) lists them
+all. Higher numbers bind more tightly:
 
 ```sh
 eu -e '1 + 2 * 3'
@@ -5464,9 +5442,8 @@ associativity:
 ```
 
 Precedence can be specified as:
-- A named level: `:sum`, `:prod`, `:exp`, `:cmp`, `:eq`, `:bool-prod`,
-  `:bool-sum`, `:append`, `:map`, `:bool-unary`, `:cat`, `:apply`,
-  `:meta`, `:shift`, `:bitwise`
+- A [named level](../reference/prelude/operators.md#precedence-levels),
+  such as `:sum`, `:prod` or `:cmp`
 - A numeric value: any integer (higher binds tighter)
 
 Associativity can be `:left`, `:right`, or omitted (defaults to
@@ -10589,7 +10566,7 @@ for larger chunks of text, combined with `!eu`. Using this workaround
 you can access capabilities of eucalypt that are not yet available in
 the YAML embedding. (Although operators cannot be made available in
 YAML blocks because of the way that operator names are bound - see
-[Operator Precedence Table](../reference/operators-and-identifiers.md).)
+[Operators and Identifiers](../reference/operators-and-identifiers.md).)
 
 ```yaml,file=example.yaml
 block: !eu |
@@ -10661,7 +10638,7 @@ Eucalypt has two types of names:
 - operator names, which are largely symbolic (e.g. `&&&`, `∧`, `-+-|`,
   `⊚`) and are used to name operators
 
-See [Operator Precedence Table](operators-and-identifiers.md) for more.
+See [Operators and Identifiers](operators-and-identifiers.md) for more.
 
 ## The block DSL
 
@@ -11419,43 +11396,9 @@ But:
 ## Operator Precedence Table
 
 Operator precedence determines how operator expressions are parsed
-when parentheses are omitted — higher numbers bind more tightly. This
-table is verified against `named_precedence` in
-`src/core/metadata.rs` and the operator declarations in
-`lib/prelude.eu`:
-
-| Prec | Name | Assoc | Operators | Description |
-|------|------|-------|-----------|-------------|
-| 95 | -- | prefix | `↑` | Head (tight prefix) |
-| 90 | lookup | left | `.` (built-in) | Property lookup |
-| 90 | lookup | left | `~` | Safe key lookup (null-propagating) |
-| 90 | call | left | (built-in) | Function call |
-| 88 | bool-unary | prefix | `!`, `¬` | Boolean negation |
-| 88 | bool-unary | postfix | `✓` | Not-null check (true if not null) |
-| 88 | -- | right/left | `∘`, `;` | Composition (right-to-left, left-to-right) |
-| 85 | exp | right | `^` | Power |
-| 85 | exp | left | `!!` (nth) | Indexing |
-| 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
-| 80 | prod | left | `∩` | Set intersection |
-| 75 | sum | left | `+`, `-` | Addition, subtraction |
-| 75 | sum | left | `∪`, `∖` | Set union, set difference (`a ∖ b` is `a` minus `b`; `∖` is U+2216, not `\`) |
-| 60 | shift | left | `≪`, `≫` | Shift left, shift right |
-| 55 | bitwise | left | `&`, `\|`, `⊕` | Bitwise AND, OR, exclusive OR |
-| 55 | -- | right | `‖` | List cons (prepend element) |
-| 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
-| 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
-| 45 | append | left | `++` | List concatenation |
-| 45 | append | left | `<<` | Deep merge |
-| 42 | map | left | `<$>` | Functor map |
-| 40 | eq | left | `=`, `!=` | Equality |
-| 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
-| 40 | eq | left | `∈`, `∉` | Set membership, non-membership |
-| 35 | bool-prod | left | `&&`, `∧` | Logical AND |
-| 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
-| 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |
-| 15 | clause | left | `=>`, `⇒` | Cond clause builder (`condition => result`) |
-| 10 | apply | left | `@` | Function application |
-| 5 | meta | left | `//`, `//<<`, `//=`, `//=>`, `//=?`, `//=?>`, `//!` | Metadata and assertions |
+when parentheses are omitted — higher numbers bind more tightly. The
+[Operator Precedence Table](prelude/operators.md) lists every operator with
+its precedence and grouping. It is generated from the prelude.
 
 **User-defined operators** default to left-associative, precedence 50.
 Set custom values via metadata:
@@ -11465,36 +11408,39 @@ Set custom values via metadata:
 (x +++ y): x + y
 ```
 
-See [Agent Reference §2](agent-reference.md) for the full named-level
-list and more examples.
+The [named levels](prelude/operators.md#precedence-levels), such as `:sum`,
+are on the same page.
 
 ---
 
 # Prelude Reference
 
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
 The eucalypt **prelude** is a standard library of functions, operators, and constants that is automatically loaded before your code runs. You can suppress the prelude with `-Q` if needed, though this leaves a very bare environment (even `true`, `false`, and `if` are defined in the prelude).
 
 ## Categories
 
-- [Lists](lists.md) -- list construction, transformation, folding, sorting (99 entries)
-- [Blocks](blocks.md) -- block construction, access, merging, transformation (66 entries)
-- [Strings](strings.md) -- string manipulation, regex, formatting (44 entries)
-- [Numbers and Arithmetic](numbers.md) -- numeric operations and predicates (47 entries)
-- [Booleans and Comparison](booleans.md) -- boolean logic and comparison operators (13 entries)
-- [Combinators](combinators.md) -- function composition, application, utilities (14 entries)
+- [Lists](lists.md) -- list construction, transformation, folding, sorting (101 entries)
+- [Blocks](blocks.md) -- block construction, access, merging, transformation (72 entries)
+- [Strings](strings.md) -- string manipulation, regex, formatting, serialisation (47 entries)
+- [Numbers and Arithmetic](numbers.md) -- numeric operations and predicates (54 entries)
+- [Booleans and Comparison](booleans.md) -- boolean logic, comparison operators, errors and debugging (28 entries)
+- [Combinators](combinators.md) -- function composition, application, utilities (17 entries)
 - [Calendar](calendar.md) -- date and time functions (8 entries)
-- [Sets](sets.md) -- set operations (25 entries)
+- [Sets](sets.md) -- set operations (26 entries)
 - [Dicts](dicts.md) -- persistent ordered dictionaries (26 entries)
 - [Random Numbers](random.md) -- random number generation, monadic random: namespace (15 entries)
-- [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (51 entries)
+- [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (54 entries)
 - [Linear Algebra (experimental)](linalg.md) -- row reduction (rref) and linear systems on arr matrices (3 entries)
 - [Graph Algorithms](graphs.md) -- union-find, topological sort, Kruskal (3 entries)
-- [Bitwise Operations](bits.md) -- bitwise and, or, xor, shifts, bit counts (9 entries)
+- [Bitwise Operations](bits.md) -- bitwise and, or, xor, shifts, bit counts (15 entries)
 - [Process Parallelism](parallel.md) -- experimental par-* combinators (5 entries)
-- [Metadata](metadata.md) -- metadata and assertion functions (5 entries)
-- [IO](io.md) -- environment, time, argument access, and monad utility (36 entries)
+- [Metadata](metadata.md) -- metadata and assertion functions (13 entries)
+- [IO](io.md) -- environment, time, argument access, and monads (23 entries)
 
-*469 documented entries in total.*
+*510 entries in total.* The 61 operators among them are also in the
+[Operator Precedence Table](operators.md).
 
 ## Standard Libraries
 
@@ -11508,7 +11454,132 @@ ship with eucalypt:
 
 ---
 
+# Operator Precedence Table
+
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
+Precedence decides how an expression is read where brackets are left out:
+an operator with a higher number takes its operands first, so
+`1 + 2 * 3` is `1 + (2 * 3)`. Among operators of equal precedence, *left*
+means that `a - b - c` is `(a - b) - c`, and *right* that `a ^ b ^ c` is
+`a ^ (b ^ c)`. A prefix operator goes before its operand, and a postfix
+one after it.
+
+Catenation binds more loosely than all arithmetic, comparison and logical
+operators, so `x f + 1` is `x (f + 1)`. No infix operator binds more
+tightly than the dot, so `xs head.name` is `xs (head.name)`. See
+[Syntax Gotchas](../../appendices/syntax-gotchas.md#operator-precedence-issues).
+
+Some operators are easily mistaken for a character on the keyboard: `∖` is
+U+2216, not `\`; `∣` is U+2223, not `|`; `‖` is U+2016, not `||`.
+
+| Precedence | Level | Operator | Groups | Description |
+|-----------:|-------|----------|--------|-------------|
+| 95 |  | `↑ xs` | prefix | Return first element of list `xs`. Tight-binding prefix operator |
+| 90 | `:lookup`, `:call` | `b.k` | left | Look up the name `k` in block `b`, or evaluate an expression in its scope |
+| 90 | `:lookup`, `:call` | `f(x)` | left | Call `f`, with no space before the bracket; also `f[x]` and `f{x: 1}` |
+| 90 | `:lookup`, `:call` | `a ~ k` | left | Safe key lookup: the value at key `k` (such as `:name`) if `a` is a block that contains it, else null. Null-propagating for chained navigation |
+| 88 | `:bool-unary` | `x ✓` | postfix | `true` if `x` is not null, `false` otherwise. Postfix not-null check operator |
+| 88 | `:bool-unary` | `! b` | prefix | Not `b`, toggle boolean |
+| 88 | `:bool-unary` | `¬ b` | prefix | Not `b`, toggle boolean |
+| 88 | `:bool-unary` | `⊝ n` | prefix | Bitwise NOT (complement) of integer `n` |
+| 88 | `:bool-unary` | `f ∘ g` | right | Return composition of `f` and `g` (`g` then `f`) |
+| 88 | `:bool-unary` | `f ; g` | left | Return composition of `f` then `g` |
+| 85 | `:exp` | `l ^ r` | right | Raise `l` to the power `r`; an integer base with a non-negative integer exponent gives an integer, or a numeric-overflow error when the result is out of range; a negative exponent gives a float, and a zero base with a negative exponent is an error |
+| 85 | `:exp` | `l !! n` | left | Return `n`th item of list `l` if it exists, otherwise error. For arrays, `n` must be a coordinate list (e.g. `[row, col]`) and !! delegates to `arr.get` |
+| 80 | `:prod` | `l * r` | left | Multiplies `l` and `r`. For numbers, both must be numeric. For arrays, performs element-wise multiplication; one operand may be a scalar |
+| 80 | `:prod` | `l / r` | left | Floor division of `l` by `r` for numbers (rounds toward negative infinity; always returns integer). For arrays, performs element-wise division; one operand may be a scalar |
+| 80 | `:prod` | `l ÷ r` | left | Precise division of `l` by `r`; returns exact result |
+| 80 | `:prod` | `l % r` | left | Floor modulus of `l` by `r`; result has same sign as `r` |
+| 80 | `:prod` | `a ∩ b` | left | Intersection of sets `a` and `b`, as `set.intersect(a, b)`. Binds tighter than `∪` |
+| 75 | `:sum` | `l + r` | left | Adds `l` and `r`. For numbers, both must be numeric. For arrays, performs element-wise addition; one operand may be a scalar |
+| 75 | `:sum` | `l - r` | left | Subtracts `r` from `l`. For numbers, both must be numeric. For arrays, performs element-wise subtraction; one operand may be a scalar |
+| 75 | `:sum` | `a ∪ b` | left | Union of sets `a` and `b`, as `set.union(a, b)` |
+| 75 | `:sum` | `a ∖ b` | left | Elements of set `a` that are not in set `b`, as `set.diff(b, a)`. `∖` is U+2216 SET MINUS, not a backslash |
+| 60 | `:shift` | `n ≪ k` | left | Left shift `n` by `k` bits. A result that does not fit in a 64-bit signed integer is an error |
+| 60 | `:shift` | `n ≫ k` | left | Arithmetic right shift `n` by `k` bits |
+| 55 | `:bitwise` | `x ‖ xs` | right | Prepend element `x` to list `xs`. Right-associative cons operator |
+| 55 | `:bitwise` | `l & r` | left | Bitwise AND of integers `l` and `r` |
+| 55 | `:bitwise` | `l \| r` | left | Bitwise OR of integers `l` and `r` |
+| 55 | `:bitwise` | `l ⊕ r` | left | Bitwise XOR of integers `l` and `r` |
+| 50 | `:cmp` | `l < r` | left | `true` if `l` is less than `r`. Works on numbers, strings, symbols, and datetimes |
+| 50 | `:cmp` | `l > r` | left | `true` if `l` is greater than `r`. Works on numbers, strings, symbols, and datetimes |
+| 50 | `:cmp` | `l <= r` | left | `true` if `l` is less than or equal to `r`. Works on numbers, strings, symbols, and datetimes |
+| 50 | `:cmp` | `l ≤ r` | left | `true` if `l` is less than or equal to `r`. Works on numbers, strings, symbols, and datetimes |
+| 50 | `:cmp` | `l >= r` | left | `true` if `l` is greater than or equal to `r`. Works on numbers, strings, symbols, and datetimes |
+| 50 | `:cmp` | `l ≥ r` | left | `true` if `l` is greater than or equal to `r`. Works on numbers, strings, symbols, and datetimes |
+| 50 | `:cmp` | `∸ n` | prefix | Unary minus; negate |
+| 50 | `:cmp` | `-> k` | prefix | Const; return single arg function that always returns `k` |
+| 50 | `:cmp` | `▶ v` | prefix | Debug-trace a value or function. On a value, prints it to stderr and returns it unchanged. On a function, returns a wrapped version that traces each output, so `▶ f` can replace `f` in a pipeline. See also `dbg` |
+| 50 | `:cmp` | `a ⊆ b` | left | True if set `a` is a subset of set `b`, as `a set.subset?(b)` |
+| 50 | `:cmp` | `a ⊇ b` | left | True if set `a` is a superset of set `b`, as `b set.subset?(a)` |
+| 45 | `:append` | `l << r` | left | Deep merge block `r` on top of `l`, merging nested blocks, not lists |
+| 45 | `:append` | `l1 ++ l2` | left | Concatenate lists `l1` and `l2` |
+| 42 | `:map` | `f <$> l` | left | Map function `f` over list `l` |
+| 40 | `:eq` | `l = r` | left | `true` if and only if value `l` equals value `r`. Sets and dicts are equal when their contents are; two blocks must also have their keys in the same order |
+| 40 | `:eq` | `l != r` | left | `true` if and only if value `l` is not equal to value `r` |
+| 40 | `:eq` | `l ≠ r` | left | `true` if and only if value `l` is not equal to value `r` |
+| 40 | `:eq` | `l ∣ r` | left | `true` if `l` divides `r`, i.e. `r % l = 0`; `3 ∣ 12` is `true`. Note `∣` is U+2223 (divides), not `\|` |
+| 40 | `:eq` | `l ∤ r` | left | `true` if `l` does not divide `r`, i.e. `not(l ∣ r)`; `5 ∤ 12` is `true` |
+| 40 | `:eq` | `v ∈ s` | left | True if element `v` is a member of set `s` |
+| 40 | `:eq` | `v ∉ s` | left | True if element `v` is not a member of set `s` |
+| 35 | `:bool-prod` | `l && r` | left | True if and only if `l` and `r` are true |
+| 35 | `:bool-prod` | `l ∧ r` | left | True if and only if `l` and `r` are true |
+| 30 | `:bool-sum` | `l \|\| r` | left | True if and only if `l` or `r` is true |
+| 30 | `:bool-sum` | `l ∨ r` | left | True if and only if `l` or `r` is true |
+| 20 | `:cat` | `x f` | left | Catenation: apply `f` to `x`, the pipeline style |
+| 15 |  | `c => r` | left | Build a cond clause: condition `c` paired with result `r`. Use inside `cond([...])` lists |
+| 15 |  | `c ⇒ r` | left | Unicode alias for `c => r` |
+| 10 | `:apply` | `l @ r` | left | Function application operator, for reversing catenation args and eliding parentheses |
+| 5 | `:meta` | `e // m` | left | Add metadata block `m` to expression `e` |
+| 5 | `:meta` | `e //<< m` | left | Merge metadata block `m` into expression `e`'s metadata |
+| 5 | `:meta` | `e //= v` | left | Expect `e` evaluates to `v`, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
+| 5 | `:meta` | `e //=? f` | left | Expect `e` satisfies predicate `f`, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
+| 5 | `:meta` | `e //!` | postfix | Expect `e` is true, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
+| 5 | `:meta` | `e //=> v` | left | Assert `e` evaluates to `v`, return `e`. On success: return e (pass-through). On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
+| 5 | `:meta` | `e //=?> f` | left | Assert `e` satisfies predicate `f`, return `e`. On success: return e (pass-through). On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
+
+## Precedence Levels
+
+The names that `precedence:` accepts in an operator's metadata, beside a number. An operator with no `precedence:` has 50.
+
+| Level | Precedence |
+|-------|-----------:|
+| `:lookup` | 90 |
+| `:call` | 90 |
+| `:bool-unary` | 88 |
+| `:exp` | 85 |
+| `:prod` | 80 |
+| `:sum` | 75 |
+| `:shift` | 60 |
+| `:bitwise` | 55 |
+| `:cmp` | 50 |
+| `:append` | 45 |
+| `:map` | 42 |
+| `:eq` | 40 |
+| `:bool-prod` | 35 |
+| `:bool-sum` | 30 |
+| `:cat` | 20 |
+| `:apply` | 10 |
+| `:meta` | 5 |
+
+## Your Own Operators
+
+An operator declared without metadata is left-associative. Set its
+precedence and associativity in the metadata of its declaration:
+
+```eu
+` { associates: :right precedence: :sum }
+(x +++ y): x + y
+```
+
+See [Operators](../../guide/operators.md) for more.
+
+---
+
 # Lists
+
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## Cost
 
@@ -11528,21 +11599,21 @@ Repeated `!!` over the same list in a loop is quadratic.
 
 | Function | Description |
 |----------|-------------|
-| `cons` | Construct new list by prepending item `h` to list `t` |
+| `cons(h, t)` | Construct new list by prepending item `h` to list `t` |
 | `snoc(x, l)` | Append element `x` to the end of list `l` |
-| `(l ‖ r)` | Prepend element `x` to list `xs`. Right-associative cons operator |
-| `head` | Return the head item of list `xs`, panic if empty |
-| `(↑ x)` | Return first element of list `xs`. Tight-binding prefix operator |
-| `nil?` | `true` if list `xs` is empty, `false` otherwise |
-| `non-nil?` | `true` if list `xs` is non-empty, `false` otherwise |
-| `null?` | `true` if `x` is null, `false` otherwise |
-| `(x ✓)` | `true` if `x` is not null, `false` otherwise. Postfix not-null check operator |
+| `x ‖ xs` | Prepend element `x` to list `xs`. Right-associative cons operator |
+| `head(xs)` | Return the head item of list `xs`, panic if empty |
+| `↑ xs` | Return first element of list `xs`. Tight-binding prefix operator |
+| `nil?(xs)` | `true` if list `xs` is empty, `false` otherwise |
+| `non-nil?(xs)` | `true` if list `xs` is non-empty, `false` otherwise |
+| `null?(x)` | `true` if `x` is null, `false` otherwise |
+| `x ✓` | `true` if `x` is not null, `false` otherwise. Postfix not-null check operator |
 | `coalesce(xs)` | Return the first non-null element from list `xs`, or null if all are null |
 | `head-or(d, xs)` | Return the head item of list `xs` or default `d` if empty |
-| `tail` | Return list `xs` without the head item. [] causes error |
+| `tail(xs)` | Return list `xs` without the head item. [] causes error |
 | `tail-or(d, xs)` | Return list `xs` without the head item or `d` for empty list |
 | `nil` | Identical to `[]`, the empty list |
-| `first` | Return first item of list `xs` - error if the list is empty |
+| `first(xs)` | Return first item of list `xs` - error if the list is empty |
 | `second(xs)` | Return second item of list - error if there is none |
 | `second-or(d, xs)` | Return second item of list - default `d` if there is none |
 
@@ -11552,7 +11623,10 @@ Repeated `!!` over the same list in a loop is quadratic.
 |----------|-------------|
 | `repeat(i)` | Return infinite list of instances of item `i` |
 | `iterate(f, i)` | Return list of `i` with subsequent repeated applications of `f` to `i`. Strict: each element is evaluated to weak head normal form as its cell is reached, so `f` is applied (and an error in it surfaces) when the cell is reached rather than when the element is used, and a long walk runs in constant stack |
-| `ints-from` | Return infinite list of integers from `n` upwards, alias `iota` for backwards compatibility |
+| `tails(l)` | Return list of successive tails of `l`: `[l, tail(l), tail(tail(l)), ...]` |
+| `iota(n)` | Return infinite list of integers from `n` upwards. `n` is left unevaluated for the first two cells, so `iota(panic) tail nil?` is `false`; from the third cell on it is evaluated as each cell is demanded, which keeps a long walk in constant stack |
+| `ints-from(n)` | Return infinite list of integers from `n` upwards, alias `iota` for backwards compatibility |
+| `ℕ` | The natural numbers: `[0, 1, 2, ...]` |
 | `range(b, e)` | Return list of ints from `b` to `e` (not including `e`); `[]` when `e` <= `b`. Strict: the counter is evaluated as each cell is demanded, so a long walk (`last`, `nth`, `foldl`) runs in constant stack |
 | `cycle(l)` | Create infinite list by cycling elements of list `l` |
 
@@ -11562,28 +11636,42 @@ Repeated `!!` over the same list in a loop is quadratic.
 |----------|-------------|
 | `take(n, l)` | Return initial segment of integer `n` elements from list `l`; `[]` when `n` <= 0. A non-integer `n` is an error |
 | `drop(n, l)` | Return result of dropping integer `n` elements from list `l`; `l` unchanged when `n` <= 0, `[]` when `n` exceeds the length of `l`. A non-integer `n` is an error |
+| `rotate(n, l)` | Rotate list `l` left by `n` positions, wrapping when `n` exceeds the length; `l` unchanged when `n` <= 0; a non-integer `n` is an error |
+| `transpose(rows)` | Transpose a matrix (list of lists). If the rows are not all the same length, it is an error to read the column where one ends |
 | `take-while(p?, l)` | Initial elements of list `l` while `p?` is true |
-| `take-until(p?)` | Initial elements of list `l` while `p?` is false |
+| `take-until(p?, l)` | Initial elements of list `l` while `p?` is false |
 | `drop-while(p?, l)` | Skip initial elements of list `l` while `p?` is true |
-| `drop-until(p?)` | Skip initial elements of list `l` while `p?` is false |
+| `drop-until(p?, l)` | Skip initial elements of list `l` while `p?` is false |
+| `update-nth(n, f, l)` | Apply `f` to element at index `n` in list `l`. An error if `n` is out of range, negative or not an integer |
+| `update-first(p?, f, l)` | Apply `f` to the first element matching `p?` in list `l`. Returns `l` unchanged if no element matches |
 | `map(f, l)` | Map function `f` over list `l` |
+| `f <$> l` | Map function `f` over list `l` |
 | `map2(f, l1, l2)` | Map function `f` over lists `l1` and `l2`, until the shorter is exhausted |
-| `cross(f, xs, ys)` | Apply `f` to every combination of elements from `xs` and `ys` (cartesian product) |
 | `filter(p?, l)` | Return list of elements of list `l` that satisfy predicate `p?` |
 | `remove(p?, l)` | Return list of elements of list `l` that do not satisfy predicate `p?` |
+| `enumerate(xs)` | Pair each element of `xs` with its 0-based index: `[[0, x0], [1, x1], ...]` |
 | `reverse(l)` | Reverse list `l` |
+| `over-sliding-pairs(f, l)` | Apply binary fn `f` to each overlapping pair in `l` to form new list |
+| `differences(l)` | Calculate difference between each overlapping pair in list of numbers `l` |
+| `uniq(xs)` | Remove consecutive duplicates from a list. Lazy: an element is produced without comparing it with the next |
+| `nub-by(key, xs)` | Remove duplicates from `xs`, keeping the first occurrence of each distinct `key(x)` value. Unlike `uniq`, works on non-consecutive duplicates |
 
 ## Combining Lists
 
 | Function | Description |
 |----------|-------------|
-| `zip-with` | Map function `f` over lists `l1` and `l2`, until the shorter is exhausted |
-| `zip` | List of pairs of elements `l1` and `l2`, until the shorter is exhausted |
+| `zip-with(f, l1, l2)` | Map function `f` over lists `l1` and `l2`, until the shorter is exhausted |
+| `zip(l1, l2)` | List of pairs of elements `l1` and `l2`, until the shorter is exhausted |
+| `unzip(pairs)` | List of pairs to pair of lists. Inverse of zip |
+| `interleave(a, b)` | Alternate elements from lists `a` and `b`. When one is exhausted, the remainder of the other is appended |
+| `cross(f, xs, ys)` | Apply `f` to every combination of elements from `xs` and `ys` (cartesian product) |
 | `append(l1, l2)` | Concatenate two lists `l1` and `l2` |
-| `prepend` | Concatenate two lists with `l1` after `l2` |
+| `prepend(l1, l2)` | Concatenate two lists with `l1` after `l2` |
+| `l1 ++ l2` | Concatenate lists `l1` and `l2` |
 | `concat(ls)` | Concatenate all lists in `ls` together |
-| `mapcat(f)` | Map items in l with `f` and concatenate the resulting lists |
+| `mapcat(f, l)` | Map items in l with `f` and concatenate the resulting lists |
 | `zip-apply(fs, vs)` | Apply fns in list `fs` to corresponding values in list `vs`, until shorter is exhausted |
+| `merge-intervals(is)` | Merge closed integer intervals `[lo, hi]`: sort by `lo`, then merge those that overlap or are adjacent. Sorted intervals `[lo1, hi1]` and `[lo2, hi2]` merge when `lo2 <= hi1 + 1`, so `[1, 3]` and `[3, 5]` give `[1, 5]`, `[1, 3]` and `[4, 6]` give `[1, 6]`, and `[1, 3]` and `[5, 6]` stay separate. Nested intervals are absorbed. Empty input gives `[]`. An interval list without exactly two elements, a non-number or non-integer bound, or an inverted interval (`lo > hi`), is an error naming `merge-intervals` |
 
 ## Splitting Lists
 
@@ -11593,8 +11681,13 @@ Repeated `!!` over the same list in a loop is quadratic.
 | `split-after(p?, l)` | Split list where `p?` becomes false and return pair |
 | `split-when(p?, l)` | Split list where `p?` becomes true and return pair |
 | `window(n, step, l)` | List of lists of sliding windows over list `l` of size `n` and offset `step`; a size or step that is not a positive integer is an error |
-| `partition(n)` | List of lists of non-overlapping segments of list `l` of size `n`; a size that is not a positive integer is an error |
+| `partition(n, l)` | List of lists of non-overlapping segments of list `l` of size `n`; a size that is not a positive integer is an error |
+| `window-all(n, step, l)` | Like window but includes the final short chunk even if smaller than `n`; a size that is not positive gives `[]`, otherwise a step that is not positive is an error; a non-integer size or step is an error |
+| `partition-all(n, l)` | List of lists of non-overlapping segments of `l`, including any final short chunk; a size that is not positive gives `[]`; a non-integer size is an error |
 | `discriminate(pred, xs)` | Return pair of `xs` for which `pred(_)` is true and `xs` for which `pred(_)` is false |
+| `group-consecutive-by(f, xs)` | Group consecutive elements where `f` returns equal values into sublists. Lazy: a group is produced without comparing its first element with the next, and each group's remaining elements are found as they are needed |
+| `group-consecutive(xs)` | Group consecutive equal elements into sublists |
+| `split-on(pred, xs)` | Split list `xs` into sublists, breaking on elements that satisfy `pred`. Matching elements are discarded |
 
 ## Folds and Scans
 
@@ -11602,9 +11695,13 @@ Repeated `!!` over the same list in a loop is quadratic.
 |----------|-------------|
 | `foldl(op, i, l)` | Left fold operator `op` over list `l` starting from value `i` |
 | `foldl-strict(op, i, l)` | As `foldl`, but the accumulator is evaluated to weak head normal form at each step, so a long fold runs in constant stack instead of building a chain of unevaluated `op` calls (for a scalar accumulator; a list or block accumulator is forced only to its outermost constructor). Use it where `op` is strict in the accumulator, as `+` and `max` are. `op(i, x)` is evaluated even where `op` would ignore it, so an error there surfaces where `foldl` would have skipped it |
+| `reduce(op, l)` | Left fold with no initial value; uses first element as seed. Panics on empty list. Strict, as `foldl-strict`: each step's result is evaluated to weak head normal form, so a long list runs in constant stack, and an error in a step surfaces even where `op` would have discarded it |
 | `foldr(op, i, l)` | Right fold operator `op` over list `l` ending with value `i` |
 | `scanl(op, i, l)` | Left scan operator `op` over list `l` starting from value `i`. Strict: each element is evaluated to weak head normal form as its cell is reached, so a long scan runs in constant stack and an error in a step surfaces when that cell is reached |
 | `scanr(op, i, l)` | Right scan operator `op` over list `l` ending with value `i` |
+| `running-max(nums)` | Running maximum over a number list. `[3, 1, 4, 1]` → `[3, 3, 4, 4]`. (Rust-level intrinsic) |
+| `running-min(nums)` | Running minimum over a number list. `[3, 1, 4, 1]` → `[3, 1, 1, 1]`. (Rust-level intrinsic) |
+| `running-sum(nums)` | Cumulative sum over a number list. `[3, 1, 4, 1]` → `[3, 4, 8, 9]`. (Rust-level intrinsic) |
 
 ## Predicates
 
@@ -11621,13 +11718,13 @@ Repeated `!!` over the same list in a loop is quadratic.
 |----------|-------------|
 | `group-by(k, xs)` | Group xs by key function returning block of key to subgroups, maintains order. A key that is a string becomes the symbol with its text |
 | `qsort(lt, xs)` | Sort `xs` using 'less-than' function `lt`. Elements that compare equal keep their order |
-| `sort-nums` | Sort list of numbers ascending (Rust-level intrinsic) |
+| `sort-nums(xs)` | Sort list of numbers ascending (Rust-level intrinsic) |
 | `sort-strs(xs)` | Sort list of strings or symbols ascending |
 | `sort-zdts(xs)` | Sort list of zoned date-times ascending |
 | `sort-by(key-fn, cmp, xs)` | Sort list `xs` by key extracted with `key-fn` using comparator `cmp` |
-| `sort-by-num(key-fn)` | Sort list `xs` ascending by numeric key extracted with `key-fn` |
-| `sort-by-str(key-fn)` | Sort list `xs` ascending by string key extracted with `key-fn` |
-| `sort-by-zdt(key-fn)` | Sort list `xs` ascending by zoned date-time key extracted with `key-fn` |
+| `sort-by-num(key-fn, xs)` | Sort list `xs` ascending by numeric key extracted with `key-fn` |
+| `sort-by-str(key-fn, xs)` | Sort list `xs` ascending by string key extracted with `key-fn` |
+| `sort-by-zdt(key-fn, xs)` | Sort list `xs` ascending by zoned date-time key extracted with `key-fn` |
 
 ### Sorting Examples
 
@@ -11640,53 +11737,31 @@ by-name: people sort-by-str(.name)       # sorted by name
 by-age: people sort-by-num(.age)         # sorted by age
 ```
 
-## Other
+## Access and Search
 
 | Function | Description |
 |----------|-------------|
 | `nth(n, l)` | Return `n`th item (from 0) of list if it exists, otherwise error; a negative or non-integer `n` is an error |
-| `(l !! r)` | Return `n`th item of list `l` if it exists, otherwise error. For arrays, `n` must be a coordinate list (e.g. `[row, col]`) and !! delegates to `arr.get` |
+| `l !! n` | Return `n`th item of list `l` if it exists, otherwise error. For arrays, `n` must be a coordinate list (e.g. `[row, col]`) and !! delegates to `arr.get` |
 | `count(l)` | Return count of items in list `l` |
-| `last` | Return last element of list `l` |
-| `over-sliding-pairs(f, l)` | Apply binary fn `f` to each overlapping pair in `l` to form new list |
-| `differences` | Calculate difference between each overlapping pair in list of numbers `l` |
+| `last(l)` | Return last element of list `l` |
+| `butlast(l)` | Return all elements of list `l` except the last |
+| `find(p?, xs)` | The first element of `xs` satisfying `p?`, or `null` if none does (so a `null` result is ambiguous if `null` is itself a matching element) |
+| `index-of(x, xs)` | The 0-based index of the first element of `xs` equal to `x`, or `null` if `x` is absent |
 
-## Other
+## Counting and Combinations
 
 | Function | Description |
 |----------|-------------|
-| `rotate(n, l)` | Rotate list `l` left by `n` positions, wrapping when `n` exceeds the length; `l` unchanged when `n` <= 0; a non-integer `n` is an error |
-| `transpose(rows)` | Transpose a matrix (list of lists). If the rows are not all the same length, it is an error to read the column where one ends |
-| `update-nth(n, f, l)` | Apply `f` to element at index `n` in list `l`. An error if `n` is out of range, negative or not an integer |
-| `update-first(p?, f, l)` | Apply `f` to the first element matching `p?` in list `l`. Returns `l` unchanged if no element matches |
-| `reduce(op, l)` | Left fold with no initial value; uses first element as seed. Panics on empty list. Strict, as `foldl-strict`: each step's result is evaluated to weak head normal form, so a long list runs in constant stack, and an error in a step surfaces even where `op` would have discarded it |
-| `tails(l)` | Return list of successive tails of `l`: `[l, tail(l), tail(tail(l)), ...]` |
-| `iota(n)` | Return infinite list of integers from `n` upwards. `n` is left unevaluated for the first two cells, so `iota(panic) tail nil?` is `false`; from the third cell on it is evaluated as each cell is demanded, which keeps a long walk in constant stack |
-| `ℕ` | The natural numbers: `[0, 1, 2, ...]` |
-| `butlast(l)` | Return all elements of list `l` except the last |
-| `unzip(pairs)` | List of pairs to pair of lists. Inverse of zip |
-| `interleave(a, b)` | Alternate elements from lists `a` and `b`. When one is exhausted, the remainder of the other is appended |
-| `enumerate(xs)` | Pair each element of `xs` with its 0-based index: `[[0, x0], [1, x1], ...]` |
-| `find(p?, xs)` | The first element of `xs` satisfying `p?`, or `null` if none does (so a `null` result is ambiguous if `null` is itself a matching element) |
-| `index-of(x, xs)` | The 0-based index of the first element of `xs` equal to `x`, or `null` if `x` is absent |
 | `frequencies(xs)` | A dict mapping each distinct element of `xs` to the number of times it occurs. Elements must be valid dict keys (numbers, strings, symbols or lists of those). Runs in constant stack |
 | `combinations(n, xs)` | All `n`-element combinations of `xs` as lists, in input order (lexicographic by position), produced lazily. `combinations(0, xs)` is `[[]]`; there are none if `n` exceeds the length of `xs` or is negative. A non-integer `n` is an error |
 | `permutations(xs)` | All permutations of `xs` as lists, in input order (lexicographic by position), produced lazily. `permutations([])` is `[[]]`. Elements are distinguished by position, so duplicates give repeated permutations |
-| `merge-intervals(is)` | Merge closed integer intervals `[lo, hi]`: sort by `lo`, then merge those that overlap or are adjacent. Sorted intervals `[lo1, hi1]` and `[lo2, hi2]` merge when `lo2 <= hi1 + 1`, so `[1, 3]` and `[3, 5]` give `[1, 5]`, `[1, 3]` and `[4, 6]` give `[1, 6]`, and `[1, 3]` and `[5, 6]` stay separate. Nested intervals are absorbed. Empty input gives `[]`. An interval list without exactly two elements, a non-number or non-integer bound, or an inverted interval (`lo > hi`), is an error naming `merge-intervals` |
-| `window-all(n, step, l)` | Like window but includes the final short chunk even if smaller than `n`; a size that is not positive gives `[]`, otherwise a step that is not positive is an error; a non-integer size or step is an error |
-| `partition-all(n)` | List of lists of non-overlapping segments of `l`, including any final short chunk; a size that is not positive gives `[]`; a non-integer size is an error |
-| `group-consecutive-by(f, xs)` | Group consecutive elements where `f` returns equal values into sublists. Lazy: a group is produced without comparing its first element with the next, and each group's remaining elements are found as they are needed |
-| `group-consecutive` | Group consecutive equal elements into sublists |
-| `uniq(xs)` | Remove consecutive duplicates from a list. Lazy: an element is produced without comparing it with the next |
-| `nub-by(key, xs)` | Remove duplicates from `xs`, keeping the first occurrence of each distinct `key(x)` value. Unlike `uniq`, works on non-consecutive duplicates |
-| `split-on(pred, xs)` | Split list `xs` into sublists, breaking on elements that satisfy `pred`. Matching elements are discarded |
-| `running-max` | Running maximum over a number list. `[3, 1, 4, 1]` → `[3, 3, 4, 4]`. (Rust-level intrinsic) |
-| `running-min` | Running minimum over a number list. `[3, 1, 4, 1]` → `[3, 1, 1, 1]`. (Rust-level intrinsic) |
-| `running-sum` | Cumulative sum over a number list. `[3, 1, 4, 1]` → `[3, 4, 8, 9]`. (Rust-level intrinsic) |
 
 ---
 
 # Blocks
+
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## Cost
 
@@ -11700,25 +11775,26 @@ large keyed tables, a set for membership, and a vec (`vec.of`) for indexed acces
 
 | Function | Description |
 |----------|-------------|
-| `sym` | Create symbol with name given by string `s` |
-| `merge` | Shallow merge block `b2` on top of `b1` |
-| `deep-merge` | Deep merge block `b2` on top of `b1`, merges nested blocks but not lists |
-| `block?` | True if and only if `v` is a block |
-| `list?` | True if and only if `v` is a list |
-| `number?` | True if and only if `v` is a number |
-| `string?` | True if and only if `v` is a string |
-| `symbol?` | True if and only if `v` is a symbol |
-| `bool?` | True if and only if `v` is a boolean |
-| `datetime?` | True if and only if `v` is a zoned datetime value |
-| `type-data?` | True if and only if v is a type-data literal produced by the s prefix |
-| `elements` | Expose list of elements of block `b` |
-| `block` | (re)construct block from list `kvs` of elements, each a block element or a `[key, value]` pair; any other list entry is an error. The last of two values for one key wins, so reading any entry calculates every key. A string key becomes the symbol with its text |
+| `sym(s)` | Create symbol with name given by string `s` |
+| `merge(b1, b2)` | Shallow merge block `b2` on top of `b1` |
+| `deep-merge(b1, b2)` | Deep merge block `b2` on top of `b1`, merges nested blocks but not lists |
+| `l << r` | Deep merge block `r` on top of `l`, merging nested blocks, not lists |
+| `block?(v)` | True if and only if `v` is a block |
+| `list?(v)` | True if and only if `v` is a list |
+| `number?(v)` | True if and only if `v` is a number |
+| `string?(v)` | True if and only if `v` is a string |
+| `symbol?(v)` | True if and only if `v` is a symbol |
+| `bool?(v)` | True if and only if `v` is a boolean |
+| `datetime?(v)` | True if and only if `v` is a zoned datetime value |
+| `type-data?(v)` | True if and only if v is a type-data literal produced by the s prefix |
+| `elements(b)` | Expose list of elements of block `b` |
+| `block(kvs)` | (re)construct block from list `kvs` of elements, each a block element or a `[key, value]` pair; any other list entry is an error. The last of two values for one key wins, so reading any entry calculates every key. A string key becomes the symbol with its text |
 | `has(s, b)` | True if and only if block `b` has key (symbol) `s` |
 | `lookup(s, b)` | Look up symbol `s` in block `b`, error if not found |
 | `lookup-in(b, s)` | Look up symbol `s` in block `b`, error if not found |
 | `lookup-or(s, d, b)` | Look up symbol `s` in block `b`, default `d` if not found |
 | `lookup-or-in(b, s, d)` | Look up symbol `s` in block `b`, default `d` if not found |
-| `(l ~ r)` | A ~ :k - safe key lookup. Returns value at key :k if a is a block containing :k, else null. Null-propagating for chained navigation |
+| `a ~ k` | Safe key lookup: the value at key `k` (such as `:name`) if `a` is a block that contains it, else null. Null-propagating for chained navigation |
 | `lookup-alts(syms, d, b)` | Look up symbols `syms` in turn in block `b` until a value is found, default `d` if none |
 | `lookup-across(s, d, bs)` | Look up symbol `s` in turn in each of blocks `bs` until a value is found, default `d` if none |
 | `lookup-path(ks, b)` | Look up value at key path `ks` in block `b` |
@@ -11728,8 +11804,8 @@ large keyed tables, a set for membership, and a vec (`vec.of`) for indexed acces
 | Function | Description |
 |----------|-------------|
 | `merge-all(bs)` | Merge all blocks in list `bs` together, later overriding earlier |
-| `key` | Return key in a block element / pair |
-| `value` | Return value in a block element / pair |
+| `key(pr)` | Return key in a block element / pair |
+| `value(pr)` | Return value in a block element / pair |
 | `keys(b)` | Return keys of block `b` |
 | `values(b)` | Return values of block `b` |
 | `sort-keys(b)` | Return block `b` with keys sorted alphabetically |
@@ -11743,7 +11819,7 @@ large keyed tables, a set for membership, and a vec (`vec.of`) for indexed acces
 | `pair(k, v)` | Form a block element from key (symbol) `k` and value `v` |
 | `kv-block(k, v)` | Create a single-entry block from key `k` and value `v` |
 | `zip-kv(ks, vs)` | Create a block by zipping together keys `ks` and values `vs` |
-| `with-keys` | Create block from list of values by assigning list of keys `ks` against them |
+| `with-keys(ks)` | Create block from list of values by assigning list of keys `ks` against them |
 | `map-values(f, b)` | Apply `f(v)` to each value in block `b` |
 | `map-keys(f, b)` | Apply `f(k)` to each key in block `b` |
 | `filter-items(f, b)` | Return items from block `b` which match item match function `f` |
@@ -11820,9 +11896,26 @@ hosts: data deep-query("config.host")  # ["us.example.com", "eu.example.com"]
 any-hosts: data deep-query("*.config.host")
 ```
 
+## Deep Fold and Transform
+
+| Function | Description |
+|----------|-------------|
+| `deep-fold(emit, next-state, s, b)` | Depth-first fold over nested blocks and lists. `emit(state, block)` returns a list of results at each block node. `next-state(state, child-key)` updates state for recursion into a child. `s` is the initial state |
+| `deep-transform(rule, data)` | Recursively transform a nested structure. At each node, call `rule(node)`. If it returns non-null, use that as the replacement (stop recursing into that node). If it returns null, recurse into children (block values and list elements) |
+
+## Structural Matching
+
+| Function | Description |
+|----------|-------------|
+| `any?` | Predicate that matches any value. For use in match? patterns |
+| `match?(pattern, target)` | Structural predicate. Returns true if `target` conforms to `pattern`. Pattern values are interpreted by type: blocks and lists recurse as sub-patterns, functions are applied as predicates, literals are exact equality checks. Open matching: extra keys in target are ignored |
+| `as-spec(t)` | Convert type-data to a match?-compatible pattern. Primitive types become predicates, records become block patterns, lists become list predicates, unions become disjunctive predicates, partials accept null or the inner type, and literal types match exactly their one string or symbol |
+
 ---
 
 # Strings
+
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## String Processing
 
@@ -11830,41 +11923,41 @@ any-hosts: data deep-query("*.config.host")
 
 | Function | Description |
 |----------|-------------|
-| `str.of` | Convert `e` to string: a number, symbol, string, boolean, null or datetime (as `cal.format` writes it) |
-| `str.split` | Split string `s` on separators matching regex `re` |
-| `str.split-on` | Split string `s` on separators matching regex `re` |
-| `str.join` | Join list of strings `l` by interposing string s |
-| `str.join-on` | Join list of strings `l` by interposing string s |
-| `str.match` | Match string `s` using regex `re`, return list of full match then capture groups |
-| `str.match-with` | Match string `s` using regex `re`, return list of full match then capture groups |
-| `str.extract(re)` | Use regex `re` (with single capture) to extract substring of s - or error |
+| `str.of(e)` | Convert `e` to string: a number, symbol, string, boolean, null or datetime (as `cal.format` writes it) |
+| `str.split(s, re)` | Split string `s` on separators matching regex `re` |
+| `str.split-on(re, s)` | Split string `s` on separators matching regex `re` |
+| `str.join(l, s)` | Join list of strings `l` by interposing string s |
+| `str.join-on(s, l)` | Join list of strings `l` by interposing string s |
+| `str.match(s, re)` | Match string `s` using regex `re`, return list of full match then capture groups |
+| `str.match-with(re, s)` | Match string `s` using regex `re`, return list of full match then capture groups |
+| `str.extract(re, s)` | Use regex `re` (with single capture) to extract substring of s - or error |
 | `str.extract-or(re, d, s)` | Use regex `re` (with single capture) to extract substring of `s` - or default `d` |
-| `str.matches` | Return list of all matches in string `s` of regex `re` |
-| `str.matches-of` | Return list of all matches in string `s` of regex `re` |
+| `str.matches(s, re)` | Return list of all matches in string `s` of regex `re` |
+| `str.matches-of(re, s)` | Return list of all matches in string `s` of regex `re` |
 | `str.matches-with(re, s)` | Return all matches of regex `re` in string `s`, each as a list of the full match followed by its capture groups. Matching is a single pass, so anchors and word boundaries see their context. A group that does not take part in a match is the empty string, indistinguishable from an empty capture |
 | `str.matches?(re, s)` | Return true if `re` matches anywhere in string `s`; anchor it with `^…$` to test the whole string |
 | `str.suffix(b, a)` | Return string `b` suffixed onto `a` |
 | `str.prefix(b, a)` | Return string `b` prefixed onto `a` |
-| `str.letters` | Return individual letters of `s` as list of strings |
+| `str.letters(s)` | Return individual letters of `s` as list of strings |
 | `str.reverse(s)` | Reverse string `s` by character, as `letters` splits it |
-| `str.len` | Return length of string in characters |
+| `str.len(s)` | Return length of string in characters |
 | `str.format(spec, x)` | Format `x` using printf-style format `spec` (`%d`, `%i`, `%u`, `%x`, `%X`, `%o`, `%b`, `%f`, `%F`, `%e`, `%E`, `%g`, `%G`, `%c`, `%s` or `%%`, with flags `-`, `0` and `+`, a width and a precision); anything else is an error. Pipeline-friendly: `255 str.format` with a spec argument |
-| `str.fmt` | DEPRECATED: use `str.format(spec, x)`, which takes the spec first so it works in pipelines |
-| `str.to-upper` | Convert string `s` to upper case |
-| `str.to-lower` | Convert string `s` to lower case |
+| `str.fmt(x, spec)` | DEPRECATED: use `str.format(spec, x)`, which takes the spec first so it works in pipelines |
+| `str.to-upper(s)` | Convert string `s` to upper case |
+| `str.to-lower(s)` | Convert string `s` to lower case |
 | `str.lt(a, b)` | True if string `a` is lexicographically less than `b` |
 | `str.gt(a, b)` | True if string `a` is lexicographically greater than `b` |
 | `str.lte(a, b)` | True if string `a` is lexicographically less than or equal to `b` |
 | `str.gte(a, b)` | True if string `a` is lexicographically greater than or equal to `b` |
-| `str.base64-encode` | Encode string `s` as base64 |
-| `str.base64-decode` | Decode base64 string `s` back to its original string |
-| `str.sha256` | Return the SHA-256 hash of string `s` as lowercase hex |
-| `str.md5` | Return the MD5 hash of string `s` (its UTF-8 bytes) as lowercase hex. MD5 is not secure: use it only to match existing checksums |
-| `str.code-points` | The Unicode code points of the characters of string `s` (one per character, as `str.letters` splits it), as a list of numbers |
-| `str.from-code-points` | The string whose characters have the Unicode code points `ns`; the inverse of `str.code-points`. An error for an element that is not a whole number in 0 to 0x10FFFF or is a surrogate (0xD800 to 0xDFFF) |
+| `str.base64-encode(s)` | Encode string `s` as base64 |
+| `str.base64-decode(s)` | Decode base64 string `s` back to its original string |
+| `str.sha256(s)` | Return the SHA-256 hash of string `s` as lowercase hex |
+| `str.md5(s)` | Return the MD5 hash of string `s` (its UTF-8 bytes) as lowercase hex. MD5 is not secure: use it only to match existing checksums |
+| `str.code-points(s)` | The Unicode code points of the characters of string `s` (one per character, as `str.letters` splits it), as a list of numbers |
+| `str.from-code-points(ns)` | The string whose characters have the Unicode code points `ns`; the inverse of `str.code-points`. An error for an element that is not a whole number in 0 to 0x10FFFF or is a surrogate (0xD800 to 0xDFFF) |
 | `str.replace(pattern, replacement, s)` | Replace all occurrences of regex `pattern` with `replacement` in string `s`. Pipeline: s str.replace(pat, rep) |
 | `str.contains?(pattern, s)` | True if string `s` contains a match for regex `pattern`. Pipeline: s str.contains?(pat) |
-| `str.trim` | Trim leading and trailing whitespace from string `s` |
+| `str.trim(s)` | Trim leading and trailing whitespace from string `s` |
 | `str.starts-with?(re, s)` | True if string `s` starts with a match for regex `re` |
 | `str.ends-with?(re, s)` | True if string `s` ends with a match for regex `re` |
 | `str.shell-escape(s)` | Wrap string in single quotes for safe shell use. Embedded single quotes are escaped |
@@ -11879,8 +11972,8 @@ any-hosts: data deep-query("*.config.host")
 | `ch.n` | A newline character, for interpolation |
 | `ch.t` | A tab character, for interpolation |
 | `ch.dq` | A double-quote character, for interpolation |
-| `ch.code-point` | The Unicode code point of the single character `c`, as a number; an error unless `c` is exactly one character |
-| `ch.of-code-point` | The one-character string with Unicode code point `n`; an error unless `n` is a whole number in 0 to 0x10FFFF and not a surrogate (0xD800 to 0xDFFF) |
+| `ch.code-point(c)` | The Unicode code point of the single character `c`, as a number; an error unless `c` is exactly one character |
+| `ch.of-code-point(n)` | The one-character string with Unicode code point `n`; an error unless `n` is a whole number in 0 to 0x10FFFF and not a surrogate (0xD800 to 0xDFFF) |
 
 The `ch` namespace provides special characters:
 
@@ -11892,6 +11985,14 @@ The `ch` namespace provides special characters:
 `ch.of-code-point(n)` is its inverse; see
 [Code Points](#code-points) for the string-level `str.code-points` and
 `str.from-code-points`.
+
+## Serialisation
+
+| Function | Description |
+|----------|-------------|
+| `render(value)` | Serialise value to a YAML string |
+| `render-as(fmt, value)` | Serialise value to a string in the named format. Pipeline-friendly: data render-as(:json). Supported formats: :yaml, :json, :toml, :text, :edn, :html, :eu |
+| `parse-as(fmt, str)` | Parse a string of structured data in the named format and return eucalypt data. The inverse of render-as. Supported formats: :json, :yaml, :toml, :csv, :xml, :edn, :jsonl. Content is parsed as inert data; embedded eucalypt expressions (e.g. YAML !eu tags) are never evaluated |
 
 ### Encoding and Hashing Examples
 
@@ -11929,30 +12030,39 @@ character.
 
 # Numbers and Arithmetic
 
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
 ## Arithmetic Operators
 
 | Function | Description |
 |----------|-------------|
-| `(l ∣ r)` | `true` if `l` divides `r`, i.e. `r % l = 0`; `3 ∣ 12` is `true`. Note `∣` is U+2223 (divides), not `\|` |
-| `(l ∤ r)` | `true` if `l` does not divide `r`, i.e. `not(l ∣ r)`; `5 ∤ 12` is `true` |
-| `(∸ x)` | Unary minus; negate |
+| `l + r` | Adds `l` and `r`. For numbers, both must be numeric. For arrays, performs element-wise addition; one operand may be a scalar |
+| `l - r` | Subtracts `r` from `l`. For numbers, both must be numeric. For arrays, performs element-wise subtraction; one operand may be a scalar |
+| `l ^ r` | Raise `l` to the power `r`; an integer base with a non-negative integer exponent gives an integer, or a numeric-overflow error when the result is out of range; a negative exponent gives a float, and a zero base with a negative exponent is an error |
+| `l * r` | Multiplies `l` and `r`. For numbers, both must be numeric. For arrays, performs element-wise multiplication; one operand may be a scalar |
+| `l / r` | Floor division of `l` by `r` for numbers (rounds toward negative infinity; always returns integer). For arrays, performs element-wise division; one operand may be a scalar |
+| `l ÷ r` | Precise division of `l` by `r`; returns exact result |
+| `l % r` | Floor modulus of `l` by `r`; result has same sign as `r` |
+| `l ∣ r` | `true` if `l` divides `r`, i.e. `r % l = 0`; `3 ∣ 12` is `true`. Note `∣` is U+2223 (divides), not `\|` |
+| `l ∤ r` | `true` if `l` does not divide `r`, i.e. `not(l ∣ r)`; `5 ∤ 12` is `true` |
 
 ## Numeric Functions
 
 | Function | Description |
 |----------|-------------|
-| `inc` | Increment number `x` by 1 |
-| `dec` | Decrement number `x` by 1 |
-| `negate` | Negate number `n` |
+| `inc(x)` | Increment number `x` by 1 |
+| `dec(x)` | Decrement number `x` by 1 |
+| `negate(n)` | Negate number `n` |
+| `∸ n` | Unary minus; negate |
 | `abs(n)` | Absolute value of number `n` |
-| `zero?` | Return true if and only if number `n` is 0 |
-| `pos?` | Return true if and only if number `n` is strictly positive |
-| `neg?` | Return true if and only if number `n` is strictly negative |
-| `num` | Parse number from string |
-| `floor` | Round `n` downwards to an integer: `floor(2.7)` is 2 and `floor(-2.7)` is -3. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |
-| `ceiling` | Round `n` upwards to an integer: `ceiling(2.2)` is 3 and `ceiling(-2.2)` is -2. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |
-| `⌈⌉` | Ceiling bracket notation, round `n` upwards to nearest integer |
-| `⌊⌋` | Floor bracket notation, round `n` downwards to nearest integer |
+| `zero?(n)` | Return true if and only if number `n` is 0 |
+| `pos?(n)` | Return true if and only if number `n` is strictly positive |
+| `neg?(n)` | Return true if and only if number `n` is strictly negative |
+| `num(s)` | Parse number from string |
+| `floor(n)` | Round `n` downwards to an integer: `floor(2.7)` is 2 and `floor(-2.7)` is -3. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |
+| `ceiling(n)` | Round `n` upwards to an integer: `ceiling(2.2)` is 3 and `ceiling(-2.2)` is -2. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |
+| `⌈n⌉` | Ceiling bracket notation, round `n` upwards to nearest integer |
+| `⌊n⌋` | Floor bracket notation, round `n` downwards to nearest integer |
 | `round(x)` | The integer nearest to `x`, rounding a half away from zero (as C's `round` and Rust's `f64::round` do, not to even): `round(2.5)` is 3, `round(-2.5)` is -3 and `round(0.5)` is 1. An integer argument is returned unchanged. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |
 | `trunc(x)` | The integer part of `x`, truncating towards zero: `trunc(2.7)` is 2 and `trunc(-2.7)` is -2. An integer argument is returned unchanged. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |
 | `pow(b, e)` | Raise `b` to the power `e`; an integer base with a non-negative integer exponent gives an integer, or a numeric-overflow error when the result is out of range; a negative exponent gives a float, and a zero base with a negative exponent is an error |
@@ -11990,6 +12100,8 @@ character.
 
 # Booleans and Comparison
 
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
 ## Essentials
 
 | Function | Description |
@@ -11997,8 +12109,8 @@ character.
 | `null` | A null value. To export as `null` in JSON or ~ in YAML |
 | `true` | Constant logical true |
 | `false` | Constant logical false |
-| `if` | If `c` is `true`, return `t` else `f` |
-| `seq` | Evaluate `a` to weak head normal form, then return `b`. `a` is forced only to its outermost constructor (a list or block is not forced element by element); an error in `a` surfaces, and `b` is not evaluated first. Use it to force an accumulator or counter so a recursion runs in constant stack instead of building a chain of thunks |
+| `if(c, t, f)` | If `c` is `true`, return `t` else `f` |
+| `seq(a, b)` | Evaluate `a` to weak head normal form, then return `b`. `a` is forced only to its outermost constructor (a list or block is not forced element by element); an error in `a` surfaces, and `b` is not evaluated first. Use it to force an accumulator or counter so a recursion runs in constant stack instead of building a chain of thunks |
 | `then(t, f, c)` | For pipeline if: `x? then(t, f)` |
 | `when(p?, f, x)` | When `x` satisfies `p?` apply `f` else pass through unchanged |
 
@@ -12006,38 +12118,63 @@ character.
 
 | Function | Description |
 |----------|-------------|
-| `panic` | Raise runtime error with message string `s` |
+| `panic(s)` | Raise runtime error with message string `s` |
+| `dbg(opts, v)` | Print value `v` to stderr and return `v` unchanged. `opts` is a block; the only key used is `label` (string), prefixed to the output. See also `▶` |
+| `▶ v` | Debug-trace a value or function. On a value, prints it to stderr and returns it unchanged. On a function, returns a wrapped version that traces each output, so `▶ f` can replace `f` in a pipeline. See also `dbg` |
 
 ## Boolean Logic
 
 | Function | Description |
 |----------|-------------|
-| `not` | Toggle boolean |
-| `(! x)` | Not x, toggle boolean |
-| `(¬ x)` | Not x, toggle boolean |
-| `and` | True if and only if `l` and `r` are true |
-| `or` | True if and only if `l` or `r` is true |
+| `not(b)` | Toggle boolean |
+| `! b` | Not `b`, toggle boolean |
+| `¬ b` | Not `b`, toggle boolean |
+| `l && r` | True if and only if `l` and `r` are true |
+| `and(l, r)` | True if and only if `l` and `r` are true |
+| `l ∧ r` | True if and only if `l` and `r` are true |
+| `or(l, r)` | True if and only if `l` or `r` is true |
+| `l \|\| r` | True if and only if `l` or `r` is true |
+| `l ∨ r` | True if and only if `l` or `r` is true |
+
+## Equality and Comparison
+
+| Function | Description |
+|----------|-------------|
+| `l = r` | `true` if and only if value `l` equals value `r`. Sets and dicts are equal when their contents are; two blocks must also have their keys in the same order |
+| `l != r` | `true` if and only if value `l` is not equal to value `r` |
+| `l ≠ r` | `true` if and only if value `l` is not equal to value `r` |
+| `l < r` | `true` if `l` is less than `r`. Works on numbers, strings, symbols, and datetimes |
+| `l > r` | `true` if `l` is greater than `r`. Works on numbers, strings, symbols, and datetimes |
+| `l <= r` | `true` if `l` is less than or equal to `r`. Works on numbers, strings, symbols, and datetimes |
+| `l ≤ r` | `true` if `l` is less than or equal to `r`. Works on numbers, strings, symbols, and datetimes |
+| `l >= r` | `true` if `l` is greater than or equal to `r`. Works on numbers, strings, symbols, and datetimes |
+| `l ≥ r` | `true` if `l` is greater than or equal to `r`. Works on numbers, strings, symbols, and datetimes |
 
 ---
 
 # Combinators
+
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 ## Combinators
 
 | Function | Description |
 |----------|-------------|
 | `identity(v)` | Identity function, return value `v` |
-| `const(k, _)` | Return single arg function that always returns `k` |
-| `(-> x)` | Const; return single arg function that always returns `k` |
+| `const(k, _)` | Return `k` whatever the other argument is, so `const(k)` is a function that always returns `k` |
+| `-> k` | Const; return single arg function that always returns `k` |
 | `compose(f, g, x)` | Apply function `f` to `g(x)` |
+| `f ∘ g` | Return composition of `f` and `g` (`g` then `f`) |
+| `f ; g` | Return composition of `f` then `g` |
+| `l @ r` | Function application operator, for reversing catenation args and eliding parentheses |
 | `apply(f, xs)` | Apply function `f` to arguments in list `xs` |
-| `flip(f, x, y)` | Flip arguments of function `f`, flip(f)(x, y) == f(y, x) |
+| `flip(f, x, y)` | Call `f` with its arguments the other way round, `f(y, x)`, so `flip(f)` is `f` with its arguments flipped |
 | `complement(p?)` | Invert truth value of predicate function |
-| `curry(f, x, y)` | Turn f((x, y)) into f(x, y) |
-| `uncurry(f, l)` | Turn f(x, y) into f([x, y]). Semantically: (a → b → c) → (a, b) → c |
-| `cond` | Multi-way conditional: evaluate each `cond => result` clause in turn, returning the first matching result, or the last element as a default |
-| `(l => r)` | Build a cond clause: condition `c` paired with result `r`. Use inside `cond([...])` lists |
-| `(l ⇒ r)` | Unicode alias for `c => r` |
+| `curry(f, x, y)` | Call `f` with the pair `[x, y]`, so `curry(f)` is a function of two arguments made from a function of a pair |
+| `uncurry(f, l)` | Call `f` with the two elements of the pair `l`, so `uncurry(f)` is a function of a pair made from a function of two arguments |
+| `cond(clauses)` | Multi-way conditional: evaluate each `cond => result` clause in turn, returning the first matching result, or the last element as a default |
+| `c => r` | Build a cond clause: condition `c` paired with result `r`. Use inside `cond([...])` lists |
+| `c ⇒ r` | Unicode alias for `c => r` |
 | `juxt(f, g, x)` | Apply both `f` and `g` to `x`, returning pair (f(x), g(x)) |
 
 ## Utilities
@@ -12050,54 +12187,59 @@ character.
 
 # Calendar
 
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
 ## Date and Time Functions
 
 > Function for working with a human view of time.
 
 | Function | Description |
 |----------|-------------|
-| `cal.ifields` | Break an epoch time `t` (seconds) into a block of date-time fields (`y`, `m`, `d`, `H`, `M`, `S`, ...) |
+| `cal.ifields(t)` | Break an epoch time `t` (seconds) into a block of date-time fields (`y`, `m`, `d`, `H`, `M`, `S`, ...) |
 | `cal.now` | The current time as a block of date-time fields (as `cal.ifields`), taken from `io.epoch-time` |
 | `cal.epoch` | The Unix epoch (time 0) as a block of date-time fields |
-| `cal.zdt` | Create zoned date time from datetime components and timezone string: an offset (e.g. '+0100') or a name (e.g. 'Europe/London'), which stands for the zone's offset at that local time, to the nearest minute. `S` may have a fraction. Of a local time that happens twice, when the clocks go back, the first is meant; one that the clocks skip is an error |
+| `cal.zdt(y, m, d, H, M, S, Z)` | Create zoned date time from datetime components and timezone string: an offset (e.g. '+0100') or a name (e.g. 'Europe/London'), which stands for the zone's offset at that local time, to the nearest minute. `S` may have a fraction. Of a local time that happens twice, when the clocks go back, the first is meant; one that the clocks skip is an error |
 | `cal.datetime(b)` | Convert block of time fields to zoned datetime (defaults: y=1, m=1, d=1, H=0, M=0, S=0, Z=UTC), as `cal.zdt` does. In a named zone whose clocks skip midnight on that day, a date with no time is an error |
-| `cal.parse` | Parse an ISO8601 formatted date string into a zoned date time |
-| `cal.format` | Format a zoned date time as ISO8601 |
-| `cal.fields` | Decompose a zoned date time into a block of its component fields (y,m,d,H,M,S,Z) |
+| `cal.parse(s)` | Parse an ISO8601 formatted date string into a zoned date time |
+| `cal.format(s)` | Format a zoned date time as ISO8601 |
+| `cal.fields(t)` | Decompose a zoned date time into a block of its component fields (y,m,d,H,M,S,Z) |
 
 ---
 
 # Sets
 
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
 ## Set Operations
 
 | Function | Description |
 |----------|-------------|
-| `set.of` | Create a set from list `xs` of primitive values or lists of them, in one pass (duplicates removed; of `1` and `1.0`, which are equal, the integer form is kept) |
-| `set.from-list` | Alias of `set.of`: create a set from list `xs` of primitive values or lists of them |
-| `set.to-list` | Return sorted list of elements in set `s`: numbers, then strings, then symbols, then lists |
-| `set.add` | Add element `e` to set `s`. If `s` holds an equal element, the integer form of the two is kept (`1` over `1.0`) |
-| `set.remove` | Remove element `e` from set `s` |
-| `set.contains?` | True if set `s` contains element `e` |
-| `set.size` | Return number of elements in set `s` |
-| `set.min` | Return the least element of set `s` (in `set.to-list` order); an error if `s` is empty. O(log n) |
-| `set.max` | Return the greatest element of set `s` (in `set.to-list` order); an error if `s` is empty. O(log n) |
-| `set.pop-min` | Return `[elem, rest]` for the least element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n): use it to take from a worklist set |
-| `set.pop-max` | Return `[elem, rest]` for the greatest element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n) |
+| `set.of(xs)` | Create a set from list `xs` of primitive values or lists of them, in one pass (duplicates removed; of `1` and `1.0`, which are equal, the integer form is kept) |
+| `set.from-list(xs)` | Alias of `set.of`: create a set from list `xs` of primitive values or lists of them |
+| `set.to-list(s)` | Return sorted list of elements in set `s`: numbers, then strings, then symbols, then lists |
+| `set.add(e, s)` | Add element `e` to set `s`. If `s` holds an equal element, the integer form of the two is kept (`1` over `1.0`) |
+| `set.remove(e, s)` | Remove element `e` from set `s` |
+| `set.contains?(e, s)` | True if set `s` contains element `e` |
+| `set.size(s)` | Return number of elements in set `s` |
+| `set.min(s)` | Return the least element of set `s` (in `set.to-list` order); an error if `s` is empty. O(log n) |
+| `set.max(s)` | Return the greatest element of set `s` (in `set.to-list` order); an error if `s` is empty. O(log n) |
+| `set.pop-min(s)` | Return `[elem, rest]` for the least element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n): use it to take from a worklist set |
+| `set.pop-max(s)` | Return `[elem, rest]` for the greatest element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n) |
 | `set.empty?(s)` | True if set `s` has no elements |
-| `set.union` | Return union of sets `a` and `b`. Of equal elements the integer form is kept (`1` over `1.0`) |
-| `set.intersect` | Return intersection of sets `a` and `b`. Of equal elements the integer form is kept (`1` over `1.0`) |
-| `set.diff` | Return elements in set `a` that are not in set `b`. Pipeline form: `a set.diff(b)` is `a` minus `b` |
+| `set.union(a, b)` | Return union of sets `a` and `b`. Of equal elements the integer form is kept (`1` over `1.0`) |
+| `set.intersect(a, b)` | Return intersection of sets `a` and `b`. Of equal elements the integer form is kept (`1` over `1.0`) |
+| `set.diff(b, a)` | Return elements in set `a` that are not in set `b`. Pipeline form: `a set.diff(b)` is `a` minus `b` |
 | `set.subset?(b, a)` | True if every element of set `a` is in set `b`. Pipeline form: `a set.subset?(b)` is true when `a` is a subset of `b` |
-| `set.sample(k, s, stream)` | Random monad action: pick `n` random elements from set `s`. Returns value/rest block; a negative `n` samples nothing; a non-integer `n` is an error |
+| `set.sample-raw(floats, s)` | `set.sample` with its random numbers given: one from 0 up to 1 in `floats` for each element |
+| `set.sample(n, s, stream)` | Random monad action: pick `n` random elements from set `s`. Returns value/rest block; a negative `n` samples nothing; a non-integer `n` is an error |
 | `∅` | The empty set |
-| `(l ∈ r)` | True if element `v` is a member of set `s` |
-| `(l ∉ r)` | True if element `v` is not a member of set `s` |
-| `(l ∪ r)` | Union of sets `a` and `b`, as `set.union(a, b)` |
-| `(l ∩ r)` | Intersection of sets `a` and `b`, as `set.intersect(a, b)`. Binds tighter than `∪` |
-| `(l ∖ r)` | Elements of set `a` that are not in set `b`, as `set.diff(b, a)`. `∖` is U+2216 SET MINUS, not a backslash |
-| `(l ⊆ r)` | True if set `a` is a subset of set `b`, as `a set.subset?(b)` |
-| `(l ⊇ r)` | True if set `a` is a superset of set `b`, as `b set.subset?(a)` |
+| `v ∈ s` | True if element `v` is a member of set `s` |
+| `v ∉ s` | True if element `v` is not a member of set `s` |
+| `a ∪ b` | Union of sets `a` and `b`, as `set.union(a, b)` |
+| `a ∩ b` | Intersection of sets `a` and `b`, as `set.intersect(a, b)`. Binds tighter than `∪` |
+| `a ∖ b` | Elements of set `a` that are not in set `b`, as `set.diff(b, a)`. `∖` is U+2216 SET MINUS, not a backslash |
+| `a ⊆ b` | True if set `a` is a subset of set `b`, as `a set.subset?(b)` |
+| `a ⊇ b` | True if set `a` is a superset of set `b`, as `b set.subset?(a)` |
 
 ```eu
 s: set.of([1, 2, 3, 2, 1])
@@ -12133,42 +12275,46 @@ q: s set.pop-max first                    //=> 9
 
 # Dicts
 
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
 ## Dict Operations
 
 > Functions for working with dicts — persistent dictionaries ordered by key. Keys are numbers, strings, symbols or lists of those; values are arbitrary and lazy.
 
 | Function | Description |
 |----------|-------------|
-| `dict.of` | Create a dict from list `pairs` of `[key, value]` pairs. Keys are evaluated fully; values stay lazy. Where keys are equal (`1` and `1.0` are equal keys), the integer form of the key and the last value are kept |
-| `dict.from-list` | Alias of `dict.of` |
+| `dict.of(pairs)` | Create a dict from list `pairs` of `[key, value]` pairs. Keys are evaluated fully; values stay lazy. Where keys are equal (`1` and `1.0` are equal keys), the integer form of the key and the last value are kept |
+| `dict.from-list(pairs)` | Alias of `dict.of` |
 | `dict.empty` | The empty dict |
-| `dict.to-list` | Return the entries of dict `d` as `[key, value]` pairs in key order |
-| `dict.get` | Return the value at key `k` in dict `d`; an error naming the key if `d` does not hold it |
-| `dict.get-or` | Return the value at key `k` in dict `d`, or `default` if `d` does not hold it |
+| `dict.to-list(d)` | Return the entries of dict `d` as `[key, value]` pairs in key order |
+| `dict.get(k, d)` | Return the value at key `k` in dict `d`; an error naming the key if `d` does not hold it |
+| `dict.get-or(k, default, d)` | Return the value at key `k` in dict `d`, or `default` if `d` does not hold it |
 | `dict.get-in(d, k)` | As `dict.get`, with the dict first: return the value at key `k` in dict `d`; an error naming the key if `d` does not hold it. `ks map(dict.get-in(d))` looks up each key of `ks` in `d` |
 | `dict.get-in-or(d, z, k)` | As `dict.get-or`, with the dict and then the default first: return the value at key `k` in dict `d`, or `z` if `d` does not hold it. `ks map(dict.get-in-or(d, 0))` looks up each key of `ks` in `d`, with 0 for absent keys |
-| `dict.assoc` | Return dict `d` with key `k` mapped to the lazy value `v`. If `d` holds an equal key, its value is replaced, and the integer form of the key is kept (`1` over `1.0`) |
-| `dict.dissoc` | Return dict `d` without key `k` |
-| `dict.contains?` | True if dict `d` holds key `k` |
-| `dict.size` | Return the number of entries in dict `d` |
+| `dict.assoc(k, v, d)` | Return dict `d` with key `k` mapped to the lazy value `v`. If `d` holds an equal key, its value is replaced, and the integer form of the key is kept (`1` over `1.0`) |
+| `dict.dissoc(k, d)` | Return dict `d` without key `k` |
+| `dict.contains?(k, d)` | True if dict `d` holds key `k` |
+| `dict.size(d)` | Return the number of entries in dict `d` |
 | `dict.empty?(d)` | True if dict `d` has no entries |
-| `dict.keys` | Return the keys of dict `d` in key order |
-| `dict.values` | Return the values of dict `d` in key order |
-| `dict.min` | Return `[key, value]` for the least key of dict `d`; an error if `d` is empty |
-| `dict.max` | Return `[key, value]` for the greatest key of dict `d`; an error if `d` is empty |
-| `dict.pop-min` | Return `[key, value, rest]` for the least key of dict `d`, where `rest` is `d` without it; an error if `d` is empty. With keys `[priority, item]` this makes a dict a priority queue |
-| `dict.pop-max` | Return `[key, value, rest]` for the greatest key of dict `d`, where `rest` is `d` without it; an error if `d` is empty |
-| `dict.range` | Return the dict of the entries of dict `d` whose keys `k` satisfy `lo ≤ k < hi` |
-| `dict.update` | Return dict `d` with key `k` mapped to the lazy value `f(old)`, where `old` is the value at `k`, or `default` if `d` does not hold `k` |
-| `dict.update-strict` | As `dict.update`, but `f(old)` is evaluated before it is stored, so repeated updates (such as counting) do not build up unevaluated values |
-| `dict.merge-with` | Return the union of dicts `a` and `b`. Where both hold a key, the value is the lazy `f(va, vb)`, with `a`'s value first, and the integer form of the key is kept (`1` over `1.0`) |
-| `dict.merge-with-strict` | As `dict.merge-with`, but each combined value `f(va, vb)` is evaluated before the dict is returned, in constant stack however large `b` is |
+| `dict.keys(d)` | Return the keys of dict `d` in key order |
+| `dict.values(d)` | Return the values of dict `d` in key order |
+| `dict.min(d)` | Return `[key, value]` for the least key of dict `d`; an error if `d` is empty |
+| `dict.max(d)` | Return `[key, value]` for the greatest key of dict `d`; an error if `d` is empty |
+| `dict.pop-min(d)` | Return `[key, value, rest]` for the least key of dict `d`, where `rest` is `d` without it; an error if `d` is empty. With keys `[priority, item]` this makes a dict a priority queue |
+| `dict.pop-max(d)` | Return `[key, value, rest]` for the greatest key of dict `d`, where `rest` is `d` without it; an error if `d` is empty |
+| `dict.range(lo, hi, d)` | Return the dict of the entries of dict `d` whose keys `k` satisfy `lo ≤ k < hi` |
+| `dict.update(k, f, default, d)` | Return dict `d` with key `k` mapped to the lazy value `f(old)`, where `old` is the value at `k`, or `default` if `d` does not hold `k` |
+| `dict.update-strict(k, f, default, d)` | As `dict.update`, but `f(old)` is evaluated before it is stored, so repeated updates (such as counting) do not build up unevaluated values |
+| `dict.merge-with(f, a, b)` | Return the union of dicts `a` and `b`. Where both hold a key, the value is the lazy `f(va, vb)`, with `a`'s value first, and the integer form of the key is kept (`1` over `1.0`) |
+| `dict.merge-with-strict(f, a, b)` | As `dict.merge-with`, but each combined value `f(va, vb)` is evaluated before the dict is returned, in constant stack however large `b` is |
 | `dict.from-block(b)` | Create a dict from block `b`, keyed by its symbol keys. Values stay lazy |
-| `dict.to-block` | Return a block of the entries of dict `d` in key order. Symbol keys are kept, string keys become symbols, and number keys become symbols of their rendered text. A list key, or two keys that become the same symbol (a string and a symbol with the same text, say), is an error |
+| `dict.to-block(d)` | Return a block of the entries of dict `d` in key order. Symbol keys are kept, string keys become symbols, and number keys become symbols of their rendered text. A list key, or two keys that become the same symbol (a string and a symbol with the same text, say), is an error |
 
 ---
 
 # Random Numbers
+
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
 
 Eucalypt provides pseudo-random number generation through the `io.random`
 stream and a set of prelude functions.
@@ -12201,13 +12347,13 @@ eu --seed 42 example.eu
 | `random-ret(v, stream)` | Return action for the random monad: yield `v` leaving the stream untouched |
 | `random-bind(m, f, stream)` | Bind for the random monad: run action `m` on the stream, feed its value to `f` and run the resulting action on the remaining stream |
 | `random.stream(seed)` | Create an opaque PRNG stream from integer seed |
-| `random.as-list(s)` | Convert an opaque random stream to a lazy cons-list of floats |
-| `random.float(s)` | State-monad action returning a random float in [0,1) |
-| `random.int(n, s)` | State-monad action returning a random integer in [0,n); an error unless `n` is a whole number above 0 and below 2^64 |
-| `random.split(s)` | State-monad action that splits the stream into two independent streams. Returns a value/rest block where value and rest are each independent streams |
-| `random.choice(lst, stream)` | State-monad action returning a random element from list |
-| `random.shuffle(lst)` | State-monad action returning a shuffled copy of list |
-| `random.sample(n, lst, stream)` | State-monad action returning n elements sampled without replacement; a non-integer n is an error |
+| `random.as-list(stream)` | Convert an opaque random stream to a lazy cons-list of floats |
+| `random.float(stream)` | State-monad action returning a random float in [0,1) |
+| `random.int(n, stream)` | State-monad action returning a random integer in [0,n); an error unless `n` is a whole number above 0 and below 2^64 |
+| `random.split(stream)` | State-monad action that splits the stream into two independent streams. Returns a value/rest block where value and rest are each independent streams |
+| `random.choice(xs, stream)` | State-monad action returning a random element of list `xs` |
+| `random.shuffle(xs, stream)` | State-monad action returning a shuffled copy of list `xs` |
+| `random.sample(n, xs, stream)` | State-monad action returning `n` elements of list `xs` sampled without replacement; a non-integer n is an error |
 | `random.run(action, stream)` | Run a random action on a stream; returns a value/rest block |
 | `random.eval(action, stream)` | Run a random action and return only the value |
 | `random.exec(action, stream)` | DEPRECATED: use random.run(action, stream).rest. Run a random action and return only the remaining stream |
@@ -12275,62 +12421,67 @@ random.int(100, stream).value  # => 44
 
 # Vecs and Arrays
 
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
 ## Vecs
 
 > Functions for working with vecs — flat primitive sequences with O(1) indexed access.
 
 | Function | Description |
 |----------|-------------|
-| `vec.of` | Convert list `xs` of primitive values to a vec for O(1) indexed access |
-| `vec.from-list` | Alias of `vec.of`: convert list `xs` of primitive values to a vec |
-| `vec.len` | Return the number of elements in vec `v` |
-| `vec.nth` | Return the element at index `n` (0-based) in vec `v`; an index past the end, negative or not an integer is an error |
-| `vec.slice` | Return a new vec with elements in the range `[from, to)` of `v`; indices past the end are clamped to the length, and a negative or non-integer index is an error |
+| `vec.of(xs)` | Convert list `xs` of primitive values to a vec for O(1) indexed access |
+| `vec.from-list(xs)` | Alias of `vec.of`: convert list `xs` of primitive values to a vec |
+| `vec.len(v)` | Return the number of elements in vec `v` |
+| `vec.nth(n, v)` | Return the element at index `n` (0-based) in vec `v`; an index past the end, negative or not an integer is an error |
+| `vec.slice(from, to, v)` | Return a new vec with elements in the range `[from, to)` of `v`; indices past the end are clamped to the length, and a negative or non-integer index is an error |
+| `vec.sample-raw(floats, v)` | `vec.sample` with its random numbers given: one from 0 up to 1 in `floats` for each element |
 | `vec.sample(n, v, stream)` | Random monad action: pick `n` random elements from vec `v` without replacement; a negative `n` samples nothing; a non-integer `n` is an error |
+| `vec.shuffle-raw(floats, v)` | `vec.shuffle` with its random numbers given: one from 0 up to 1 in `floats` for each element but one |
 | `vec.shuffle(v, stream)` | Random monad action: return vec `v` in random order |
-| `vec.to-list` | Convert vec `v` back to a cons-list |
+| `vec.to-list(v)` | Convert vec `v` back to a cons-list |
 
 ## N-dimensional Arrays
 
 | Function | Description |
 |----------|-------------|
-| `arr.zeros` | Create an array of zeros with the given shape list |
-| `arr.fill` | Create an array filled with `val` with the given shape list |
-| `arr.from-flat` | Create an array from a flat list of numbers with the given shape |
-| `arr.of` | Create an array from nested lists of numbers, taking the shape from the nesting: `arr.of[[1, 2, 3], [4, 5, 6]]` has shape `[2, 3]`. Every list at one depth must have the same length; a ragged input is an error naming the index of the first list that differs. Anything but a list, a bare number included, is an error. Undoes `arr.to-nested` except for a rank-0 array and an array with a zero-length axis followed by other axes |
+| `arr.zeros(shape)` | Create an array of zeros with the given shape list |
+| `arr.fill(shape, val)` | Create an array filled with `val` with the given shape list |
+| `arr.from-flat(shape, vals)` | Create an array from a flat list of numbers with the given shape |
+| `arr.of(xss)` | Create an array from nested lists of numbers, taking the shape from the nesting: `arr.of[[1, 2, 3], [4, 5, 6]]` has shape `[2, 3]`. Every list at one depth must have the same length; a ragged input is an error naming the index of the first list that differs. Anything but a list, a bare number included, is an error. Undoes `arr.to-nested` except for a rank-0 array and an array with a zero-length axis followed by other axes |
 | `arr.to-nested(a)` | Convert array `a` to nested lists of numbers, one level of nesting per axis: a matrix becomes a list of rows. A rank-0 array gives its number. A zero-length axis gives empty lists, which lose the lengths of any axes after it. `arr.of` undoes this except for a rank-0 array (it rejects a bare number) and an array with a zero-length axis followed by other axes |
-| `arr.eye` | The `n` × `n` identity matrix: ones on the diagonal, zeros elsewhere |
-| `arr.get` | Get element at coordinate list `coords` in array `a`. An infinite or NaN element is an error naming `arr.get`, not a number. Pipeline: `a arr.get(coords)` |
-| `arr.set` | Return new array with element at `coords` set to `val`. Pipeline: `a arr.set(coords, val)` |
-| `arr.shape` | Return shape of array `a` as a list of integers |
-| `arr.dim` | The length of array `a` along `axis` (counting from 0): for a matrix, `a arr.dim(0)` is the number of rows and `a arr.dim(1)` the number of columns. An axis the array does not have is an error. Pipeline: `a arr.dim(axis)` |
-| `arr.rank` | Return number of dimensions of array `a` |
-| `arr.length` | Return total number of elements in array `a` |
-| `arr.to-list` | Return flat list of elements in row-major order. An infinite or NaN element is an error naming `arr.to-list`; `arr.to-nested`, `arr.map` and `arr.fold` read elements the same way |
-| `arr.array?` | True if `x` is an array |
-| `arr.transpose` | Reverse all axes of array `a` |
-| `arr.reshape` | Reshape array `a` to new shape (total elements must match). Pipeline: `a arr.reshape(shape)` |
+| `arr.eye(n)` | The `n` × `n` identity matrix: ones on the diagonal, zeros elsewhere |
+| `arr.get(coords, a)` | Get element at coordinate list `coords` in array `a`. An infinite or NaN element is an error naming `arr.get`, not a number. Pipeline: `a arr.get(coords)` |
+| `arr.set(coords, val, a)` | Return new array with element at `coords` set to `val`. Pipeline: `a arr.set(coords, val)` |
+| `arr.shape(a)` | Return shape of array `a` as a list of integers |
+| `arr.dim(axis, a)` | The length of array `a` along `axis` (counting from 0): for a matrix, `a arr.dim(0)` is the number of rows and `a arr.dim(1)` the number of columns. An axis the array does not have is an error. Pipeline: `a arr.dim(axis)` |
+| `arr.rank(a)` | Return number of dimensions of array `a` |
+| `arr.length(a)` | Return total number of elements in array `a` |
+| `arr.to-list(a)` | Return flat list of elements in row-major order. An infinite or NaN element is an error naming `arr.to-list`; `arr.to-nested`, `arr.map` and `arr.fold` read elements the same way |
+| `arr.array?(x)` | True if `x` is an array |
+| `arr.transpose(a)` | Reverse all axes of array `a` |
+| `arr.reshape(shape, a)` | Reshape array `a` to new shape (total elements must match). Pipeline: `a arr.reshape(shape)` |
+| `arr.slice-raw(a, axis, idx)` | `arr.slice` with the array first |
 | `arr.slice(axis, idx, a)` | Take a slice along `axis` at `idx`, reducing rank by 1. Pipeline: `a arr.slice(axis, idx)` |
-| `arr.put` | Return a new array with the slice of `a` at `idx` along `axis` replaced by `sub`: the inverse of `arr.slice`, so `a arr.put(axis, idx, a arr.slice(axis, idx))` is `a`. `sub` must have the slice's shape (the shape of `a` without `axis`); a mismatch is an error. Pipeline: `a arr.put(0, 1, row)` replaces row 1 of a matrix |
-| `arr.swap` | Return a new array with the slices of `a` at `i` and `j` along `axis` exchanged. Pipeline: `a arr.swap(0, 0, 2)` swaps rows 0 and 2 of a matrix |
-| `arr.stack` | Join a non-empty list of arrays of equal shape along a new axis inserted at `axis`: stacking `n` arrays of shape `[w]` along axis 0 gives shape `[n, w]`, along axis 1 shape `[w, n]`. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
-| `arr.concat` | Join a non-empty list of arrays along the existing `axis`: their shapes must be equal except along `axis`, whose lengths add up. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
-| `arr.unstack` | The list of slices of `a` along `axis`, in order: undoing `arr.stack` (except along a zero-length axis, which gives an empty list, an error for `arr.stack`), so a matrix `arr.unstack(0)` gives its rows. Pipeline: `a arr.unstack(axis)` |
-| `arr.add` | Element-wise addition; `a` or `b` may be a scalar, but not both |
-| `arr.sub` | Element-wise subtraction; `a` or `b` may be a scalar, but not both |
-| `arr.mul` | Element-wise multiplication; `a` or `b` may be a scalar, but not both |
-| `arr.div` | Element-wise division; `a` or `b` may be a scalar, but not both |
-| `arr.sum` | Sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. A number result that is not finite (from an infinity or NaN in `a`, or overflow) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. Pipeline: `a arr.sum(axis)` |
-| `arr.max` | Largest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.max(axis)` |
-| `arr.min` | Smallest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.min(axis)` |
-| `arr.argmax` | Index along `axis` of the largest element of `a`, dropping that axis; on a tie, the first such index, and a NaN counts as the largest. A matrix gives a vector and a vector gives a number. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.argmax(axis)` |
-| `arr.argmin` | Index along `axis` of the smallest element of `a`, dropping that axis; on a tie, the first such index, and a NaN counts as the smallest. A matrix gives a vector and a vector gives a number. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.argmin(axis)` |
-| `arr.abs` | Element-wise absolute value of array `a` |
-| `arr.neg` | Element-wise negation of array `a` |
-| `arr.dot` | Dot product of vectors `a` and `b`, a number. A result that is not finite (from an infinity or NaN in either vector, or overflow) is an error. The vectors must have equal lengths; anything else is an error naming both shapes |
-| `arr.matmul` | Matrix product of matrix `a` with matrix or vector `b`: shapes `[m, k]` and `[k, n]` give `[m, n]`, and `[m, k]` and `[k]` give `[m]`. Mismatched inner dimensions are an error naming both shapes. In a pipeline the piped value is the right operand: `b arr.matmul(a)` is `a` times `b` |
-| `arr.close?` | True when arrays `a` and `b` have equal shapes and every pair of corresponding elements differs by at most `tol` (an absolute tolerance). Arrays of different shapes are not close. As in numpy, an infinity is close only to an equal infinity (of the same sign), whatever `tol`, and a NaN is never close to anything. A negative or NaN `tol` makes no pair of finite elements close, so equal arrays holding a finite element are not close; equal infinities are still close, and two empty arrays of equal shape are close |
-| `arr.indices` | Return list of coordinate lists for all elements in row-major order |
+| `arr.put(axis, idx, sub, a)` | Return a new array with the slice of `a` at `idx` along `axis` replaced by `sub`: the inverse of `arr.slice`, so `a arr.put(axis, idx, a arr.slice(axis, idx))` is `a`. `sub` must have the slice's shape (the shape of `a` without `axis`); a mismatch is an error. Pipeline: `a arr.put(0, 1, row)` replaces row 1 of a matrix |
+| `arr.swap(axis, i, j, a)` | Return a new array with the slices of `a` at `i` and `j` along `axis` exchanged. Pipeline: `a arr.swap(0, 0, 2)` swaps rows 0 and 2 of a matrix |
+| `arr.stack(axis, arrays)` | Join a non-empty list of arrays of equal shape along a new axis inserted at `axis`: stacking `n` arrays of shape `[w]` along axis 0 gives shape `[n, w]`, along axis 1 shape `[w, n]`. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
+| `arr.concat(axis, arrays)` | Join a non-empty list of arrays along the existing `axis`: their shapes must be equal except along `axis`, whose lengths add up. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
+| `arr.unstack(axis, a)` | The list of slices of `a` along `axis`, in order: undoing `arr.stack` (except along a zero-length axis, which gives an empty list, an error for `arr.stack`), so a matrix `arr.unstack(0)` gives its rows. Pipeline: `a arr.unstack(axis)` |
+| `arr.add(a, b)` | Element-wise addition; `a` or `b` may be a scalar, but not both |
+| `arr.sub(a, b)` | Element-wise subtraction; `a` or `b` may be a scalar, but not both |
+| `arr.mul(a, b)` | Element-wise multiplication; `a` or `b` may be a scalar, but not both |
+| `arr.div(a, b)` | Element-wise division; `a` or `b` may be a scalar, but not both |
+| `arr.sum(axis, a)` | Sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. A number result that is not finite (from an infinity or NaN in `a`, or overflow) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. Pipeline: `a arr.sum(axis)` |
+| `arr.max(axis, a)` | Largest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.max(axis)` |
+| `arr.min(axis, a)` | Smallest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.min(axis)` |
+| `arr.argmax(axis, a)` | Index along `axis` of the largest element of `a`, dropping that axis; on a tie, the first such index, and a NaN counts as the largest. A matrix gives a vector and a vector gives a number. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.argmax(axis)` |
+| `arr.argmin(axis, a)` | Index along `axis` of the smallest element of `a`, dropping that axis; on a tie, the first such index, and a NaN counts as the smallest. A matrix gives a vector and a vector gives a number. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.argmin(axis)` |
+| `arr.abs(a)` | Element-wise absolute value of array `a` |
+| `arr.neg(a)` | Element-wise negation of array `a` |
+| `arr.dot(a, b)` | Dot product of vectors `a` and `b`, a number. A result that is not finite (from an infinity or NaN in either vector, or overflow) is an error. The vectors must have equal lengths; anything else is an error naming both shapes |
+| `arr.matmul(a, b)` | Matrix product of matrix `a` with matrix or vector `b`: shapes `[m, k]` and `[k, n]` give `[m, n]`, and `[m, k]` and `[k]` give `[m]`. Mismatched inner dimensions are an error naming both shapes. In a pipeline the piped value is the right operand: `b arr.matmul(a)` is `a` times `b` |
+| `arr.close?(tol, a, b)` | True when arrays `a` and `b` have equal shapes and every pair of corresponding elements differs by at most `tol` (an absolute tolerance). Arrays of different shapes are not close. As in numpy, an infinity is close only to an equal infinity (of the same sign), whatever `tol`, and a NaN is never close to anything. A negative or NaN `tol` makes no pair of finite elements close, so equal arrays holding a finite element are not close; equal infinities are still close, and two empty arrays of equal shape are close |
+| `arr.indices(a)` | Return list of coordinate lists for all elements in row-major order |
 | `arr.map(f, a)` | Apply `f` to each element, return new array of same shape |
 | `arr.map-indexed(f, a)` | Apply `f(coords, val)` to each element, return new array of same shape |
 | `arr.fold(f, init, a)` | Left-fold `f` over all elements of `a` in row-major order |
@@ -12495,6 +12646,8 @@ shapes: arr.close?(1, expected, arr.zeros([1, 2]))  //=> false
 
 # Linear Algebra (experimental)
 
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
 > **Experimental.** The `linalg` namespace is new: its names, its results and
 > its tolerance rules may change in a later release without a deprecation
 > period.
@@ -12591,6 +12744,8 @@ verdict: off.status              //=> :inconsistent
 
 # Graph Algorithms
 
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
 ## Graph Functions
 
 > Graph algorithms on integer-indexed nodes [0..n-1]. EXPERIMENTAL.
@@ -12604,6 +12759,19 @@ verdict: off.status              //=> :inconsistent
 ---
 
 # Bitwise Operations
+
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
+## Bitwise Operators
+
+| Function | Description |
+|----------|-------------|
+| `l & r` | Bitwise AND of integers `l` and `r` |
+| `l \| r` | Bitwise OR of integers `l` and `r` |
+| `l ⊕ r` | Bitwise XOR of integers `l` and `r` |
+| `⊝ n` | Bitwise NOT (complement) of integer `n` |
+| `n ≪ k` | Left shift `n` by `k` bits. A result that does not fit in a 64-bit signed integer is an error |
+| `n ≫ k` | Arithmetic right shift `n` by `k` bits |
 
 ## Bit Functions
 
@@ -12625,6 +12793,8 @@ verdict: off.status              //=> :inconsistent
 
 # Process Parallelism
 
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
 ## Parallel Combinators
 
 | Function | Description |
@@ -12639,6 +12809,8 @@ verdict: off.status              //=> :inconsistent
 
 # Metadata
 
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
 Metadata is a powerful mechanism for attaching auxiliary information to
 any eucalypt expression. It is used for documentation, export control,
 import declarations, operator definitions, and testing assertions.
@@ -12649,11 +12821,24 @@ import declarations, operator definitions, and testing assertions.
 
 | Function | Description |
 |----------|-------------|
-| `with-meta` | Add metadata block `m` to expression `e` |
-| `meta` | Retrieve expression metadata for `e`, combining every stacked metadata layer. Block layers merge, outer winning; a non-block layer is opaque and stands alone |
-| `raw-meta` | Retrieve the outermost metadata layer of e alone, without recursing into inner layers and so without merging |
-| `without-meta` | Return `e` with every layer of its metadata removed. Metadata on the values inside a block or list stays |
+| `with-meta(m, e)` | Add metadata block `m` to expression `e` |
+| `e // m` | Add metadata block `m` to expression `e` |
+| `meta(e)` | Retrieve expression metadata for `e`, combining every stacked metadata layer. Block layers merge, outer winning; a non-block layer is opaque and stands alone |
+| `raw-meta(e)` | Retrieve the outermost metadata layer of e alone, without recursing into inner layers and so without merging |
+| `without-meta(e)` | Return `e` with every layer of its metadata removed. Metadata on the values inside a block or list stays |
 | `merge-meta(m, e)` | Merge block `m` into `e`'s metadata |
+| `e //<< m` | Merge metadata block `m` into expression `e`'s metadata |
+
+## Assertions
+
+| Function | Description |
+|----------|-------------|
+| `assert(p?, s, v)` | If `v p?` is true then return `v` otherwise error with message `s` |
+| `e //= v` | Expect `e` evaluates to `v`, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
+| `e //=? f` | Expect `e` satisfies predicate `f`, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
+| `e //!` | Expect `e` is true, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
+| `e //=> v` | Assert `e` evaluates to `v`, return `e`. On success: return e (pass-through). On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
+| `e //=?> f` | Assert `e` satisfies predicate `f`, return `e`. On success: return e (pass-through). On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 
 ## Documentation Metadata
 
@@ -12770,6 +12955,8 @@ those values, and stays.
 
 # IO
 
+<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in lib/prelude.eu and the supplements/ directory: do not edit -->
+
 ## Prelude Versioning
 
 > Namespace for metadata about the standard prelude.
@@ -12779,9 +12966,9 @@ those values, and stays.
 | `eu.prelude` | Metadata about this version of the standard prelude |
 | `eu.prelude.version` | The version of the standard prelude, as a semver string |
 | `eu.build` | Metadata about this version of the eucalypt executable |
-| `eu.requires` | Assert that the eucalypt version satisfies the given semver constraint (e.g. '>=0.2.0') |
-| `eu.os` | Operating system: linux, macos, windows, etc |
-| `eu.arch` | CPU architecture: x86_64, aarch64, etc |
+| `eu.requires(constraint)` | Assert that the eucalypt version satisfies the given semver constraint (e.g. '>=0.2.0') |
+| `eu.os` | Operating system: linux, macos, windows, etc. |
+| `eu.arch` | CPU architecture: x86_64, aarch64, etc. |
 
 ## IO Functions
 
@@ -12796,33 +12983,25 @@ those values, and stays.
 | `io.random` | Opaque random stream seeded from system entropy or --seed flag. Use random.* actions or random.as-list to consume |
 | `io.shell(c)` | Run a shell command via sh -c. Returns a block with stdout, stderr, and exit-code fields |
 | `io.shell-with(opts, c)` | Run a shell command via sh -c with extra options merged in. Options may include stdin and timeout |
-| `io.exec` | Run a command directly without a shell. Returns a block with stdout, stderr, and exit-code fields |
-| `io.exec-with(opts)` | Run a command directly without a shell, with extra options merged in. Options may include stdin and timeout |
+| `io.exec(command)` | Run a command, given as a list of the program and its arguments, directly without a shell. Returns a block with stdout, stderr, and exit-code fields |
+| `io.exec-with(opts, command)` | As `io.exec`, with extra options merged in. Options may include stdin and timeout |
 | `io.check(result)` | Check a command result: if exit-code is non-zero, fail with the stderr message; otherwise return the result |
 | `io.checked` | Pipeline-friendly check: bind the preceding IO action through check |
 | `io.fail(msg)` | Fail the IO action with the given error message |
 
-## Other
+## Monads
 
 | Function | Description |
 |----------|-------------|
+| `list-map(f, l)` | Another name for `map`, for use where `map` means something else, as in the block that `monad` returns |
 | `monad(m)` | Derive standard monad combinators from a block m with bind and return fields. Returns a block with bind, return, map, then, and-then, join, sequence, map-m, and filter-m |
-| `deep-fold(emit, next-state, s, b)` | Depth-first fold over nested blocks and lists. `emit(state, block)` returns a list of results at each block node. `next-state(state, child-key)` updates state for recursion into a child. `s` is the initial state |
-| `deep-transform(rule, data)` | Recursively transform a nested structure. At each node, call `rule(node)`. If it returns non-null, use that as the replacement (stop recursing into that node). If it returns null, recurse into children (block values and list elements) |
-| `any?` | Predicate that matches any value. For use in match? patterns |
-| `match?(pat, target)` | Structural predicate. Returns true if `target` conforms to `pattern`. Pattern values are interpreted by type: blocks and lists recurse as sub-patterns, functions are applied as predicates, literals are exact equality checks. Open matching: extra keys in target are ignored |
-| `render(value)` | Serialise value to a YAML string |
-| `render-as(fmt, value)` | Serialise value to a string in the named format. Pipeline-friendly: data render-as(:json). Supported formats: :yaml, :json, :toml, :text, :edn, :html, :eu |
-| `parse-as(fmt, str)` | Parse a string of structured data in the named format and return eucalypt data. The inverse of render-as. Supported formats: :json, :yaml, :toml, :csv, :xml, :edn, :jsonl. Content is parsed as inert data; embedded eucalypt expressions (e.g. YAML !eu tags) are never evaluated |
-| `assert(p?, s, v)` | If `v p?` is true then return `v` otherwise error with message `s` |
-| `__dbg-render(v)` | Render a value for debug output: eu-syntax for blocks and lists, the debug representation for everything else |
-| `dbg(opts, v)` | Print value `v` to stderr and return `v` unchanged. `opts` is a block; the only key used is `label` (string), prefixed to the output. See also `▶` |
-| `__dbg-val(v)` | Debug-trace a value: print it to stderr and return it unchanged. Helper for `▶` |
-| `__dbg-after(f, x)` | Helper for `▶`: apply `f` to `x` and debug-trace the result |
-| `(▶ x)` | Debug-trace a value or function. On a value, prints it to stderr and returns it unchanged. On a function, returns a wrapped version that traces each output, so `▶ f` can replace `f` in a pipeline. See also `dbg` |
 | `let` | Identity monad for sequential let-bindings. Use :let blocks for sequential evaluation without the self-reference gotcha |
 | `for` | List monad for list comprehensions. Each binding draws from a list; subsequent bindings can depend on earlier ones. Use [x] filter(pred?) for guards |
-| `as-spec(t)` | Convert type-data to a match?-compatible pattern. Primitive types become predicates, records become block patterns, lists become list predicates, unions become disjunctive predicates, partials accept null or the inner type, and literal types match exactly their one string or symbol |
+
+## Command-line Arguments
+
+| Function | Description |
+|----------|-------------|
 | `parse-args(defaults, args)` | Parse command-line argument list against a defaults block. Each key in `defaults` defines an option with its default value. Field metadata configures parsing: `short` (symbol for short flag), `doc` (description), `flag` (true for boolean toggle). Returns the `defaults` block updated with parsed values, plus an `args` key containing positional arguments as a list. Unknown options cause a runtime error. Use `--help` for auto-generated help text |
 
 ---
@@ -15083,8 +15262,8 @@ eucalypt source:
 eu doc file.eu                    # Markdown output to stdout
 eu doc --format json file.eu      # JSON Schema output
 eu doc --prelude                  # Document the embedded prelude
-eu doc --check file.eu            # Report documentation coverage
-eu doc --output-dir out/ file.eu  # Write categorised Markdown files to a directory
+eu doc --check file.eu            # Check coverage and signatures
+eu doc --prelude --output-dir out # Write the prelude's pages to a directory
 ```
 
 A top-level block (`name: { ... }`) is documented as a namespace, and its
@@ -15094,24 +15273,43 @@ block is a nested namespace when that member, or any public member within
 it, has a docstring; its members are rendered one heading level deeper and
 counted by `--check`. Markdown has six heading levels, so members nested
 deeper than that are rendered at the sixth level under their
-fully-qualified name. A non-public member (`:internal` or `:suppress`) is
-neither rendered nor counted, and neither is anything inside it. At the
-top level, `export: :suppress` keeps a namespace out of rendered output
-but its members can still be imported, so they are documented (in Markdown
-and the JSON Schema) and counted; an `:internal` namespace hides its
-members. A block used only for scoping (`m: { helper: 1 }.result`, or
-`m: { helper: 1 }.{ r: helper }`), at the top level or nested, and any
-block returned by a function, is documented without its contents. The
-`--output-dir` pages list namespace members at every depth.
-The coverage report is informational: it exits 0 whatever the coverage.
+fully-qualified name. A block used only for scoping
+(`m: { helper: 1 }.result`, or `m: { helper: 1 }.{ r: helper }`), at the top
+level or nested, and any block returned by a function, is documented without
+its contents.
+
+Only `:internal` hides a declaration, along with everything inside it. A
+declaration marked `:suppress` is left out of rendered output, but other
+code can use it, so it is documented and counted like any other.
+
+A doc string can begin with how to call the function, in backticks and
+followed by ` - `:
+
+```eu
+` "`scale(factor, x)` - multiply `x` by `factor`"
+scale(factor, x): x * factor
+```
+
+`eu doc` then shows `scale(factor, x)` once, as the heading. Without it, the
+heading comes from the definition.
+
+`--check` reports how many declarations have a doc string, and every doc
+string whose call does not fit the definition. It exits with 1 if there is
+such a doc string, and 0 otherwise, whatever the coverage. With
+`--output-dir` it writes nothing: it also compares the pages in the directory
+with those it would write, and exits with 1 if one is out of date, missing or
+not one of them, too.
+
+A file that does not parse is an error, and `eu doc` exits with 1.
 
 ### Options
 
 - `--format <md|json>` - Output format: `md` (Markdown, default) or `json` (JSON Schema)
 - `--prelude` - Generate documentation for the built-in prelude
-- `--check` - Report documentation coverage rather than generating docs
-- `--output-dir <DIR>` - Write categorised multi-file Markdown output to a directory
-  (implies `--prelude`)
+- `--check` - Report coverage, and signatures that differ from the definition,
+  rather than generating docs
+- `--output-dir <DIR>` - Write the prelude's reference pages to a directory
+  (implies `--prelude`). With `--check`, compare them instead
 
 ## Language Server Protocol
 
@@ -15153,7 +15351,7 @@ the session.
 | `eu test` | every test passed or was skipped | a test failed, or a file does not parse, repeats a name or mixes anaphora | no tests were found, or a file could not be read or has another error |
 | `eu check` | the files were checked | a file could not be checked, or `--strict` found a warning | |
 | `eu fmt` | the files were formatted, or need no formatting | with `--check`, a file would be reformatted | a file could not be read, parsed or written |
-| `eu doc` | the documentation was written | no file was named | a file could not be read |
+| `eu doc` | the documentation was written | no file was named, a file does not parse, or `--check` found a signature that differs or a page out of date | a file could not be read |
 | `eu error` | the code was explained | there is no such code | |
 | `eu lsp` | see [Language Server Protocol](#language-server-protocol) | | |
 
@@ -16728,7 +16926,7 @@ for the start of any block.
 | Declaration | `doc`, `export`, `target`, `format`, `verify`, `import`, `associates`, `precedence`, `type`, `type-def`, `result-def`, `deprecated`, `replaced-by`, `trace`, `monad`, `tag`, `embedding`, `blame`, `requires-io`, `example`, `see-also` |
 | Block or unit | `doc`, `import`, `parse-embed`, `types`, `tag` |
 | Block | `monad`: the namespace of a monadic block |
-| Unit | `prelude`, `requires`, `title`, `test-formats`, `test-shell`, `requires-io` |
+| Unit | `prelude`, `requires`, `title`, `test-formats`, `test-shell`, `requires-io`, and `doc-pages`, which only the prelude uses, for `eu doc` |
 
 Any other key is yours, and `eu` leaves it alone. It warns about:
 
@@ -17177,48 +17375,22 @@ z: home.'notes.txt'
 
 ## 2. Operator Precedence Table
 
-All values verified against `src/core/metadata.rs` (`named_precedence`)
-and `lib/prelude.eu` operator metadata.
+Every operator, from the tightest binding to the loosest, with its
+precedence and grouping, is in the
+[Operator Precedence Table](prelude/operators.md), which is generated from
+the prelude. Look an operator up there rather than guessing. What matters
+most:
 
-From highest (tightest) to lowest binding:
+- `.` and a call, `f(x)`, bind tightest (90), with `~`; no infix operator binds
+  more tightly.
+- Arithmetic is as usual: `^`, then `*` `/` `÷` `%`, then `+` `-`. Then
+  come comparison, equality, `&&` and `||`.
+- Catenation (`x f`) is **below all of those** (20): `x f + 1` is
+  `x (f + 1)`.
+- Below catenation are only `=>` (15), `@` (10), and metadata and
+  assertions such as `//=>` (5).
 
-| Prec | Name | Assoc | Operators | Description |
-|------|------|-------|-----------|-------------|
-| 95 | -- | prefix | `↑` | Head (tight prefix) |
-| 90 | lookup | left | `.` (built-in) | Property lookup |
-| 90 | lookup | left | `~` | Safe key lookup (null-propagating) |
-| 90 | call | left | (built-in) | Function call |
-| 88 | bool-unary | prefix | `!`, `¬` | Boolean negation |
-| 88 | bool-unary | postfix | `✓` | Not-null check (true if not null) |
-| 88 | -- | right/left | `∘`, `;` | Composition (actual prec 88 from prelude) |
-| 85 | exp | right | `^` | Power |
-| 85 | exp | left | `!!` (nth) | Indexing |
-| 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
-| 80 | prod | left | `∩` | Set intersection |
-| 75 | sum | left | `+`, `-` | Addition, subtraction |
-| 75 | sum | left | `∪`, `∖` | Set union, set difference (`a ∖ b` is `a` minus `b`; `∖` is U+2216, not `\`) |
-| 60 | shift | left | `≪`, `≫` | Shift left, shift right |
-| 55 | bitwise | left | `&`, `\|`, `⊕` | Bitwise AND, OR, exclusive OR |
-| 55 | -- | right | `‖` | List cons (prepend element) |
-| 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
-| 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
-| 45 | append | left | `++` | List concatenation |
-| 45 | append | left | `<<` | Deep merge |
-| 42 | map | left | `<$>` | Functor map |
-| 40 | eq | left | `=`, `!=` | Equality |
-| 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
-| 40 | eq | left | `∈`, `∉` | Set membership, non-membership |
-| 35 | bool-prod | left | `&&`, `∧` | Logical AND |
-| 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
-| 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |
-| 15 | clause | left | `=>`, `⇒` | Cond clause builder (`condition => result`) |
-| 10 | apply | left | `@` | Function application |
-| 5 | meta | left | `//`, `//<<`, `//=`, `//=>`, `//=?`, `//=?>`, `//!` | Metadata and assertions |
-
-**Named precedence levels** for use in operator metadata: `:lookup`,
-`:call`, `:bool-unary`, `:exp`, `:prod`, `:sum`, `:shift`, `:bitwise`,
-`:cmp`, `:append`, `:map`, `:eq`, `:bool-prod`, `:bool-sum`, `:cat`,
-`:apply`, `:meta`.
+The page also lists the names that `precedence:` accepts, such as `:sum`.
 
 **User-defined operators** default to left-associative, precedence 50
 (`:cmp` level). Set custom values via metadata:
@@ -18362,14 +18534,12 @@ normalise[" a", "b "]   # => ["a", "b"]
 
 `{` in a string starts an interpolation, in a doc string too. If the braces
 hold a name that is not in scope, the program fails with "unresolved
-variable". Otherwise it runs, but `eu doc` shows no text for the declaration,
-and nothing warns you. A doc string with doubled braces, `{{` and `}}`, is
-lost in the same way. Describe a block in words instead:
+variable". Double them, `{{` and `}}`, or describe the block in words:
 
 ```eu
-# WRONG — eu doc shows run-badly(opts) with no description
+# CORRECT — eu doc shows {stdin: s}
 ` "Provide options e.g. {{stdin: s}}"
-run-badly(opts): opts
+run-with(opts): opts
 
 # CORRECT — no braces
 ` "`run(opts)` - run with options, such as a block with a `stdin` field"
@@ -18644,7 +18814,7 @@ the values inside `e` stays.
 
 | Form | Description |
 |------|-------------|
-| `▶ v` | Print `v` to stderr and return it transparently. Prefix operator, precedence 85. |
+| `▶ v` | Print `v` to stderr and return it transparently. Prefix operator, precedence 50, so `▶ x + 1` traces `x + 1`. |
 | `v dbg{}` | Print `v` to stderr and return it transparently. |
 | `v dbg{label: "x"}` | Print `x: <repr>` to stderr and return `v` transparently. |
 
@@ -20292,43 +20462,17 @@ block.key
 
 ## Operator Precedence Table
 
-From highest to lowest binding:
-
-| Prec | Name | Assoc | Operators | Description |
-|------|------|-------|-----------|-------------|
-| 95 | -- | prefix | `↑` | Tight prefix (head) |
-| 90 | lookup | left | `.` | Field access / lookup |
-| 90 | lookup | left | `~` | Safe key lookup (null-propagating) |
-| 88 | bool-unary | prefix | `!`, `¬` | Boolean negation |
-| 88 | bool-unary | postfix | `✓` | Not-null check (true if not null) |
-| 88 | -- | right/left | `∘`, `;` | Composition (right-to-left, left-to-right) |
-| 85 | exp | right | `^` | Power |
-| 85 | exp | left | `!!` | Indexing (`xs !! 0`, arrays use list: `a !! [r,c]`) |
-| 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
-| 80 | prod | left | `∩` | Set intersection |
-| 75 | sum | left | `+`, `-` | Addition, subtraction |
-| 75 | sum | left | `∪`, `∖` | Set union, set difference (`∖` is U+2216, not `\`) |
-| 55 | -- | right | `‖` | List cons (prepend element) |
-| 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
-| 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
-| 45 | append | left | `++`, `<<` | List append, deep merge |
-| 42 | map | left | `<$>` | Functor map |
-| 40 | eq | left | `=`, `!=` | Equality |
-| 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
-| 40 | eq | left | `∈`, `∉` | Set membership, non-membership |
-| 35 | bool-prod | left | `&&`, `∧` | Logical AND |
-| 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
-| 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |
-| 15 | clause | left | `=>`, `⇒` | Cond clause builder (`condition => result`) |
-| 10 | apply | left | `@` | Function application |
-| 5 | meta | left | `//`, `//<<`, `//=`, `//=>`, `//=?`, `//=?>`, `//!` | Metadata / assertions |
+The [Operator Precedence Table](../reference/prelude/operators.md) lists
+every operator. From the tightest binding to the loosest, in short: `.` and
+calls, `^` and `!!`, `*` `/`, `+` `-`, comparison, `++` and `<<`, equality,
+`&&`, `||`, catenation, `=>`, `@`, metadata and assertions.
 
 **User-defined operators** default to left-associative, precedence 50.
 Set custom values via metadata: `` ` { precedence: 75 associates: :right } ``
 
-**Named precedence levels** for use in metadata: `lookup`, `call`,
-`bool-unary`, `exp`, `prod`, `sum`, `shift`, `bitwise`, `cmp`,
-`append`, `map`, `eq`, `bool-prod`, `bool-sum`, `cat`, `apply`, `meta`.
+A precedence can also be a
+[named level](../reference/prelude/operators.md#precedence-levels), such as
+`:sum`.
 
 ## Block Merge
 
@@ -20678,7 +20822,7 @@ eu file.eu --strict         # Evaluate, abort first if type warnings
 eu file.eu --suppress-type-warnings  # Evaluate, silence warnings
 eu doc file.eu              # Extract documentation (Markdown)
 eu doc --format json file.eu # Extract as JSON Schema
-eu doc --check file.eu      # Report documentation coverage
+eu doc --check file.eu      # Check coverage and signatures
 ```
 
 ## Type Checking
@@ -20778,28 +20922,9 @@ precedence (20)** — lower than all arithmetic, comparison and logical
 operators. This means infix operators bind more tightly than
 catenation, which can produce surprising parses.
 
-The precedence hierarchy (highest to lowest):
-
-| Precedence | Name        | Operators                      |
-|------------|-------------|--------------------------------|
-| 95         |             | `↑` (head prefix)              |
-| 90         | lookup/call | `.` (lookup), `f(x, y)`        |
-| 88         | bool-unary  | `!` (not)                      |
-| 85         | exp         | `^` (power)                    |
-| 80         | prod        | `*`, `/`, `÷`, `%`, `∩`        |
-| 75         | sum         | `+`, `-`, `∪`, `∖`             |
-| 60         | shift       | `≪`, `≫`                       |
-| 55         | bitwise     | `&`, `\|`, `⊕`                 |
-| 55         |             | `‖` (cons)                     |
-| 50         | cmp         | `<`, `>`, `<=`, `>=`, `⊆`, `⊇` |
-| 45         | append      | `++`, `<<`                     |
-| 40         | eq          | `=`, `!=`, `∈`, `∉`            |
-| 35         | bool-prod   | `∧` (and)                      |
-| 30         | bool-sum    | `∨` (or)                       |
-| 20         | cat         | catenation (juxtaposition)     |
-| 15         | clause      | `=>`, `⇒` (cond clause)        |
-| 10         | apply       | `@`                            |
-| 5          | meta        | `//`, `//=`, `//=>`, `//=?>`   |
+Only `=>` (15), `@` (10), and the metadata and assertion operators (5) bind
+more loosely. The [Operator Precedence
+Table](../reference/prelude/operators.md) lists every operator.
 
 ### Field Access vs Catenation
 

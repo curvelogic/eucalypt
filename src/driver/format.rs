@@ -134,6 +134,11 @@ fn report(name: &str, source: &str, error: FormatError) {
             .with_notes(vec!["this is a fault in eu fmt, not in the source".into()]),
         FormatError::Render(_) => Diagnostic::error().with_message(message),
     };
+    emit_diagnostic(&files, &diagnostic);
+}
+
+/// Print a diagnostic to stderr, in colour only if that is a terminal.
+pub(super) fn emit_diagnostic(files: &SimpleFiles<String, String>, diagnostic: &Diagnostic<usize>) {
     // Editors read this from a pipe
     let colour = if io::stderr().is_terminal() {
         ColorChoice::Auto
@@ -142,8 +147,8 @@ fn report(name: &str, source: &str, error: FormatError) {
     };
     let writer = StandardStream::stderr(colour);
     let config = codespan_reporting::term::Config::default();
-    if emit(&mut writer.lock(), &config, &files, &diagnostic).is_err() {
-        eprintln!("Error formatting {name}: {}", diagnostic.message);
+    if emit(&mut writer.lock(), &config, files, diagnostic).is_err() {
+        eprintln!("{}", diagnostic.message);
     }
 }
 

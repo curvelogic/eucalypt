@@ -9,6 +9,7 @@
 //! 3. lsp-context file declarations
 //! 4. Prelude declarations
 
+use crate::driver::doc::{extract_visibility, DocVisibility};
 use crate::syntax::rowan::ast::{
     AstToken, Block, Declaration, DeclarationKind, Element, HasSoup, NormalIdentifier, Unit,
 };
@@ -447,7 +448,19 @@ pub fn prelude_symbols(prelude_uri: &Url) -> SymbolTable {
     let unit = parse.tree();
 
     let mut table = SymbolTable::new();
-    table.add_from_unit(&unit, &prelude_source, prelude_uri, SymbolSource::Prelude);
+    let lines = &LineIndex::new(&prelude_source);
+    for decl in unit.declarations() {
+        // A program cannot use the prelude's internal names, so it is not
+        // offered them
+        if extract_visibility(&decl) == DocVisibility::Internal {
+            continue;
+        }
+        if let Some(sym) =
+            symbol_from_declaration(&decl, lines, prelude_uri, &SymbolSource::Prelude)
+        {
+            table.add(sym);
+        }
+    }
     table
 }
 
@@ -634,6 +647,11 @@ mod tests {
 
         let filter = table.lookup("filter");
         assert!(!filter.is_empty(), "prelude should contain 'filter'");
+
+        // but not what is internal to it
+        for name in ["_block", "__take"] {
+            assert!(table.lookup(name).is_empty(), "{name} is internal");
+        }
     }
 
     #[test]

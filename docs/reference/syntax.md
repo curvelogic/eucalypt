@@ -43,7 +43,7 @@ Eucalypt has two types of names:
 - operator names, which are largely symbolic (e.g. `&&&`, `∧`, `-+-|`,
   `⊚`) and are used to name operators
 
-See [Operator Precedence Table](operators-and-identifiers.md) for more.
+See [Operators and Identifiers](operators-and-identifiers.md) for more.
 
 ## The block DSL
 

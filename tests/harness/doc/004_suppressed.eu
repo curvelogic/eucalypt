@@ -1,0 +1,14 @@
+` { doc: "Takes a block such as {{stdin: s}}." export: :suppress }
+quiet(x): x
+
+` { doc: "Pair them." export: :suppress }
+(x <+> y): [x, y]
+
+` :suppress
+(¿ x): x
+
+` { doc: "Not for others: hidden." export: :internal }
+hidden-helper: 1
+
+` "Plain."
+plain: hidden-helper

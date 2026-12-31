@@ -1,1193 +1,584 @@
-//! Multi-file categorised prelude reference generation.
+//! The prelude reference: a page for each group of functions, a table of the
+//! operators by precedence, and an index.
 //!
-//! Flattens `DocEntry` trees into table-friendly `FlatEntry` values,
-//! groups them by category, and renders per-category markdown pages
-//! with supplement files and an index page.
+//! The prelude itself says what goes where. The `doc-pages` list in its unit
+//! metadata names the pages and the sections of each, in order, and the `##`
+//! heading above a declaration names its section. Nothing here knows the name
+//! of a page, a section or a function.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
+use super::extract::{
+    block_value, collapse_whitespace, extract_block_text, metadata_unit_block, DocEntry, DocKind,
+    OperatorInfo, OperatorPosition,
+};
+use super::signature::{capitalised, doc_signature, usage};
+use crate::core::metadata::{
+    CALL_PRECEDENCE, CATENATION_PRECEDENCE, DEFAULT_PRECEDENCE, LOOKUP_PRECEDENCE,
+    PRECEDENCE_LEVELS,
+};
+use crate::core::metadata_keys as keys;
 use crate::driver::error::EucalyptError;
+use crate::syntax::rowan::ast::{self, Unit};
 
-use super::extract::{DocEntry, DocKind, DocVisibility};
+// ── Layout ───────────────────────────────────────────────────────────────────
 
-// ── Flat entry model ─────────────────────────────────────────────────────────
-
-/// A flat representation of a prelude entry, analogous to the Python script's
-/// `PreludeEntry`, used for category-based multi-file output.
-#[derive(Debug, Clone)]
-struct FlatEntry {
-    /// Short name (without namespace prefix).
+/// A page of the reference, as `doc-pages` in the unit metadata describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    /// The name of its file, without `.md`
     name: String,
-    /// The display signature: `ns.name(args)` or `(l op r)`.
-    signature: String,
-    /// Doc string (already stripped of leading signature prefixes).
-    description: String,
-    /// Section heading from `##` comments in the source.
-    section: String,
-    /// Namespace (e.g. `"str"`, `"io"`, `"set"`), empty for top-level.
-    namespace: String,
-    /// Whether this is an operator definition.
-    is_operator: bool,
-    /// Whether the entry is suppressed from output.
-    is_suppressed: bool,
+    title: String,
+    /// What the index says of it
+    about: String,
+    /// The headings of its sections, in order
+    sections: Vec<String>,
 }
 
-// Namespaces are detected dynamically: any entry with children is treated
-// as a namespace block. No hard-coded list needed.
-
-// ── Category mapping ─────────────────────────────────────────────────────────
-
-/// Map `##` section headings to category slugs.
-fn section_to_category(section: &str) -> Option<&'static str> {
-    match section {
-        "Prelude versioning and run metadata" => Some("io"),
-        "Random number generation" => Some("random"),
-        "Error / debug support" => Some("booleans"),
-        "Essentials" => Some("booleans"),
-        "List basics" => Some("lists"),
-        "Blocks / merge" => Some("blocks"),
-        "Deep find — recursive key search" => Some("blocks"),
-        "Deep query — pattern-based data querying" => Some("blocks"),
-        "Boolean" => Some("booleans"),
-        "Polymorphic equality" => Some("booleans"),
-        "Arithmetic" => Some("numbers"),
-        "Text and regexes" => Some("strings"),
-        "Combinators" => Some("combinators"),
-        "Sets" => Some("sets"),
-        "Vecs (O(1) indexed access)" => Some("arrays"),
-        "N-dimensional arrays (tensors)" => Some("arrays"),
-        "Graph algorithms" => Some("graphs"),
-        "Linear algebra" => Some("linalg"),
-        // Single-`#` sections (stored in `section` field after Python script compat)
-        "Utilities" => Some("combinators"),
-        "Metadata basics" => Some("metadata"),
-        "List library functions, maps and folds" => Some("lists"),
-        "Block library functions" => Some("blocks"),
-        "By property alteration of blocks" => Some("blocks"),
-        _ => None,
-    }
-}
-
-/// Map namespace names to category slugs.
-fn namespace_to_category(ns: &str) -> &'static str {
-    match ns {
-        "eu" => "io",
-        "io" => "io",
-        "str" => "strings",
-        "ch" => "strings",
-        "cal" => "calendar",
-        "set" => "sets",
-        "dict" => "dicts",
-        "assertions" => "metadata",
-        "random" => "random",
-        "vec" | "arr" => "arrays",
-        "graph" => "graphs",
-        "linalg" => "linalg",
-        "bit" => "bits",
-        _ => "io",
-    }
-}
-
-// ── Flattening ───────────────────────────────────────────────────────────────
-
-/// Collected documentation for namespace blocks, keyed by namespace name.
-///
-/// When `flatten_entries` expands a namespace block, the namespace's own
-/// docstring is stored here so it can be rendered as a section intro in
-/// category pages.
-type NamespaceDocs = HashMap<String, String>;
-
-/// Flatten `DocEntry` trees into `FlatEntry` values with namespace context.
-///
-/// Top-level entries with children (namespace blocks) are expanded.
-/// Namespace-level docstrings are collected into `ns_docs` so they can be
-/// rendered as introductory text in category pages.
-fn flatten_entries(entries: &[DocEntry]) -> (Vec<FlatEntry>, NamespaceDocs) {
-    let mut flat: Vec<FlatEntry> = Vec::new();
-    let mut ns_docs: NamespaceDocs = HashMap::new();
-
-    for entry in entries {
-        let ns = entry.namespace.as_deref().unwrap_or("").to_string();
-        let is_ns_block = !entry.children.is_empty();
-
-        if is_ns_block {
-            // An `:internal` namespace is hidden with everything in it. A
-            // `:suppress` one only keeps its block out of rendered output;
-            // its members are importable, so they are published.
-            if entry.visibility == DocVisibility::Internal {
-                continue;
-            }
-            // Preserve the namespace's own docstring
-            if let Some(ref doc) = entry.doc {
-                if !doc.is_empty() {
-                    ns_docs.insert(entry.name.clone(), doc.clone());
-                }
-            }
-            flatten_members(&entry.children, &entry.name, &mut flat, &mut ns_docs);
-        } else {
-            let fe = flat_entry_from_doc_entry(entry, &ns);
-            flat.push(fe);
-        }
-    }
-
-    (flat, ns_docs)
-}
-
-/// Flatten the members of namespace `ns`, at every depth. A member that is
-/// itself a namespace block gets its own row, and its public members follow
-/// under its dotted path; a non-public member hides everything inside it.
-fn flatten_members(
-    children: &[DocEntry],
-    ns: &str,
-    flat: &mut Vec<FlatEntry>,
-    ns_docs: &mut NamespaceDocs,
-) {
-    for child in children {
-        let child_ns = child.namespace.as_deref().unwrap_or(ns).to_string();
-        flat.push(flat_entry_from_doc_entry(child, &child_ns));
-        if child.children.is_empty() || !child.is_public() {
-            continue;
-        }
-        let inner = child.qualified_name();
-        if let Some(ref doc) = child.doc {
-            if !doc.is_empty() {
-                ns_docs.insert(inner.clone(), doc.clone());
-            }
-        }
-        flatten_members(&child.children, &inner, flat, ns_docs);
-    }
-}
-
-/// Build a `FlatEntry` from a `DocEntry` with resolved namespace.
-fn flat_entry_from_doc_entry(entry: &DocEntry, namespace: &str) -> FlatEntry {
-    let is_operator = matches!(&entry.kind, DocKind::Operator { .. });
-
-    // Build the signature string
-    let signature = if is_operator {
-        match &entry.kind {
-            DocKind::Operator { fixity } => match fixity.as_str() {
-                "binary" => format!("({} {} {})", "l", entry.name, "r"),
-                "prefix" => format!("({} {})", entry.name, "x"),
-                "postfix" => format!("({} {})", "x", entry.name),
-                _ => entry.name.clone(),
-            },
-            _ => entry.name.clone(),
-        }
-    } else {
-        let base = match &entry.kind {
-            DocKind::Function { params } if !params.is_empty() => {
-                format!("{}({})", entry.name, params.join(", "))
-            }
-            _ => entry.name.clone(),
-        };
-        if !namespace.is_empty()
-            && namespace != "assertions"
-            && namespace != "_block"
-            && !is_operator
-        {
-            format!("{namespace}.{base}")
-        } else {
-            base
-        }
+/// Read the `doc-pages` list from a unit's metadata.
+pub fn extract_pages(unit: &Unit) -> Result<Vec<Page>, String> {
+    let list = metadata_unit_block(unit)
+        .and_then(|block| block_value(&block, keys::DOC_PAGES.name))
+        .and_then(|soup| soup.unwrapped_singleton());
+    let Some(ast::Element::List(list)) = list else {
+        return Err("the unit metadata has no `doc-pages` list".to_string());
     };
-
-    let description = format_description_for_table(entry.doc.as_deref().unwrap_or(""));
-
-    let section = entry.section.as_deref().unwrap_or("").to_string();
-
-    FlatEntry {
-        name: entry.name.clone(),
-        signature,
-        description,
-        section,
-        namespace: namespace.to_string(),
-        is_operator,
-        is_suppressed: !matches!(entry.visibility, DocVisibility::Normal),
-    }
+    list.items()
+        .map(|item| {
+            let Some(ast::Element::Block(block)) = item.unwrapped_singleton() else {
+                return Err("`doc-pages` has an item that is not a block".to_string());
+            };
+            let text = |key: &str| {
+                extract_block_text(&block, key)
+                    .ok_or_else(|| format!("a page in `doc-pages` has no `{key}`"))
+            };
+            let sections = match block_value(&block, "sections")
+                .and_then(|soup| soup.unwrapped_singleton())
+            {
+                Some(ast::Element::List(list)) => list
+                    .items()
+                    .filter_map(|item| {
+                        crate::core::desugar::literal::written_text(&item.unwrapped_singleton()?)
+                    })
+                    .collect(),
+                _ => return Err("a page in `doc-pages` has no `sections` list".to_string()),
+            };
+            Ok(Page {
+                name: text("page")?,
+                title: text("title")?,
+                about: text("about")?,
+                sections,
+            })
+        })
+        .collect()
 }
 
-// ── Description formatting ───────────────────────────────────────────────────
+/// A binding of the prelude with the section it belongs to.
+struct Row<'a> {
+    entry: &'a DocEntry,
+    section: &'a str,
+}
 
-/// Strip leading signature prefixes from a doc string, as the Python script does.
-///
-/// Converts the raw doc string into a table-cell description, removing
-/// prefixes like `` `name(args)` — `` or `name(args) - `, capitalising
-/// the first letter, and stripping trailing periods.
-fn format_description_for_table(doc: &str) -> String {
-    if doc.is_empty() {
-        return String::new();
-    }
-
-    let mut s = doc.to_string();
-
-    // Strip single leading backtick if unmatched
-    if s.starts_with('`') && s.chars().filter(|&c| c == '`').count() % 2 == 1 {
-        s = s[1..].trim_start().to_string();
-    }
-
-    // Strip backtick-quoted signature prefix: `name(args)` - description
-    let backtick_prefix = regex_strip_backtick_prefix(&s);
-    if !backtick_prefix.is_empty() {
-        s = backtick_prefix;
-    } else {
-        // Strip plain signature prefix: name(args) - description or (l op r) - description
-        let plain_prefix = regex_strip_plain_prefix(&s);
-        if !plain_prefix.is_empty() {
-            s = plain_prefix;
+/// Every documented binding at any depth. A namespace at the top level is
+/// introduced by its doc string and has no row of its own; a block within it
+/// has a row and is followed by its members.
+fn rows(entries: &[DocEntry]) -> Vec<Row<'_>> {
+    fn members<'a>(children: &'a [DocEntry], section: &'a str, rows: &mut Vec<Row<'a>>) {
+        for entry in children.iter().filter(|entry| entry.is_public()) {
+            rows.push(Row { entry, section });
+            members(&entry.children, section, rows);
         }
     }
-
-    // Strip trailing unmatched backtick
-    if s.ends_with('`') && s.chars().filter(|&c| c == '`').count() % 2 == 1 {
-        s = s[..s.len() - 1].trim_end().to_string();
-    }
-
-    // Capitalise first letter
-    if let Some(first) = s.chars().next() {
-        if first.is_lowercase() {
-            let mut chars = s.chars();
-            chars.next();
-            s = first.to_uppercase().to_string() + chars.as_str();
+    let mut rows = Vec::new();
+    for entry in entries.iter().filter(|entry| entry.is_public()) {
+        let section = entry.section.as_deref().unwrap_or_default();
+        if entry.children.is_empty() {
+            rows.push(Row { entry, section });
+        } else {
+            members(&entry.children, section, &mut rows);
         }
     }
-
-    // Escape pipe characters for markdown tables
-    s = s.replace('|', "\\|");
-
-    // Strip trailing period
-    s = s.trim_end_matches('.').to_string();
-
-    s
+    rows
 }
 
-/// Strip a leading dash separator (`-`, `—`, `–`) from a string, returning
-/// the remainder.  Returns `None` if the string does not start with a dash.
-///
-/// This handles multi-byte em-dash (U+2014) and en-dash (U+2013) correctly
-/// by advancing past the full character rather than a single byte.
-fn strip_dash_prefix(s: &str) -> Option<&str> {
-    let mut chars = s.chars();
-    match chars.next()? {
-        '-' | '\u{2014}' | '\u{2013}' => Some(chars.as_str()),
-        _ => None,
-    }
-}
-
-/// Strip a backtick-quoted signature prefix, e.g. `` `name(args)` — text ``.
-fn regex_strip_backtick_prefix(s: &str) -> String {
-    // Pattern: `something` followed by [ -—–] and space
-    if !s.starts_with('`') {
-        return String::new();
-    }
-    let rest = &s[1..];
-    if let Some(close) = rest.find('`') {
-        let after = &rest[close + 1..].trim_start();
-        if let Some(after) = strip_dash_prefix(after) {
-            return after.trim_start().to_string();
-        }
-    }
-    String::new()
-}
-
-/// Strip a plain name/operator signature prefix, e.g. `name(args) - text`.
-fn regex_strip_plain_prefix(s: &str) -> String {
-    // Try operator prefix: (l op r) - text
-    if s.starts_with('(') {
-        if let Some(close) = s.find(')') {
-            let after = s[close + 1..].trim_start();
-            if let Some(after) = strip_dash_prefix(after) {
-                let after = after.trim_start();
-                return after.to_string();
+/// The faults in how the prelude's declarations are laid out on pages.
+pub fn layout_faults(entries: &[DocEntry], pages: &[Page]) -> Vec<String> {
+    let rows = rows(entries);
+    let used: HashSet<&str> = rows.iter().map(|row| row.section).collect();
+    let mut faults = Vec::new();
+    let mut listed: HashSet<&str> = HashSet::new();
+    for page in pages {
+        for section in &page.sections {
+            if !listed.insert(section) {
+                faults.push(format!("section \"{section}\" is listed twice"));
+            }
+            if !used.contains(section.as_str()) {
+                faults.push(format!(
+                    "section \"{section}\" of page `{}` has no declarations",
+                    page.name
+                ));
             }
         }
-        return String::new();
     }
-
-    // Try name prefix: name or name(args) followed by - or — or –
-    let chars: Vec<char> = s.chars().collect();
-    let mut i = 0;
-
-    // Consume optional leading quote
-    if i < chars.len() && chars[i] == '\'' {
-        i += 1;
-    }
-
-    // Consume name characters (letters, digits, ?, !, -, ., ,)
-    while i < chars.len()
-        && (chars[i].is_alphanumeric()
-            || matches!(
-                chars[i],
-                '?' | '!' | '-' | '_' | '.' | ',' | '∅' | '∸' | '¬' | '↑'
-            ))
-    {
-        i += 1;
-    }
-
-    if i == 0 {
-        return String::new();
-    }
-
-    // Consume optional args: (...)
-    if i < chars.len() && chars[i] == '(' {
-        while i < chars.len() && chars[i] != ')' {
-            i += 1;
-        }
-        if i < chars.len() {
-            i += 1; // consume ')'
+    let mut reported: HashSet<&str> = HashSet::new();
+    for row in &rows {
+        if !listed.contains(row.section) && reported.insert(row.section) {
+            faults.push(format!(
+                "`{}` is under the heading \"{}\", which no page in `doc-pages` lists",
+                row.entry.qualified_name(),
+                row.section
+            ));
         }
     }
-
-    // Consume optional trailing backtick
-    if i < chars.len() && chars[i] == '`' {
-        i += 1;
-    }
-
-    // Skip whitespace
-    while i < chars.len() && chars[i] == ' ' {
-        i += 1;
-    }
-
-    // Require a dash separator
-    if i < chars.len() && matches!(chars[i], '-' | '\u{2014}' | '\u{2013}') {
-        i += 1;
-        // Skip whitespace after dash
-        while i < chars.len() && chars[i] == ' ' {
-            i += 1;
-        }
-        return chars[i..].iter().collect();
-    }
-
-    String::new()
+    faults
 }
 
-// ── Category / section configuration ─────────────────────────────────────────
+// ── Tables ───────────────────────────────────────────────────────────────────
 
-/// The outermost namespace of a dotted path (`eu` for `eu.prelude`). A
-/// nested namespace files with, and is sectioned with, its outermost one.
-fn outer_ns(ns: &str) -> &str {
-    ns.split('.').next().unwrap_or_default()
+/// The doc string as a table cell: without its signature or its final full
+/// stop, and on one line.
+fn description(entry: &DocEntry) -> String {
+    let doc = entry.doc.as_deref().unwrap_or_default();
+    let text = collapse_whitespace(doc_signature(entry).map_or(doc, |s| s.rest));
+    let text = capitalised(&text);
+    let text = match text.strip_suffix('.') {
+        Some(rest) if !rest.ends_with("etc") => rest,
+        _ => &text,
+    };
+    escape_cell(text)
 }
 
-/// Determine the category slug for a flat entry.
-fn entry_category(entry: &FlatEntry) -> &'static str {
-    if !entry.namespace.is_empty() {
-        namespace_to_category(outer_ns(&entry.namespace))
-    } else if entry.name.starts_with("par-") {
-        // The par-* block's `##` heading comment spans many lines, so the
-        // section heading is not a reliable key; match by name instead.
-        "parallel"
-    } else if let Some(cat) = section_to_category(&entry.section) {
-        cat
-    } else {
-        "io" // fallback
-    }
+/// A pipe ends a table cell, in code too.
+fn escape_cell(text: &str) -> String {
+    text.replace('|', "\\|")
 }
 
-/// Group flat entries by category slug.
-fn group_by_category(entries: &[FlatEntry]) -> HashMap<&'static str, Vec<&FlatEntry>> {
-    let mut map: HashMap<&'static str, Vec<&FlatEntry>> = HashMap::new();
-    for entry in entries {
-        let cat = entry_category(entry);
-        map.entry(cat).or_default().push(entry);
-    }
-    map
-}
-
-/// Load a supplement file, returning its trimmed content or an empty string.
-fn load_supplement(category: &str, slug: &str, supplements_dir: &Path) -> String {
-    let path = supplements_dir.join(category).join(format!("{slug}.md"));
-    if path.exists() {
-        fs::read_to_string(&path)
-            .unwrap_or_default()
-            .trim()
-            .to_string()
-    } else {
-        String::new()
-    }
-}
-
-/// Convert a section display name to a slug for supplement lookups.
-fn section_slug(display: &str) -> String {
-    let mut slug = String::new();
-    for c in display.chars() {
-        if c.is_ascii_alphanumeric() {
-            slug.push(c.to_ascii_lowercase());
-        } else if !slug.ends_with('-') {
-            slug.push('-');
-        }
-    }
-    slug.trim_matches('-').to_string()
-}
-
-/// Generate a markdown table from a slice of flat entries.
-fn generate_table(entries: &[&FlatEntry]) -> String {
-    if entries.is_empty() {
-        return String::new();
-    }
+fn table(rows: &[&Row<'_>]) -> String {
     let mut lines = vec![
         "| Function | Description |".to_string(),
         "|----------|-------------|".to_string(),
     ];
-    for entry in entries {
-        let sig = entry.signature.replace('|', "\\|");
-        // A table row must stay on one line: collapse any line breaks.
-        let desc = entry
-            .description
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        lines.push(format!("| `{sig}` | {desc} |"));
+    for row in rows {
+        let entry = row.entry;
+        let form = match (&entry.kind, &entry.namespace) {
+            (DocKind::Operator(op), _) => op.form.clone(),
+            (DocKind::Brackets, _) | (_, None) => usage(entry),
+            (_, Some(namespace)) => format!("{namespace}.{}", usage(entry)),
+        };
+        lines.push(format!(
+            "| `{}` | {} |",
+            escape_cell(&form),
+            description(entry)
+        ));
     }
     lines.join("\n")
 }
 
-/// Configuration for sections within a category page.
-enum SectionSource<'a> {
-    /// Entries whose `section` field matches one of these source headings.
-    BySection(&'a [&'a str]),
-    /// Entries whose name appears in this set.
-    ByName(&'a [&'a str]),
-    /// Entries matching a custom predicate (stored as a function).
-    Filter(fn(&FlatEntry) -> bool),
-    /// All entries in the category.
-    All,
+// ── Pages ────────────────────────────────────────────────────────────────────
+
+/// The hand-written text for a place on a page, if there is any.
+fn supplement(page: &str, slug: &str, dir: &Path) -> Option<String> {
+    let text = fs::read_to_string(dir.join(page).join(format!("{slug}.md"))).ok()?;
+    // A checkout on Windows may have changed the line endings
+    let text = text.replace("\r\n", "\n");
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
 }
 
-struct SectionConfig<'a> {
-    display: &'a str,
-    source: SectionSource<'a>,
-}
-
-/// Select entries for a section from the category's entry pool.
-fn entries_for_section<'e>(
-    all: &[&'e FlatEntry],
-    source: &SectionSource<'_>,
-) -> Vec<&'e FlatEntry> {
-    match source {
-        SectionSource::BySection(sections) => all
-            .iter()
-            .copied()
-            .filter(|e| sections.contains(&e.section.as_str()))
-            .collect(),
-        SectionSource::ByName(names) => all
-            .iter()
-            .copied()
-            .filter(|e| names.contains(&e.name.as_str()))
-            .collect(),
-        SectionSource::Filter(f) => all.iter().copied().filter(|e| f(e)).collect(),
-        SectionSource::All => all.to_vec(),
-    }
-}
-
-// ── Category page data ───────────────────────────────────────────────────────
-
-/// Build the section configuration for a given category.
-///
-/// Returns `(title, sections)` or `None` for unknown categories.
-fn category_sections(category: &str) -> Option<(&'static str, Vec<SectionConfig<'static>>)> {
-    Some(match category {
-        "lists" => (
-            "Lists",
-            vec![
-                SectionConfig {
-                    display: "Basic Operations",
-                    source: SectionSource::BySection(&["List basics"]),
-                },
-                SectionConfig {
-                    display: "List Construction",
-                    source: SectionSource::ByName(&[
-                        "repeat",
-                        "ints-from",
-                        "range",
-                        "cycle",
-                        "iterate",
-                        "nil",
-                    ]),
-                },
-                SectionConfig {
-                    display: "Transformations",
-                    source: SectionSource::ByName(&[
-                        "map",
-                        "<$>",
-                        "map2",
-                        "filter",
-                        "remove",
-                        "reverse",
-                        "take",
-                        "drop",
-                        "take-while",
-                        "take-until",
-                        "drop-while",
-                        "drop-until",
-                        "cross",
-                    ]),
-                },
-                SectionConfig {
-                    display: "Combining Lists",
-                    source: SectionSource::ByName(&[
-                        "append",
-                        "++",
-                        "prepend",
-                        "concat",
-                        "mapcat",
-                        "zip",
-                        "zip-with",
-                        "zip-apply",
-                    ]),
-                },
-                SectionConfig {
-                    display: "Splitting Lists",
-                    source: SectionSource::ByName(&[
-                        "split-at",
-                        "split-after",
-                        "split-when",
-                        "window",
-                        "partition",
-                        "discriminate",
-                    ]),
-                },
-                SectionConfig {
-                    display: "Folds and Scans",
-                    source: SectionSource::ByName(&[
-                        "foldl",
-                        "foldl-strict",
-                        "foldr",
-                        "scanl",
-                        "scanr",
-                    ]),
-                },
-                SectionConfig {
-                    display: "Predicates",
-                    source: SectionSource::ByName(&["all", "all-true?", "any", "any-true?"]),
-                },
-                SectionConfig {
-                    display: "Sorting",
-                    source: SectionSource::ByName(&[
-                        "qsort",
-                        "sort-nums",
-                        "sort-strs",
-                        "sort-zdts",
-                        "sort-by",
-                        "sort-by-num",
-                        "sort-by-str",
-                        "sort-by-zdt",
-                        "group-by",
-                    ]),
-                },
-                SectionConfig {
-                    display: "Other",
-                    source: SectionSource::ByName(&[
-                        "over-sliding-pairs",
-                        "differences",
-                        "count",
-                        "last",
-                        "nth",
-                        "!!",
-                    ]),
-                },
-            ],
-        ),
-        "blocks" => (
-            "Blocks",
-            vec![
-                SectionConfig {
-                    display: "Block Construction and Merging",
-                    source: SectionSource::BySection(&["Blocks / merge"]),
-                },
-                SectionConfig {
-                    display: "Block Utilities",
-                    source: SectionSource::BySection(&["Block library functions"]),
-                },
-                SectionConfig {
-                    display: "Block Alteration",
-                    source: SectionSource::BySection(&["By property alteration of blocks"]),
-                },
-                SectionConfig {
-                    display: "Deep Find and Query",
-                    source: SectionSource::BySection(&[
-                        "Deep find — recursive key search",
-                        "Deep query — pattern-based data querying",
-                    ]),
-                },
-            ],
-        ),
-        "strings" => (
-            "Strings",
-            vec![
-                SectionConfig {
-                    display: "String Processing",
-                    source: SectionSource::Filter(|e| outer_ns(&e.namespace) == "str"),
-                },
-                SectionConfig {
-                    display: "Character Constants",
-                    source: SectionSource::Filter(|e| outer_ns(&e.namespace) == "ch"),
-                },
-            ],
-        ),
-        "numbers" => (
-            "Numbers and Arithmetic",
-            vec![
-                SectionConfig {
-                    display: "Arithmetic Operators",
-                    source: SectionSource::Filter(|e| e.is_operator),
-                },
-                SectionConfig {
-                    display: "Numeric Functions",
-                    source: SectionSource::Filter(|e| !e.is_operator),
-                },
-            ],
-        ),
-        "booleans" => (
-            "Booleans and Comparison",
-            vec![
-                SectionConfig {
-                    display: "Essentials",
-                    source: SectionSource::BySection(&["Essentials"]),
-                },
-                SectionConfig {
-                    display: "Error and Debug Support",
-                    source: SectionSource::BySection(&["Error / debug support"]),
-                },
-                SectionConfig {
-                    display: "Boolean Logic",
-                    source: SectionSource::BySection(&["Boolean"]),
-                },
-                SectionConfig {
-                    display: "Equality and Comparison",
-                    source: SectionSource::BySection(&["Polymorphic equality"]),
-                },
-            ],
-        ),
-        "combinators" => (
-            "Combinators",
-            vec![
-                SectionConfig {
-                    display: "Combinators",
-                    source: SectionSource::BySection(&["Combinators"]),
-                },
-                SectionConfig {
-                    display: "Utilities",
-                    source: SectionSource::BySection(&["Utilities"]),
-                },
-            ],
-        ),
-        "calendar" => (
-            "Calendar",
-            vec![SectionConfig {
-                display: "Date and Time Functions",
-                source: SectionSource::All,
-            }],
-        ),
-        "sets" => (
-            "Sets",
-            vec![SectionConfig {
-                display: "Set Operations",
-                source: SectionSource::All,
-            }],
-        ),
-        "arrays" => (
-            "Vecs and Arrays",
-            vec![
-                SectionConfig {
-                    display: "Vecs",
-                    source: SectionSource::Filter(|e| outer_ns(&e.namespace) == "vec"),
-                },
-                SectionConfig {
-                    display: "N-dimensional Arrays",
-                    source: SectionSource::All,
-                },
-            ],
-        ),
-        "graphs" => (
-            "Graph Algorithms",
-            vec![SectionConfig {
-                display: "Graph Functions",
-                source: SectionSource::All,
-            }],
-        ),
-        "linalg" => (
-            "Linear Algebra (experimental)",
-            vec![SectionConfig {
-                display: "Linear Algebra Functions",
-                source: SectionSource::All,
-            }],
-        ),
-        "bits" => (
-            "Bitwise Operations",
-            vec![SectionConfig {
-                display: "Bit Functions",
-                source: SectionSource::All,
-            }],
-        ),
-        "parallel" => (
-            "Process Parallelism",
-            vec![SectionConfig {
-                display: "Parallel Combinators",
-                source: SectionSource::All,
-            }],
-        ),
-        "dicts" => (
-            "Dicts",
-            vec![SectionConfig {
-                display: "Dict Operations",
-                source: SectionSource::All,
-            }],
-        ),
-        "random" => (
-            "Random Numbers",
-            vec![SectionConfig {
-                display: "Random Number Generation",
-                source: SectionSource::All,
-            }],
-        ),
-        "metadata" => (
-            "Metadata",
-            vec![
-                SectionConfig {
-                    display: "Metadata Basics",
-                    source: SectionSource::BySection(&["Metadata basics"]),
-                },
-                SectionConfig {
-                    display: "Assertions",
-                    source: SectionSource::Filter(|e| {
-                        outer_ns(&e.namespace) == "assertions" || e.name.starts_with("//")
-                    }),
-                },
-            ],
-        ),
-        "io" => (
-            "IO",
-            vec![
-                SectionConfig {
-                    display: "Prelude Versioning",
-                    source: SectionSource::Filter(|e| outer_ns(&e.namespace) == "eu"),
-                },
-                SectionConfig {
-                    display: "IO Functions",
-                    source: SectionSource::Filter(|e| outer_ns(&e.namespace) == "io"),
-                },
-            ],
-        ),
-        _ => return None,
-    })
-}
-
-// ── Page generation ──────────────────────────────────────────────────────────
-
-/// Generate a complete markdown page for one category.
-fn generate_category_page(
-    category: &str,
-    all_entries: &[&FlatEntry],
-    supplements_dir: &Path,
-    ns_docs: &NamespaceDocs,
-) -> String {
-    let (title, sections) = match category_sections(category) {
-        Some(cs) => cs,
-        None => return String::new(),
-    };
-
-    let mut parts: Vec<String> = vec![format!("# {title}")];
-
-    // Top-level supplement (preamble)
-    let top_supp = load_supplement(category, "top", supplements_dir);
-    if !top_supp.is_empty() {
-        parts.push(String::new());
-        parts.push(top_supp);
-    }
-
-    // Track which entries have been used (by index in all_entries)
-    let mut used: HashSet<usize> = HashSet::new();
-
-    for section_cfg in &sections {
-        let mut candidates = entries_for_section(all_entries, &section_cfg.source);
-
-        // Filter to public entries only
-        candidates.retain(|e| !e.is_suppressed);
-
-        // Deduplicate and track usage by index (not pointer)
-        // Keyed by namespace and name, so a nested member is not dropped
-        // for sharing its short name with another namespace's member.
-        let mut seen_names: HashSet<(&str, &str)> = HashSet::new();
-        let mut unique: Vec<&FlatEntry> = Vec::new();
-        for e in candidates {
-            let idx = entry_index(all_entries, e);
-            if !used.contains(&idx) && seen_names.insert((&e.namespace, &e.name)) {
-                used.insert(idx);
-                unique.push(e);
-            }
-        }
-
-        let slug = section_slug(section_cfg.display);
-        let supp = load_supplement(category, &slug, supplements_dir);
-
-        if unique.is_empty() && supp.is_empty() {
-            continue;
-        }
-
-        parts.push(String::new());
-        parts.push(format!("## {}", section_cfg.display));
-        parts.push(String::new());
-
-        // If all entries in this section share a single namespace that has
-        // a docstring, render it as a section introduction.
-        if !unique.is_empty() {
-            let first_ns = outer_ns(&unique[0].namespace);
-            if !first_ns.is_empty() && unique.iter().all(|e| outer_ns(&e.namespace) == first_ns) {
-                if let Some(ns_doc) = ns_docs.get(first_ns) {
-                    parts.push(format!("> {ns_doc}"));
-                    parts.push(String::new());
-                }
-            }
-        }
-
-        if !unique.is_empty() {
-            parts.push(generate_table(&unique));
-        }
-
-        if !supp.is_empty() {
-            if !unique.is_empty() {
-                parts.push(String::new());
-            }
-            parts.push(supp);
+/// The supplements in `dir` that no page takes in, as when a section has
+/// been renamed.
+pub fn unused_supplements(pages: &[Page], dir: &Path) -> Vec<String> {
+    let mut used: HashSet<String> = ["index/footer", "operators/top", "operators/default"]
+        .map(str::to_string)
+        .into();
+    for page in pages {
+        let slugs = page.sections.iter().map(|section| section_slug(section));
+        for slug in slugs.chain(["top".to_string(), "default".to_string()]) {
+            used.insert(format!("{}/{slug}", page.name));
         }
     }
-
-    // Default supplement (bottom of page)
-    let default_supp = load_supplement(category, "default", supplements_dir);
-    if !default_supp.is_empty() {
-        parts.push(String::new());
-        parts.push(default_supp);
-    }
-
-    // Remaining entries not placed in any section
-    let remaining: Vec<&FlatEntry> = all_entries
-        .iter()
-        .enumerate()
-        .filter(|(i, e)| !e.is_suppressed && !used.contains(i))
-        .map(|(_, e)| *e)
+    let list = |dir: &Path| fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut faults: Vec<String> = list(dir)
+        .flat_map(|page| {
+            list(&page.path())
+                .map(move |file| page.path().join(file.file_name()))
+                .collect::<Vec<_>>()
+        })
+        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+        .filter_map(|path| {
+            let slug = path.file_stem()?.to_str()?;
+            let page = path.parent()?.file_name()?.to_str()?;
+            (!used.contains(&format!("{page}/{slug}")))
+                .then(|| format!("supplement {page}/{slug}.md belongs to no page or section"))
+        })
         .collect();
-
-    if !remaining.is_empty() {
-        parts.push(String::new());
-        parts.push("## Other".to_string());
-        parts.push(String::new());
-        parts.push(generate_table(&remaining));
-    }
-
-    parts.push(String::new());
-    parts.join("\n")
+    faults.sort();
+    faults
 }
 
-/// Find the index of an entry in the slice (by pointer identity).
-fn entry_index(all: &[&FlatEntry], entry: &FlatEntry) -> usize {
-    all.iter()
-        .position(|e| std::ptr::eq(*e, entry))
-        .unwrap_or(usize::MAX)
+/// The name of the supplement for a section: its heading in lower case with
+/// a hyphen for each run of anything but letters and digits.
+fn section_slug(heading: &str) -> String {
+    heading
+        .to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
 }
 
-/// Generate the prelude index page.
-///
-/// If `unit_doc` is provided it is rendered as the page description;
-/// otherwise a default description is used.
-fn generate_index_page(
-    by_category: &HashMap<&'static str, Vec<&FlatEntry>>,
-    unit_doc: Option<&str>,
-    supplements_dir: &Path,
+/// The first line of every page, so that nobody corrects one by hand.
+const GENERATED: &str =
+    "<!-- Generated by `eu doc --prelude --output-dir` from the doc strings in \
+lib/prelude.eu and the supplements/ directory: do not edit -->";
+
+fn category_page(
+    page: &Page,
+    rows: &[Row<'_>],
+    entries: &[DocEntry],
+    supplements: &Path,
 ) -> String {
-    let category_info: &[(&str, &str, &str)] = &[
-        (
-            "lists",
-            "Lists",
-            "list construction, transformation, folding, sorting",
-        ),
-        (
-            "blocks",
-            "Blocks",
-            "block construction, access, merging, transformation",
-        ),
-        (
-            "strings",
-            "Strings",
-            "string manipulation, regex, formatting",
-        ),
-        (
-            "numbers",
-            "Numbers and Arithmetic",
-            "numeric operations and predicates",
-        ),
-        (
-            "booleans",
-            "Booleans and Comparison",
-            "boolean logic and comparison operators",
-        ),
-        (
-            "combinators",
-            "Combinators",
-            "function composition, application, utilities",
-        ),
-        ("calendar", "Calendar", "date and time functions"),
-        ("sets", "Sets", "set operations"),
-        ("dicts", "Dicts", "persistent ordered dictionaries"),
-        (
-            "random",
-            "Random Numbers",
-            "random number generation, monadic random: namespace",
-        ),
-        (
-            "arrays",
-            "Vecs and Arrays",
-            "vecs (O(1) indexed access) and n-dimensional arrays",
-        ),
-        (
-            "linalg",
-            "Linear Algebra (experimental)",
-            "row reduction (rref) and linear systems on arr matrices",
-        ),
-        (
-            "graphs",
-            "Graph Algorithms",
-            "union-find, topological sort, Kruskal",
-        ),
-        (
-            "bits",
-            "Bitwise Operations",
-            "bitwise and, or, xor, shifts, bit counts",
-        ),
-        (
-            "parallel",
-            "Process Parallelism",
-            "experimental par-* combinators",
-        ),
-        ("metadata", "Metadata", "metadata and assertion functions"),
-        (
-            "io",
-            "IO",
-            "environment, time, argument access, and monad utility",
-        ),
-    ];
-
-    let description = if let Some(doc) = unit_doc {
-        doc.to_string()
-    } else {
-        "The eucalypt **prelude** is a standard library of functions, operators,\n\
-         and constants that is automatically loaded before your code runs.\n\n\
-         You can suppress the prelude with `-Q` if needed, though this leaves\n\
-         a very bare environment (even `true`, `false`, and `if` are defined\n\
-         in the prelude)."
-            .to_string()
-    };
-
-    let mut parts = vec![
-        "# Prelude Reference".to_string(),
-        String::new(),
-        description,
-        String::new(),
-        "## Categories".to_string(),
-        String::new(),
-    ];
-
-    let mut total = 0usize;
-    for (cat_key, cat_title, cat_desc) in category_info {
-        let count = by_category
-            .get(cat_key)
-            .map(|es| es.iter().filter(|e| !e.is_suppressed).count())
-            .unwrap_or(0);
-        total += count;
-        parts.push(format!(
-            "- [{cat_title}]({cat_key}.md) -- {cat_desc} ({count} entries)"
-        ));
+    let mut parts = vec![format!("# {}", page.title), GENERATED.to_string()];
+    parts.extend(supplement(&page.name, "top", supplements));
+    for section in &page.sections {
+        parts.push(format!("## {section}"));
+        // A section that is one namespace opens with the namespace's own doc
+        // string.
+        let mut heads = entries
+            .iter()
+            .filter(|e| e.is_public() && e.section.as_deref() == Some(section));
+        if let (Some(head), None) = (heads.next(), heads.next()) {
+            if !head.children.is_empty() {
+                parts.extend(head.doc.as_ref().map(|doc| format!("> {doc}")));
+            }
+        }
+        let rows: Vec<&Row<'_>> = rows.iter().filter(|r| r.section == section).collect();
+        if !rows.is_empty() {
+            parts.push(table(&rows));
+        }
+        parts.extend(supplement(&page.name, &section_slug(section), supplements));
     }
-
-    parts.push(String::new());
-    parts.push(format!("*{total} documented entries in total.*"));
-
-    // Footer supplement (e.g. links to bundled standard libraries that are not
-    // part of the prelude). Lives in `supplements/index/footer.md` so the
-    // content survives `eu doc` regeneration and the freshness check.
-    let footer = load_supplement("index", "footer", supplements_dir);
-    if !footer.is_empty() {
-        parts.push(String::new());
-        parts.push(footer);
-    }
-
-    parts.push(String::new());
-
-    parts.join("\n")
+    parts.extend(supplement(&page.name, "default", supplements));
+    parts.join("\n\n") + "\n"
 }
 
-// ── Public entry point ───────────────────────────────────────────────────────
+/// An operator that is part of the syntax rather than declared anywhere.
+struct BuiltInOperator {
+    /// How it is written
+    form: &'static str,
+    precedence: i32,
+    description: &'static str,
+}
 
-/// Preferred display order for categories. Categories not in this list
-/// are appended alphabetically after the known ones.
-const CATEGORY_ORDER: &[&str] = &[
-    "lists",
-    "blocks",
-    "strings",
-    "numbers",
-    "booleans",
-    "combinators",
-    "calendar",
-    "sets",
-    "dicts",
-    "random",
-    "arrays",
-    "linalg",
-    "graphs",
-    "bits",
-    "parallel",
-    "metadata",
-    "io",
+/// The operators that are part of the syntax. All are left-associative.
+const BUILT_IN_OPERATORS: &[BuiltInOperator] = &[
+    BuiltInOperator {
+        form: "b.k",
+        precedence: LOOKUP_PRECEDENCE,
+        description: "Look up the name `k` in block `b`, or evaluate an expression in its scope",
+    },
+    BuiltInOperator {
+        form: "f(x)",
+        precedence: CALL_PRECEDENCE,
+        description: "Call `f`, with no space before the bracket; also `f[x]` and `f{x: 1}`",
+    },
+    BuiltInOperator {
+        form: "x f",
+        precedence: CATENATION_PRECEDENCE,
+        description: "Catenation: apply `f` to `x`, the pipeline style",
+    },
 ];
 
-/// Generate multi-file categorised prelude reference in `output_dir`.
-///
-/// Supplement files are loaded from `<output_dir>/../supplements/` (i.e. the
-/// `supplements/` sibling of the output directory) if it exists, otherwise no
-/// supplements are merged.
-pub fn render_prelude_multifile(
-    entries: &[DocEntry],
-    output_dir: &Path,
-    supplements_dir: &Path,
+/// How an operator groups, as the table of operators says it.
+fn grouping(op: &OperatorInfo) -> &'static str {
+    match op.position {
+        OperatorPosition::Prefix => "prefix",
+        OperatorPosition::Postfix => "postfix",
+        OperatorPosition::Binary if op.right_associative => "right",
+        OperatorPosition::Binary => "left",
+        OperatorPosition::Nullary => "",
+    }
+}
+
+fn operators_page(rows: &[Row<'_>], supplements: &Path) -> String {
+    // The operators that the language itself defines come first in a level.
+    let mut lines: Vec<(i32, String)> = Vec::new();
+    let mut line = |precedence: i32, form: &str, grouping: &str, text: &str| {
+        let level = PRECEDENCE_LEVELS
+            .iter()
+            .filter(|(_, value)| *value == precedence)
+            .map(|(name, _)| format!("`:{name}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        lines.push((
+            precedence,
+            format!("| {precedence} | {level} | {form} | {grouping} | {text} |"),
+        ));
+    };
+    for op in BUILT_IN_OPERATORS {
+        let form = format!("`{}`", op.form);
+        line(op.precedence, &form, "left", op.description);
+    }
+    for row in rows {
+        if let DocKind::Operator(op) = &row.entry.kind {
+            // A constant such as `∅` takes no operands, so it binds nothing.
+            if op.position != OperatorPosition::Nullary {
+                let form = format!("`{}`", escape_cell(&op.form));
+                line(op.precedence, &form, grouping(op), &description(row.entry));
+            }
+        }
+    }
+    lines.sort_by_key(|(precedence, _)| std::cmp::Reverse(*precedence));
+    let table: Vec<String> = [
+        "| Precedence | Level | Operator | Groups | Description |",
+        "|-----------:|-------|----------|--------|-------------|",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .chain(lines.into_iter().map(|(_, line)| line))
+    .collect();
+
+    let mut parts = vec![
+        "# Operator Precedence Table".to_string(),
+        GENERATED.to_string(),
+    ];
+    parts.extend(supplement(OPERATORS, "top", supplements));
+    parts.push(table.join("\n"));
+    parts.push("## Precedence Levels".to_string());
+    parts.push(format!(
+        "The names that `precedence:` accepts in an operator's metadata, beside a \
+number. An operator with no `precedence:` has {DEFAULT_PRECEDENCE}."
+    ));
+    let mut levels = vec![
+        "| Level | Precedence |".to_string(),
+        "|-------|-----------:|".to_string(),
+    ];
+    levels.extend(
+        PRECEDENCE_LEVELS
+            .iter()
+            .map(|(name, value)| format!("| `:{name}` | {value} |")),
+    );
+    parts.push(levels.join("\n"));
+    parts.extend(supplement(OPERATORS, "default", supplements));
+    parts.join("\n\n") + "\n"
+}
+
+fn index_page(
+    pages: &[Page],
+    rows: &[Row<'_>],
     unit_doc: Option<&str>,
-) -> Result<i32, EucalyptError> {
-    fs::create_dir_all(output_dir).map_err(|e| {
-        EucalyptError::FileCouldNotBeWritten(output_dir.display().to_string(), Some(e.to_string()))
-    })?;
-
-    let (flat, ns_docs) = flatten_entries(entries);
-    let by_category = group_by_category(&flat);
-
-    // Build the category list from actual data, ordered by CATEGORY_ORDER
-    // with any new categories appended alphabetically.
-    let mut categories: Vec<&str> = CATEGORY_ORDER
+    supplements: &Path,
+) -> String {
+    let mut lists = Vec::new();
+    for page in pages {
+        let count = rows
+            .iter()
+            .filter(|row| page.sections.iter().any(|s| s == row.section))
+            .count();
+        lists.push(format!(
+            "- [{}]({}.md) -- {} ({count} entries)",
+            page.title, page.name, page.about
+        ));
+    }
+    let operators = rows
         .iter()
-        .filter(|c| by_category.contains_key(**c))
-        .copied()
+        .filter(|row| matches!(row.entry.kind, DocKind::Operator(_)))
+        .count();
+    let mut parts = vec!["# Prelude Reference".to_string(), GENERATED.to_string()];
+    parts.extend(unit_doc.map(str::to_string));
+    parts.push("## Categories".to_string());
+    parts.push(lists.join("\n"));
+    parts.push(format!(
+        "*{} entries in total.* The {operators} operators among them are also in the\n\
+         [Operator Precedence Table]({OPERATORS}.md).",
+        rows.len()
+    ));
+    parts.extend(supplement("index", "footer", supplements));
+    parts.join("\n\n") + "\n"
+}
+
+// ── Output ───────────────────────────────────────────────────────────────────
+
+/// The name of the page that lists the operators by precedence.
+const OPERATORS: &str = "operators";
+
+/// Every page of the reference, by file name.
+pub fn render_pages(
+    entries: &[DocEntry],
+    pages: &[Page],
+    supplements: &Path,
+    unit_doc: Option<&str>,
+) -> Vec<(String, String)> {
+    let rows = rows(entries);
+    let mut files: Vec<(String, String)> = pages
+        .iter()
+        .map(|page| {
+            (
+                format!("{}.md", page.name),
+                category_page(page, &rows, entries, supplements),
+            )
+        })
         .collect();
-    let mut extra: Vec<&str> = by_category
-        .keys()
-        .copied()
-        .filter(|k| !CATEGORY_ORDER.contains(k))
+    files.push((
+        format!("{OPERATORS}.md"),
+        operators_page(&rows, supplements),
+    ));
+    files.push((
+        "index.md".to_string(),
+        index_page(pages, &rows, unit_doc, supplements),
+    ));
+    files
+}
+
+/// Write the pages to `dir`.
+pub fn write_pages(files: &[(String, String)], dir: &Path) -> Result<(), EucalyptError> {
+    let failed = |path: &Path, e: std::io::Error| {
+        EucalyptError::FileCouldNotBeWritten(path.display().to_string(), Some(e.to_string()))
+    };
+    fs::create_dir_all(dir).map_err(|e| failed(dir, e))?;
+    for (name, text) in files {
+        let path = dir.join(name);
+        fs::write(&path, text).map_err(|e| failed(&path, e))?;
+    }
+    eprintln!("Generated {} pages in {}", files.len(), dir.display());
+    Ok(())
+}
+
+/// The faults in `dir` as a copy of the pages: any that differ or are
+/// missing, and any there that would not be generated.
+pub fn stale_pages(files: &[(String, String)], dir: &Path) -> Vec<String> {
+    let expected: HashMap<&str, &str> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    let mut faults = Vec::new();
+    for (name, text) in files {
+        match fs::read_to_string(dir.join(name)) {
+            // A checkout on Windows may have changed the line endings
+            Ok(found) if found.replace("\r\n", "\n") == *text => {}
+            Ok(_) => faults.push(format!("{name} is out of date")),
+            Err(_) => faults.push(format!("{name} is missing")),
+        }
+    }
+    let mut extra: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|file| file.file_name().into_string().ok())
+        .filter(|name| name.ends_with(".md") && !expected.contains_key(name.as_str()))
+        .map(|name| format!("{name} is not one of the pages"))
         .collect();
     extra.sort();
-    categories.extend(extra);
-
-    for cat in &categories {
-        let cat_entries: Vec<&FlatEntry> = by_category
-            .get(cat)
-            .map(|v| v.as_slice())
-            .unwrap_or(&[])
-            .to_vec();
-        let public_count = cat_entries.iter().filter(|e| !e.is_suppressed).count();
-        let page = generate_category_page(cat, &cat_entries, supplements_dir, &ns_docs);
-        let out_path = output_dir.join(format!("{cat}.md"));
-        fs::write(&out_path, &page).map_err(|e| {
-            EucalyptError::FileCouldNotBeWritten(
-                out_path.display().to_string(),
-                Some(e.to_string()),
-            )
-        })?;
-        eprintln!(
-            "  Generated {} ({public_count} public entries)",
-            out_path.file_name().and_then(|n| n.to_str()).unwrap_or(cat)
-        );
-    }
-
-    // Generate index
-    let index_page = generate_index_page(&by_category, unit_doc, supplements_dir);
-    let index_path = output_dir.join("index.md");
-    fs::write(&index_path, &index_page).map_err(|e| {
-        EucalyptError::FileCouldNotBeWritten(index_path.display().to_string(), Some(e.to_string()))
-    })?;
-    eprintln!("  Generated index.md");
-    eprintln!("\nDone. Generated pages in {}", output_dir.display());
-
-    Ok(0)
+    faults.extend(extra);
+    faults
 }
 
 #[cfg(test)]
-mod category_tests {
+mod tests {
     use super::*;
+    use crate::driver::doc::extract_doc_entries;
+    use crate::syntax::rowan::parse_unit;
 
-    fn entry(name: &str, namespace: &str, section: &str) -> FlatEntry {
-        FlatEntry {
-            name: name.to_string(),
-            signature: name.to_string(),
-            description: String::new(),
-            section: section.to_string(),
-            namespace: namespace.to_string(),
-            is_operator: false,
-            is_suppressed: false,
+    const SOURCE: &str = r#"
+{ doc: "About."
+  doc-pages: [
+    { page: :one title: "One" about: "the first" sections: ["Names", "Space"] },
+    { page: :two title: "Two" about: "the second" sections: ["Signs"] }] }
+
+## Names
+
+` "`f(x)` - point-free | piped."
+f: g
+
+` { doc: "Not shown" export: :internal }
+hidden: 1
+
+## Signs
+
+` { doc: "`l ++ r` - joined." export: :suppress associates: :right precedence: :append }
+(l ++ r): l
+
+` "`∅` - nothing."
+(∅): []
+
+## Space
+
+` { doc: "A namespace." export: :suppress }
+ns: {
+  ` "`ns.g(x)` - inside, etc."
+  g(x): x
+}
+
+## Names
+
+` "Later."
+last: 1
+"#;
+
+    fn pages() -> (Vec<DocEntry>, Vec<Page>) {
+        let parsed = parse_unit(SOURCE);
+        assert!(parsed.errors().is_empty(), "{:?}", parsed.errors());
+        let unit = parsed.tree();
+        (extract_doc_entries(&unit), extract_pages(&unit).unwrap())
+    }
+
+    fn page(name: &str) -> String {
+        let (entries, pages) = pages();
+        assert_eq!(layout_faults(&entries, &pages), Vec::<String>::new());
+        render_pages(&entries, &pages, Path::new("no-such-directory"), None)
+            .into_iter()
+            .find(|(file, _)| file == name)
+            .expect("the page")
+            .1
+    }
+
+    #[test]
+    fn a_page_gathers_its_sections_in_the_order_listed() {
+        let expected = "## Names\n\n\
+            | Function | Description |\n|----------|-------------|\n\
+            | `f(x)` | Point-free \\| piped |\n\
+            | `last` | Later |\n\n\
+            ## Space\n\n> A namespace.\n\n\
+            | Function | Description |\n|----------|-------------|\n\
+            | `ns.g(x)` | Inside, etc. |\n";
+        let one = page("one.md");
+        assert!(one.ends_with(expected), "{one}");
+    }
+
+    #[test]
+    fn operators_are_listed_by_precedence_with_the_built_in_ones() {
+        let page = page("operators.md");
+        let line = "| 45 | `:append` | `l ++ r` | right | Joined |";
+        let at = page.find(line).unwrap_or_else(|| panic!("{page}"));
+        assert!(page.find("| 90 |").unwrap() < at && at < page.find("| 20 |").unwrap());
+        assert!(!page.contains('∅'), "{page}");
+    }
+
+    #[test]
+    fn the_index_counts_what_is_documented() {
+        let index = page("index.md");
+        for line in [
+            "- [One](one.md) -- the first (3 entries)",
+            "- [Two](two.md) -- the second (2 entries)",
+            "*5 entries in total.* The 2 operators",
+        ] {
+            assert!(index.contains(line), "missing {line:?}: {index}");
         }
     }
 
     #[test]
-    fn data_structure_namespaces_get_their_own_pages() {
-        assert_eq!(entry_category(&entry("get", "vec", "")), "arrays");
-        assert_eq!(entry_category(&entry("get", "arr", "")), "arrays");
-        assert_eq!(
-            entry_category(&entry("is-array?", "", "N-dimensional arrays (tensors)")),
-            "arrays"
-        );
-        assert_eq!(entry_category(&entry("topo-sort", "graph", "")), "graphs");
-        assert_eq!(entry_category(&entry("rref", "linalg", "")), "linalg");
-        assert_eq!(
-            entry_category(&entry("solve", "", "Linear algebra")),
-            "linalg"
-        );
-        assert_eq!(entry_category(&entry("and", "bit", "")), "bits");
-    }
-
-    #[test]
-    fn nested_namespaces_file_with_their_outermost() {
-        assert_eq!(entry_category(&entry("version", "eu.prelude", "")), "io");
-        assert_eq!(entry_category(&entry("x", "set.inner", "")), "sets");
-    }
-
-    fn flat_from(src: &str) -> (Vec<FlatEntry>, NamespaceDocs) {
-        let unit = crate::syntax::rowan::parse_unit(src).tree();
-        flatten_entries(&super::super::extract::extract_doc_entries(&unit))
-    }
-
-    #[test]
-    fn flattening_expands_every_namespace_level() {
-        let (flat, ns_docs) = flat_from(
-            "` \"Top\"\ntop: {\n  ` \"Mid\"\n  mid: {\n    ` \"Low\"\n    low: {\n      ` \"Leaf\"\n      leaf(x): x\n    }\n  }\n  ` { doc: \"Hid\" export: :internal }\n  hid: {\n    ` \"Gone\"\n    gone: 1\n  }\n}\n",
-        );
-        let sigs: Vec<(&str, bool)> = flat
-            .iter()
-            .map(|e| (e.signature.as_str(), e.is_suppressed))
-            .collect();
-        assert_eq!(
-            sigs,
-            vec![
-                ("top.mid", false),
-                ("top.mid.low", false),
-                ("top.mid.low.leaf(x)", false),
-                ("top.hid", true),
-            ]
-        );
-        assert_eq!(ns_docs.get("top.mid").map(String::as_str), Some("Mid"));
-        assert_eq!(ns_docs.get("top.mid.low").map(String::as_str), Some("Low"));
-    }
-
-    #[test]
-    fn suppressed_namespace_is_published_internal_is_not() {
-        let (flat, _) = flat_from(
-            "` { doc: \"Sup\" export: :suppress }\nsup: {\n  ` \"A\"\n  a: 1\n}\n\n` { doc: \"Int\" export: :internal }\nint: {\n  ` \"B\"\n  b: 2\n}\n",
-        );
-        let sigs: Vec<&str> = flat.iter().map(|e| e.signature.as_str()).collect();
-        assert_eq!(sigs, vec!["sup.a"]);
-    }
-
-    #[test]
-    fn par_combinators_are_filed_by_name() {
-        assert_eq!(entry_category(&entry("par-map", "", "")), "parallel");
-        assert_eq!(
-            entry_category(&entry("par-sum", "", "anything")),
-            "parallel"
-        );
+    fn a_section_that_no_page_lists_is_a_fault() {
+        let (entries, mut pages) = pages();
+        pages[1].sections = vec!["Unused".to_string(), "Names".to_string()];
+        let faults = layout_faults(&entries, &pages).join("\n");
+        for part in [
+            "\"Unused\" of page `two` has no declarations",
+            "\"Names\" is listed twice",
+            "`++` is under the heading \"Signs\"",
+        ] {
+            assert!(faults.contains(part), "missing {part:?}: {faults}");
+        }
     }
 }

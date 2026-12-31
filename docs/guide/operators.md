@@ -82,31 +82,9 @@ result: 25
 Without precedence rules, operator expressions would be ambiguous. In
 eucalypt, precedence determines which operators bind more tightly.
 
-The prelude defines the standard precedence levels:
-
-| Level | Name | Operators |
-|-------|------|-----------|
-| 95 | prefix | `↑` (head) |
-| 90 | lookup | `.`, `~` (safe lookup) |
-| 88 | bool-unary | `!`, `¬` (prefix); `✓` (postfix not-null) |
-| 88 | -- | `∘`, `;` (composition) |
-| 85 | exp | `^`, `!!` (nth) |
-| 80 | prod | `*`, `/`, `÷`, `%` |
-| 75 | sum | `+`, `-` |
-| 60 | shift | (shift operators, reserved) |
-| 55 | bitwise | (bitwise operators, reserved) — `‖` (cons) also uses this numeric level |
-| 50 | cmp | `<`, `>`, `<=`, `>=` |
-| 45 | append | `++`, `<<` |
-| 42 | map | `<$>` (functor map) |
-| 40 | eq | `=`, `!=` |
-| 35 | bool-prod | `&&`, `∧` |
-| 30 | bool-sum | `\|\|`, `∨` |
-| 20 | cat | (catenation) |
-| 15 | clause | `=>`, `⇒` (cond clause builder) |
-| 10 | apply | `@` |
-| 5 | meta | `//`, `//<<`, `//=`, `//=>`, `//=?`, `//=?>`, `//!` |
-
-Higher numbers bind more tightly:
+Each operator has a number, its precedence. The
+[Operator Precedence Table](../reference/prelude/operators.md) lists them
+all. Higher numbers bind more tightly:
 
 ```sh
 eu -e '1 + 2 * 3'
@@ -145,9 +123,8 @@ associativity:
 ```
 
 Precedence can be specified as:
-- A named level: `:sum`, `:prod`, `:exp`, `:cmp`, `:eq`, `:bool-prod`,
-  `:bool-sum`, `:append`, `:map`, `:bool-unary`, `:cat`, `:apply`,
-  `:meta`, `:shift`, `:bitwise`
+- A [named level](../reference/prelude/operators.md#precedence-levels),
+  such as `:sum`, `:prod` or `:cmp`
 - A numeric value: any integer (higher binds tighter)
 
 Associativity can be `:left`, `:right`, or omitted (defaults to

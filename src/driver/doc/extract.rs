@@ -4,8 +4,10 @@
 //! the functions that walk a parsed `Unit` AST to extract them.
 
 use crate::core::desugar::literal::written_text;
+use crate::core::metadata::{named_precedence, DEFAULT_PRECEDENCE};
 use crate::core::metadata_keys::{self as keys, ShorthandValue};
 use crate::syntax::rowan::ast::{self, AstToken, DeclarationKind, HasSoup, LiteralValue, Unit};
+use crate::syntax::rowan::kind::SyntaxKind;
 use rowan::ast::AstNode;
 
 // ── Data model ───────────────────────────────────────────────────────────────
@@ -15,9 +17,11 @@ use rowan::ast::AstNode;
 pub enum DocVisibility {
     /// Rendered in output, visible to importers (default).
     Normal,
-    /// Hidden from output, visible to importers (`:suppress`).
+    /// Hidden from rendered output, visible to importers, and so documented
+    /// (`:suppress`).
     Suppress,
-    /// Hidden from output and importers (`:internal`).
+    /// Hidden from rendered output and importers, and so from the
+    /// documentation too (`:internal`).
     Internal,
 }
 
@@ -38,7 +42,30 @@ pub enum DocKind {
     /// A function `f(x, y): expr`.
     Function { params: Vec<String> },
     /// An operator `(l op r): expr`.
-    Operator { fixity: String },
+    Operator(OperatorInfo),
+    /// A bracket pair `⟦ x ⟧: expr`.
+    Brackets,
+}
+
+/// Where an operator stands among its operands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OperatorPosition {
+    Binary,
+    Prefix,
+    Postfix,
+    Nullary,
+}
+
+/// What is declared of an operator beside its definition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperatorInfo {
+    pub position: OperatorPosition,
+    /// The declaration's head without its parentheses, such as `l + r`.
+    pub form: String,
+    /// How tightly it binds.
+    pub precedence: i32,
+    /// Whether a run of it groups from the right.
+    pub right_associative: bool,
 }
 
 /// A single documented entry extracted from a eucalypt source unit.
@@ -64,6 +91,8 @@ pub struct DocEntry {
     pub example: Option<String>,
     /// See-also references from `` ` { see-also: [...] } `` metadata (raw).
     pub see_also: Vec<String>,
+    /// The name that the declaration's whole body is, if it is one.
+    pub alias_of: Option<String>,
     /// Child entries for namespace blocks.
     pub children: Vec<DocEntry>,
 }
@@ -78,9 +107,10 @@ impl DocEntry {
         }
     }
 
-    /// Whether this entry is visible in documentation (not internal or suppress).
+    /// Whether this entry is documented. `:suppress` only keeps a value out
+    /// of rendered output: importers can use it, so it is documented.
     pub fn is_public(&self) -> bool {
-        matches!(self.visibility, DocVisibility::Normal)
+        self.visibility != DocVisibility::Internal
     }
 }
 
@@ -148,30 +178,9 @@ pub fn extract_doc_entries(unit: &Unit) -> Vec<DocEntry> {
 pub fn extract_unit_doc(unit: &Unit) -> Option<String> {
     // Unit metadata lives in the BLOCK_META node (accessed via unit.meta()),
     // not in regular declarations.
-    let meta = unit.meta()?;
-    let soup = meta.soup()?;
-    for el in soup.unwrapped_elements() {
-        match el {
-            ast::Element::Block(block) => {
-                if let Some(doc_str) = extract_block_str(&block, keys::DOC.name) {
-                    return Some(collapse_whitespace(&doc_str));
-                }
-            }
-            ast::Element::Lit(lit) => {
-                if let Some(ast::LiteralValue::Str(s)) = lit.value() {
-                    if let Some(v) = s.value() {
-                        return Some(collapse_whitespace(v));
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    doc_text(unit.meta()?.soup()?).map(|doc| collapse_whitespace(&doc))
 }
 
-/// Known single-`#` section names that are treated as section headings.
-///
 /// Parse a section heading from a comment token.
 ///
 /// Accepts `## Section Name` (double-hash or more) at the start of a
@@ -198,55 +207,36 @@ fn entry_from_declaration(decl: &ast::Declaration) -> Option<DocEntry> {
     let (name, doc_kind) = match &kind {
         DeclarationKind::Property(id) => (id.value().to_string(), DocKind::Property),
         DeclarationKind::Function(id, args) => {
-            let params: Vec<String> = args
-                .items()
-                .flat_map(|soup| {
-                    soup.elements().filter_map(|e| {
-                        if let ast::Element::Name(n) = e {
-                            n.identifier().map(|id| id.value().to_string())
-                        } else {
-                            None
-                        }
-                    })
-                })
-                .collect();
+            let params: Vec<String> = args.items().map(|soup| parameter_text(&soup)).collect();
             (id.value().to_string(), DocKind::Function { params })
         }
-        DeclarationKind::Binary(_, _, op, _) => (
-            op.text().to_string(),
-            DocKind::Operator {
-                fixity: "binary".to_string(),
-            },
+        DeclarationKind::Binary(_, l, op, r) => operator(
+            decl,
+            op,
+            OperatorPosition::Binary,
+            format!("{} {} {}", l.text(), op.text(), r.text()),
         ),
-        DeclarationKind::Prefix(_, op, _) => (
-            op.text().to_string(),
-            DocKind::Operator {
-                fixity: "prefix".to_string(),
-            },
+        DeclarationKind::Prefix(_, op, x) => operator(
+            decl,
+            op,
+            OperatorPosition::Prefix,
+            format!("{} {}", op.text(), x.text()),
         ),
-        DeclarationKind::Postfix(_, _, op) => (
-            op.text().to_string(),
-            DocKind::Operator {
-                fixity: "postfix".to_string(),
-            },
+        DeclarationKind::Postfix(_, x, op) => operator(
+            decl,
+            op,
+            OperatorPosition::Postfix,
+            format!("{} {}", x.text(), op.text()),
         ),
-        DeclarationKind::Nullary(_, op) => (
-            op.text().to_string(),
-            DocKind::Operator {
-                fixity: "nullary".to_string(),
-            },
-        ),
-        DeclarationKind::BracketPair(_, bracket_expr, _) => {
-            let name = bracket_expr
-                .bracket_pair_name()
-                .unwrap_or_else(|| "bracket".to_string());
-            (name, DocKind::Function { params: Vec::new() })
+        DeclarationKind::Nullary(_, op) => {
+            operator(decl, op, OperatorPosition::Nullary, op.text().to_string())
         }
-        DeclarationKind::BracketBlockDef(_, bracket_expr) => {
+        DeclarationKind::BracketPair(_, bracket_expr, _)
+        | DeclarationKind::BracketBlockDef(_, bracket_expr) => {
             let name = bracket_expr
                 .bracket_pair_name()
                 .unwrap_or_else(|| "bracket".to_string());
-            (name, DocKind::Function { params: Vec::new() })
+            (name, DocKind::Brackets)
         }
         DeclarationKind::MalformedHead(_) => return None,
     };
@@ -270,34 +260,128 @@ fn entry_from_declaration(decl: &ast::Declaration) -> Option<DocEntry> {
         section: None, // filled in by caller
         example,
         see_also,
+        alias_of: alias_of(decl),
         children,
     })
 }
 
-/// Extract doc string from a declaration's metadata.
-///
-/// Handles `` ` "text" `` and `` ` { doc: "text" } `` forms.
-fn extract_doc(decl: &ast::Declaration) -> Option<String> {
-    let meta = decl.meta()?;
-    let soup = meta.soup()?;
+/// A parameter as it is written, but for comments.
+fn parameter_text(soup: &ast::Soup) -> String {
+    let text: String = soup
+        .syntax()
+        .descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .filter(|token| token.kind() != SyntaxKind::COMMENT)
+        .map(|token| token.text().to_string())
+        .collect();
+    collapse_whitespace(text.trim())
+}
 
-    for element in soup.unwrapped_elements() {
-        match element {
-            ast::Element::Block(block) => {
-                if let Some(s) = extract_block_str(&block, keys::DOC.name) {
-                    return Some(s);
-                }
-            }
-            // Bare string form: ` "docstring"
-            ast::Element::Lit(lit) => {
-                if let Some(s) = lit_to_str(&lit) {
-                    return Some(s);
-                }
-            }
-            _ => {}
+/// The name and kind of an operator declaration.
+fn operator(
+    decl: &ast::Declaration,
+    op: &ast::OperatorIdentifier,
+    position: OperatorPosition,
+    form: String,
+) -> (String, DocKind) {
+    let meta = metadata_block(decl);
+    let precedence = meta
+        .as_ref()
+        .and_then(extract_precedence)
+        .unwrap_or(DEFAULT_PRECEDENCE);
+    let right_associative = meta
+        .as_ref()
+        .and_then(|block| extract_block_text(block, keys::ASSOCIATES.name))
+        .is_some_and(|text| text == "right");
+    let info = OperatorInfo {
+        position,
+        form,
+        precedence,
+        right_associative,
+    };
+    (op.text().to_string(), DocKind::Operator(info))
+}
+
+/// The block in a unit's metadata.
+pub(super) fn metadata_unit_block(unit: &Unit) -> Option<ast::Block> {
+    match unit.meta()?.soup()?.unwrapped_singleton()? {
+        ast::Element::Block(block) => Some(block),
+        _ => None,
+    }
+}
+
+/// The block in a declaration's metadata.
+fn metadata_block(decl: &ast::Declaration) -> Option<ast::Block> {
+    match decl.meta()?.soup()?.unwrapped_singleton()? {
+        ast::Element::Block(block) => Some(block),
+        _ => None,
+    }
+}
+
+/// The value of `precedence:` in a metadata block: a number, or the name of
+/// a level.
+fn extract_precedence(block: &ast::Block) -> Option<i32> {
+    let value = block_value(block, keys::PRECEDENCE.name)?.unwrapped_singleton()?;
+    if let ast::Element::Lit(lit) = &value {
+        if let Some(LiteralValue::Num(n)) = lit.value() {
+            return n.text().parse().ok();
         }
     }
-    None
+    named_precedence(&extract_block_text(block, keys::PRECEDENCE.name)?)
+}
+
+/// The name that a declaration's body consists of, if it is a single name.
+fn alias_of(decl: &ast::Declaration) -> Option<String> {
+    match decl.body()?.soup()?.unwrapped_singleton()? {
+        ast::Element::Name(name) => Some(name.identifier()?.value().to_string()),
+        _ => None,
+    }
+}
+
+/// Extract doc string from a declaration's metadata.
+///
+/// Handles `` ` "text" `` and `` ` { doc: "text" } `` forms, for strings of
+/// any kind.
+fn extract_doc(decl: &ast::Declaration) -> Option<String> {
+    doc_text(decl.meta()?.soup()?)
+}
+
+/// The doc string that a metadata expression gives.
+fn doc_text(soup: ast::Soup) -> Option<String> {
+    soup.unwrapped_elements()
+        .into_iter()
+        .find_map(|element| match element {
+            ast::Element::Block(block) => {
+                text_or_source(&block_value(&block, keys::DOC.name)?.unwrapped_singleton()?)
+            }
+            element => text_or_source(&element),
+        })
+}
+
+/// The text of a string. Where it has something to calculate in it, which
+/// is not known here, what is between its braces stays as it was written.
+fn text_or_source(element: &ast::Element) -> Option<String> {
+    written_text(element).or_else(|| match element {
+        ast::Element::Lit(lit) => lit_to_str(lit),
+        ast::Element::StringPattern(pattern) => source_text(pattern.chunks()),
+        ast::Element::RawStringPattern(pattern) => source_text(pattern.chunks()),
+        ast::Element::CStringPattern(pattern) => source_text(pattern.chunks()),
+        _ => None,
+    })
+}
+
+/// The chunks of a string as they were written, but for doubled braces.
+fn source_text(chunks: impl Iterator<Item = ast::StringChunk>) -> Option<String> {
+    Some(
+        chunks
+            .map(|chunk| match chunk {
+                ast::StringChunk::LiteralContent(c) => c.value().unwrap_or_default().to_string(),
+                ast::StringChunk::EscapedOpen(_) => "{".to_string(),
+                ast::StringChunk::EscapedClose(_) => "}".to_string(),
+                ast::StringChunk::Interpolation(i) => i.syntax().text().to_string(),
+            })
+            .collect(),
+    )
 }
 
 /// Extract a string-valued metadata field by key from a metadata block.
@@ -367,7 +451,7 @@ fn extract_block_sym(block: &ast::Block, key: &str) -> Option<String> {
 }
 
 /// The expression given for `key` in a block.
-fn block_value(block: &ast::Block, key: &str) -> Option<ast::Soup> {
+pub(super) fn block_value(block: &ast::Block, key: &str) -> Option<ast::Soup> {
     block
         .declarations()
         .find(|decl| {
@@ -382,7 +466,7 @@ fn block_value(block: &ast::Block, key: &str) -> Option<ast::Soup> {
 
 /// The value of `key` in a block if it is a string or a symbol, as `eu` reads
 /// it. A type (`s"…"`) is neither.
-fn extract_block_text(block: &ast::Block, key: &str) -> Option<String> {
+pub(super) fn extract_block_text(block: &ast::Block, key: &str) -> Option<String> {
     let value = block_value(block, key)?.unwrapped_singleton()?;
     if let ast::Element::Lit(lit) = &value {
         if let Some(LiteralValue::Sym(s)) = lit.value() {
@@ -453,7 +537,7 @@ fn extract_deprecation(decl: &ast::Declaration) -> Option<DeprecationInfo> {
 }
 
 /// Extract visibility from metadata (`:internal`, `:suppress`, `export: :suppress`).
-fn extract_visibility(decl: &ast::Declaration) -> DocVisibility {
+pub(crate) fn extract_visibility(decl: &ast::Declaration) -> DocVisibility {
     let meta = match decl.meta() {
         Some(m) => m,
         None => return DocVisibility::Normal,

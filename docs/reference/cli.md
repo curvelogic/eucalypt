@@ -872,8 +872,8 @@ eucalypt source:
 eu doc file.eu                    # Markdown output to stdout
 eu doc --format json file.eu      # JSON Schema output
 eu doc --prelude                  # Document the embedded prelude
-eu doc --check file.eu            # Report documentation coverage
-eu doc --output-dir out/ file.eu  # Write categorised Markdown files to a directory
+eu doc --check file.eu            # Check coverage and signatures
+eu doc --prelude --output-dir out # Write the prelude's pages to a directory
 ```
 
 A top-level block (`name: { ... }`) is documented as a namespace, and its
@@ -883,24 +883,43 @@ block is a nested namespace when that member, or any public member within
 it, has a docstring; its members are rendered one heading level deeper and
 counted by `--check`. Markdown has six heading levels, so members nested
 deeper than that are rendered at the sixth level under their
-fully-qualified name. A non-public member (`:internal` or `:suppress`) is
-neither rendered nor counted, and neither is anything inside it. At the
-top level, `export: :suppress` keeps a namespace out of rendered output
-but its members can still be imported, so they are documented (in Markdown
-and the JSON Schema) and counted; an `:internal` namespace hides its
-members. A block used only for scoping (`m: { helper: 1 }.result`, or
-`m: { helper: 1 }.{ r: helper }`), at the top level or nested, and any
-block returned by a function, is documented without its contents. The
-`--output-dir` pages list namespace members at every depth.
-The coverage report is informational: it exits 0 whatever the coverage.
+fully-qualified name. A block used only for scoping
+(`m: { helper: 1 }.result`, or `m: { helper: 1 }.{ r: helper }`), at the top
+level or nested, and any block returned by a function, is documented without
+its contents.
+
+Only `:internal` hides a declaration, along with everything inside it. A
+declaration marked `:suppress` is left out of rendered output, but other
+code can use it, so it is documented and counted like any other.
+
+A doc string can begin with how to call the function, in backticks and
+followed by ` - `:
+
+```eu
+` "`scale(factor, x)` - multiply `x` by `factor`"
+scale(factor, x): x * factor
+```
+
+`eu doc` then shows `scale(factor, x)` once, as the heading. Without it, the
+heading comes from the definition.
+
+`--check` reports how many declarations have a doc string, and every doc
+string whose call does not fit the definition. It exits with 1 if there is
+such a doc string, and 0 otherwise, whatever the coverage. With
+`--output-dir` it writes nothing: it also compares the pages in the directory
+with those it would write, and exits with 1 if one is out of date, missing or
+not one of them, too.
+
+A file that does not parse is an error, and `eu doc` exits with 1.
 
 ### Options
 
 - `--format <md|json>` - Output format: `md` (Markdown, default) or `json` (JSON Schema)
 - `--prelude` - Generate documentation for the built-in prelude
-- `--check` - Report documentation coverage rather than generating docs
-- `--output-dir <DIR>` - Write categorised multi-file Markdown output to a directory
-  (implies `--prelude`)
+- `--check` - Report coverage, and signatures that differ from the definition,
+  rather than generating docs
+- `--output-dir <DIR>` - Write the prelude's reference pages to a directory
+  (implies `--prelude`). With `--check`, compare them instead
 
 ## Language Server Protocol
 
@@ -943,7 +962,7 @@ the session.
 | `eu test` | every test passed or was skipped | a test failed, or a file does not parse, repeats a name or mixes anaphora | no tests were found, or a file could not be read or has another error |
 | `eu check` | the files were checked | a file could not be checked, or `--strict` found a warning | |
 | `eu fmt` | the files were formatted, or need no formatting | with `--check`, a file would be reformatted | a file could not be read, parsed or written |
-| `eu doc` | the documentation was written | no file was named | a file could not be read |
+| `eu doc` | the documentation was written | no file was named, a file does not parse, or `--check` found a signature that differs or a page out of date | a file could not be read |
 | `eu error` | the code was explained | there is no such code | |
 | `eu lsp` | see [Language Server Protocol](#language-server-protocol) | | |
 
