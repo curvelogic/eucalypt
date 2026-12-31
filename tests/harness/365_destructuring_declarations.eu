@@ -78,9 +78,7 @@ test-metadata: {
   t-note: [(told.x meta).note, (told.y meta).note] = ["n", "n"]
   typed: { ` { type: "(number, string)" } [n, s]: [1, "one"] }
   t-typed: typed = { n: 1, s: "one" }
-  no-space: { ` :suppress[a, b]: [1, 2], c: a + b }
-  t-no-space: (no-space render-as(:edn)) = c"\{:c 3\}\n"
-  RESULT: [t-suppress, t-note, t-typed, t-no-space]
+  RESULT: [t-suppress, t-note, t-typed]
     all-true?
     then(:PASS, :FAIL)
 }

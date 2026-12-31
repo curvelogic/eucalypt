@@ -263,9 +263,15 @@ module.exports = grammar({
     // _bracket_param lists identifier and quoted_identifier directly and
     // is covered by the [_bracket_param, name] conflict above.
     [$._name, $.name],
-    [$.block_pattern, $.block],
     [$.operator_declaration, $.block],
-    [$.declaration_head, $.block_pattern_field],
+    // A pattern as a declaration's head reads like an expression, a block's
+    // first declaration or a parameter until the ':' after it.
+    [$._head_block_pattern, $.block],
+    [$._head_block_pattern, $.block_pattern],
+    [$._head_block_pattern, $.block_pattern, $.block],
+    [$._head_part, $._param],
+    [$.declaration_head, $._name],
+    [$.declaration_head, $._name, $.block_pattern_field],
     [$._bracket_block_soup, $._element],
   ],
 
@@ -355,6 +361,62 @@ module.exports = grammar({
       // in the monad marker ⟦{}⟧: { :monad ... } (_bracket_block_head).
       alias($._bracket_head, $.bracket_expr),
       alias($._bracket_block_head, $.bracket_expr),
+      // A pattern that takes the value apart, with the patterns that
+      // parameters have: [a, b]: e, [h : t]: e, {x y: [z]}: e
+      $._pattern_head,
+    ),
+
+    // The patterns that parameters have (block_pattern and the others below),
+    // as the whole head of a declaration. The nodes are the same, but fields
+    // tell the names it declares from the fields it reads, at any depth, as
+    // editors show them as declarations and not as parameters. Preferred to
+    // the same text read as an expression.
+    _pattern_head: $ => prec.dynamic(1, choice(
+      alias($._head_block_pattern, $.block_pattern),
+      alias($._head_list_pattern, $.list_pattern),
+      alias($._head_cons_pattern, $.cons_pattern),
+    )),
+
+    _head_part: $ => choice(
+      field('declares', $._name),
+      alias($._head_block_pattern, $.block_pattern),
+      alias($._head_list_pattern, $.list_pattern),
+      alias($._head_cons_pattern, $.cons_pattern),
+    ),
+
+    _head_block_pattern: $ => seq(
+      '{',
+      repeat(seq(
+        choice(
+          alias($._head_pattern_field, $.block_pattern_field),
+          field('declares', $._name),
+        ),
+        optional(','),
+      )),
+      '}',
+    ),
+
+    _head_pattern_field: $ => seq(
+      field('reads', $._name),
+      ':',
+      $._head_part,
+    ),
+
+    _head_list_pattern: $ => seq(
+      '[',
+      $._head_part,
+      repeat(seq(',', $._head_part)),
+      optional(','),
+      ']',
+    ),
+
+    _head_cons_pattern: $ => seq(
+      '[',
+      $._head_part,
+      repeat(seq(',', $._head_part)),
+      ':',
+      field('declares', $._name),
+      ']',
     ),
 
     // A bracket-pair head holding one block: Rowan reads it as a monadic

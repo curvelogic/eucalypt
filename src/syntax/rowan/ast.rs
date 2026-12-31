@@ -1562,6 +1562,7 @@ mod tests {
         assert_eq!(heads("[a, b]: r {x y}: s c: 1"), ["a b", "x y", "property"]);
         assert_eq!(heads("a: 1 [h : t]: a {k: v}: a"), ["property", "h t", "v"]);
         assert_eq!(heads("` :suppress [a, _, {k: [b]}]: r"), ["a b"]);
+        assert_eq!(heads("` :suppress[a, b]: r"), ["a b"]);
         assert_eq!(heads("` { doc: \"d\" }\n{x}: r"), ["x"]);
     }
 

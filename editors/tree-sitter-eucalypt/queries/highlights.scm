@@ -413,6 +413,19 @@
 (cons_pattern
   [(identifier) (quoted_identifier)] @parameter)
 
+; Patterns as declaration heads — [a, b]:, {x y: [z]}: — at any depth: the
+; names they declare, and the fields they read under another name
+(block_pattern
+  declares: (_) @property)
+(block_pattern_field
+  declares: (_) @property)
+(list_pattern
+  declares: (_) @property)
+(cons_pattern
+  declares: (_) @property)
+(block_pattern_field
+  reads: (_) @variable.member)
+
 ; Metadata
 (metadata
   "`" @attribute)
