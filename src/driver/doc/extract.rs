@@ -819,7 +819,7 @@ mod tests {
         let entries: Vec<(String, String)> = declarations(source)
             .iter()
             .flat_map(entries_from_declaration)
-            .map(|entry| (entry.name, entry.doc))
+            .filter_map(|entry| Some((entry.name, entry.doc?)))
             .collect();
         let entry = |name: &str| (name.to_string(), "Both ends.".to_string());
         assert_eq!(entries, [entry("start"), entry("end")]);

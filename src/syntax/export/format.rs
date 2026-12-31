@@ -1468,9 +1468,9 @@ mod tests {
             "f[a, b]: r\n",
         ]);
         assert_reformats(&[
-            ("[a,b]:r\n", "[a, b]: r\n"),
+            ("[a,b]: r\n", "[a, b]: r\n"),
             ("{x   y}: r\n", "{ x y }: r\n"),
-            ("c: { [a,b]:r, {x}: s }\n", "c: { [a, b]: r, { x }: s }\n"),
+            ("c: { [a,b]: r, {x}: s }\n", "c: { [a, b]: r, { x }: s }\n"),
         ]);
     }
 

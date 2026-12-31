@@ -1130,7 +1130,8 @@ common: []
 In this chapter you will learn:
 
 - What blocks are and how they relate to structured data formats
-- The three types of declarations: property, function, and operator
+- The types of declarations: property, function, and operator, and those
+  that take a value apart
 - How top-level files work as implicit blocks (units)
 - How to annotate declarations with metadata
 
@@ -1329,6 +1330,65 @@ annotations (covered below). See the
 > operators do not have a namespace and are available only where they
 > are in scope.
 
+## Taking a Value Apart
+
+A list pattern or a block pattern in place of the name declares a name for
+each part of a value:
+
+```eu
+[low, high]: [1, 10]
+{ host port: database-port }: { host: "db.local", port: 5432, user: "app" }
+[first-day : other-days]: ["Mon", "Tue", "Wed"]
+```
+
+```yaml
+low: 1
+high: 10
+host: db.local
+database-port: 5432
+first-day: Mon
+other-days:
+  - Tue
+  - Wed
+```
+
+These are the patterns that function parameters have (see
+[Destructuring Parameters](functions-and-combinators.md#destructuring-parameters)):
+`{ port: database-port }` takes the field `port` and names it
+`database-port`, patterns nest, and `_` stands for a part you do not want.
+Fields that a block pattern does not mention, such as `user`, are left out.
+
+Each name is an ordinary declaration of the block, so it can be used anywhere
+in it, before the pattern too, and becomes a key of the block. The names must
+differ from each other and from the other keys.
+
+The value is evaluated once at most, and only as far as the names you use need
+it. A part that is missing is an error when its name is used, not before:
+
+```eu
+known: { [x, y]: [3] }.x       # => 3
+```
+
+Metadata before a pattern goes to each of its names. `` ` :suppress `` is the
+common case, for parts that you need but do not want in the output:
+
+```eu
+` :suppress
+[numerator, denominator]: [3, 4]
+
+ratio: "{numerator}/{denominator}"
+```
+
+```yaml
+ratio: 3/4
+```
+
+A `type:` is the type of the whole value, and gives each name the type of its
+part. Metadata that is for one name, such as `target:`, is an error: declare
+the whole value under a name of its own, and take that apart.
+
+Patterns work in [monadic blocks](monads.md#patterns-in-steps) too.
+
 ## Units: Top-Level Blocks
 
 The top-level of a `.eu` file is itself a block, called a **unit**.
@@ -1472,6 +1532,8 @@ inner:
 - **Property declarations** bind a name to a value
 - **Function declarations** bind a name to a function (not rendered in
   output)
+- **A pattern** in place of a name declares a name for each part of a
+  value
 - **Operator declarations** define custom infix, prefix, or postfix
   operators
 - **Metadata** annotations control export, documentation, and other
@@ -3073,6 +3135,10 @@ result: combine({x: 10}, [3, 7])
 ```yaml
 result: 20
 ```
+
+The same patterns can stand in place of the name of a declaration, to name the
+parts of a value: `[a, b]: pair`. See
+[Taking a Value Apart](blocks-and-declarations.md#taking-a-value-apart).
 
 ## Functions are Values
 
@@ -8219,6 +8285,25 @@ error: unresolved variable 'b'
 }.(a str.trim)  # => "1"
 ```
 
+### Patterns in steps
+
+A step can take its result apart, with the patterns that function parameters
+and [declarations](blocks-and-declarations.md#taking-a-value-apart) have:
+
+```eu
+pairs: [["a", 1], ["b", 2]]
+labels: { :for [name, count]: pairs }.("{name}={count}")
+# => ["a=1", "b=2"]
+```
+
+The names are in scope for later steps and for the return expression, and an
+implicit return has a field for each of them:
+
+```eu
+{ :let {width height}: { width: 2, height: 3 }, area: width * height }
+# => { width: 2, height: 3, area: 6 }
+```
+
 ### Block metadata forms
 
 Several syntax forms are available for monadic blocks:
@@ -8399,7 +8484,7 @@ Filter and rebind in one step:
 ### Implicit return
 
 Without an explicit return expression, the block synthesises a list
-of blocks from the non-underscore bindings:
+of blocks from the bindings other than `_`:
 
 ```eu
 { :for x: [:a, :b], y: [1, 2] }
@@ -10824,6 +10909,29 @@ a list. It is right-associative:
 See [Functions and Combinators](../guide/functions-and-combinators.md)
 for more detail on destructuring.
 
+A list pattern or block pattern can also be the whole head of a declaration,
+which then declares **a name for each part of a value**:
+
+```eu
+[low, high]: [1, 10]
+{ x y: { z } }: { x: 1, y: { z: 2 }, other: 3 }
+[first : rest]: [1, 2, 3]
+sum: low + high + x + z + first
+```
+
+- `[]`, and a pattern with a part that is not a name, a list pattern or a
+  block pattern, are errors.
+- The names are keys of the block, in the order they are written, and must
+  differ from its other keys. `_` declares nothing.
+- The value is evaluated once at most, when one of the names is first used.
+- Metadata applies to every name, but for `type:`, `type-def:` and
+  `result-def:`, which are about the value, and `import:` and `embedding:`,
+  which say how to read it. `target:`, `precedence:`, `associates:` and
+  `monad:` are errors, and so is a target inside the value.
+- There must be a space, a comma or a new line before the pattern:
+  `f [a, b]: e` is `f` and then a pattern, and `f[a, b]: e` defines the
+  function `f`.
+
 ...and using some brackets and suitable names, you can define
 operators too, either binary:
 
@@ -10937,7 +11045,7 @@ content.
 
 If no `.return_expr` follows, the block uses **implicit return**: the desugarer
 synthesises `return({ a: a, b: b })` automatically, collecting all bound names
-(except those starting with `_`) into a block.
+(except `_`) into a block.
 
 #### Block metadata forms
 
@@ -10970,7 +11078,7 @@ id: { bind(m, f): f(m)  return(a): a }
 result: { :id a: 10  b: a + 1 }  # => { a: 10, b: 11 }
 ```
 
-Bound names starting with `_` are excluded from the implicit return block,
+The name `_` is excluded from the implicit return block,
 allowing intermediate computations to be suppressed.
 
 #### Desugaring
@@ -10982,10 +11090,11 @@ bind(ma, (a): bind(mb, (b): return(return_expr)))
 ```
 
 All declarations are bind steps.  Each bound name is in scope for later actions
-and for the return expression.  With an explicit `.expr`, the return expression
+and for the return expression.  A step may have a list or block pattern in place
+of its name (`[a, b]: action`), which binds a name for each part of the result.  With an explicit `.expr`, the return expression
 may be any single element: a name (`.r`), a parenthesised expression
 (`.(x + y)`), a list, or a block.  With implicit return, bound names
-(excluding `_`-prefixed ones) are collected into a return block automatically.
+(excluding `_`) are collected into a return block automatically.
 
 **Example — identity monad (bracket pair, explicit return):**
 
@@ -16785,11 +16894,28 @@ c-string for that.
 | Cons destructure | `f([h : t]): expr` | Single param, head/tail split |
 | Juxtaposed list | `f[a, b]: expr` | Sugar for `f([a, b]): expr` |
 | Juxtaposed block | `f{x y}: expr` | Sugar for `f({x y}): expr` |
+| List pattern | `[a, b]: expr`, `[h : t]: expr` | A name for each part of a value |
+| Block pattern | `{x y: name}: expr` | A name for each field given |
 | Binary operator | `(l op r): expr` | Symbolic name required |
 | Prefix operator | `(op x): expr` | Unary prefix |
 | Postfix operator | `(x op): expr` | Unary postfix |
 
 **Top-level unit**: the file itself is an implicit block without braces.
+
+**Taking a value apart**: a list or block pattern as the head of a declaration
+declares each of its names, in a file, a block or a step of a monadic block.
+Patterns nest and `_` declares nothing, as in parameters.
+
+```eu
+[low, high]: [1, 10]
+{ x y: { z } }: { x: 1, y: { z: 2 } }     # x: 1, z: 2
+squares: { :for [a, b]: [[1, 2], [3, 4]] }.(a * b)   # => [2, 12]
+```
+
+The value is evaluated once at most, and only when a name is used. Metadata
+goes to every name (`` ` :suppress ``), but `type:` is that of the value, and
+`target:`, `precedence:`, `associates:` and `monad:` are errors. The names are
+in scope in the value: `{x y}: f(x)` refers to its own `x` (see 5.21).
 
 ### 1.3.1 Idiot Brackets
 
@@ -18644,14 +18770,15 @@ Only suppress a binding you do not reference elsewhere. To hide values
 you *do* reference, group them in a suppressed block and look up members
 from it.
 
-### 5.21 Cons Pattern Only Valid in Function Parameters
+### 5.21 Patterns: Where They Are Valid, and What They Shadow
 
-The `[h : t]` destructuring pattern is only valid in a **function
-parameter position**. In a list expression the colon is an error:
+A pattern such as `[h : t]` is valid only as a **function parameter** or as
+the **head of a declaration**. In a list expression the colon is an error:
 
 ```eu
-# VALID — cons pattern in function parameter
+# VALID — a parameter, and the head of a declaration
 first-of([h : t]): h
+[one : more]: [1, 2, 3]
 ```
 
 ```eu,fails
@@ -18669,6 +18796,24 @@ In expressions, use the `‖` cons operator or `cons` prelude function:
 ```eu
 built: 1 ‖ [2, 3]        # => [1, 2, 3]
 also: cons(1, [2, 3])     # => [1, 2, 3]
+```
+
+One space decides what a pattern head is: `f[k, v]: e` defines the function
+`f`, and `f [k, v]: e` is `f`, left over from what comes before, and then a
+declaration of `k` and `v`.
+
+A pattern's names are in scope in the value, as any declaration's name is, so
+take apart something with another name:
+
+```eu,fails
+# WRONG — the x in the value is the one being declared
+move({ x y }): { {x y}: { x: x + 1, y: y } }
+```
+
+```eu
+# RIGHT
+move(p): { {x y}: { x: p.x + 1, y: p.y } }
+moved: move({ x: 1, y: 2 })     # => { x: 2, y: 2 }
 ```
 
 ### 5.22 Prefer `when` Over `if` for Conditional Transforms
@@ -20400,6 +20545,8 @@ x: 42 # inline comment
 | Block rename | `f({x: a  y: b}): expr` | Destructures with renamed bindings |
 | List pattern | `f([a, b, c]): expr` | Destructures fixed-length list |
 | Cons pattern | `f([h : t]): expr` | Destructures head and tail of list |
+| Names for the items of a list | `[a, b]: expr`, `[h : t]: expr` | Declares `a` and `b`, or `h` and `t` |
+| Names for the fields of a block | `{x y: name}: expr` | Declares `x`, and field `y` as `name` |
 | Binary operator | `(l op r): expr` | Infix operator |
 | Prefix operator | `(op x): expr` | Unary prefix |
 | Postfix operator | `(x op): expr` | Unary postfix |
@@ -20465,7 +20612,8 @@ result: ⟦ a: ma  b: mb ⟧.(a + b)  # => 3
 ```
 
 All declarations are bind steps whose names are in scope for later declarations
-and the return expression.  The return expression follows the closing bracket (or
+and the return expression, and may have a pattern in place of the name
+(`[a, b]: action`).  The return expression follows the closing bracket (or
 block) as `.name`, `.(expr)`, or `.[list]`.
 
 **Restrictions:** monad brackets **cannot be empty** (at least one
@@ -21519,13 +21667,16 @@ want integer (floor) division.
 
 ## Cons Patterns vs Normal Lists
 
-The `[h : t]` cons pattern is only valid in a **function parameter position**.
-In a list literal the colon is an error:
+The `[h : t]` cons pattern is only valid as a **function parameter** or as the
+**head of a declaration**. In a list literal the colon is an error:
 
 ```eu
 # Valid — cons pattern in a function parameter
 list-head([h : t]): h
 list-head([1, 2])   # => 1
+
+# Valid — cons pattern as the head of a declaration
+[one : others]: [1, 2, 3]
 ```
 
 ```eu,fails
@@ -22046,6 +22197,59 @@ With at least one declaration it is correct:
 ```eu,io
 { :io r: io.return(42) }.r  # => 42
 ```
+
+---
+
+## Patterns as Declaration Heads
+
+### One Space Decides: `f[k, v]:` or `f [k, v]:`
+
+`f[k, v]: e`, with no space, defines a function `f` that takes a list apart.
+`f [k, v]: e`, with one, declares `k` and `v`, and the `f` belongs to whatever
+comes before. Both are valid, so a space too many or too few is not reported
+as such:
+
+```eu
+sum-pair[k, v]: k + v
+total: sum-pair[1, 2]        # => 3
+
+scale: 10 [k, v]: [1, 2]     # three declarations: scale, k and v
+```
+
+Put a pattern on a line of its own, or after a comma, so that it is plain which
+one you mean:
+
+```eu
+scale: 10
+[k, v]: [1, 2]
+```
+
+A function body that ends in a name is where this bites: in
+`{ a: b [c, d]: e }` the body of `a` is `b`, and in `{ a: b[c, d]: e }` a
+function `b` is defined, and `a` is an error for want of a value.
+
+### The Names Are in Scope in the Value
+
+`{x y}: f(x)` does not take `x` from outside. As with
+[`{x: x}`](#block-field-names-shadow-outer-bindings--x-x-is-always-self-reference),
+the names that a declaration declares are visible in its own value, so this `x`
+is the one being declared, and using it goes round for ever:
+
+```eu,fails
+# WRONG — x is the result, not the parameter
+step({ x y }): { {x y}: { x: x + 1, y: y } }
+moved: step({ x: 1, y: 2 })
+```
+
+Give the outer value a name that the pattern does not declare:
+
+```eu
+step(p): { {x y}: { x: p.x + 1, y: p.y } }
+moved: step({ x: 1, y: 2 })     # => { x: 2, y: 2 }
+```
+
+Steps of a monadic block are different: `{ :let x: 1 {y}: { y: x } }` reads the
+`x` of the step before, as each step sees only what came earlier.
 
 ---
 

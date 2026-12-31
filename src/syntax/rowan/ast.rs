@@ -1552,7 +1552,7 @@ mod tests {
                 .join(" "),
             DeclarationKind::Property(_) => "property".to_string(),
             DeclarationKind::Function(..) => "function".to_string(),
-            other => format!("{other:?}"),
+            _ => "other".to_string(),
         };
         unit.tree().declarations().map(kind).collect()
     }
