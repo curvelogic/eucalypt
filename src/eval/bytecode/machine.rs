@@ -419,6 +419,10 @@ pub struct BcMachineState {
     pub diagnostics: Vec<String>,
     /// The fields that the output left out, in order.
     pub omissions: IndexSet<Omission>,
+    /// The errors that stopped sub-evaluations, each with the frame that its
+    /// failed thunks' holes are over ([`fail_updates`]). Added to only when a
+    /// sub-evaluation fails, which nearly always ends the program too.
+    pub failures: Vec<(RefPtr<BcEnvFrame>, ExecutionError)>,
     /// Metadata stripped by the most recent top-of-stack `Meta` return.
     /// A live heap handle, so it is scanned and pointer-updated with the other roots.
     pub stripped_meta: Option<BcValue>,
@@ -466,6 +470,7 @@ impl BcMachineState {
             allocs: 0,
             diagnostics: Vec::new(),
             omissions: IndexSet::new(),
+            failures: Vec::new(),
             stripped_meta: None,
             profiler: None,
         }
@@ -725,6 +730,21 @@ fn attach_trace(
             state.inner_user_annotation(view),
         )),
     )
+}
+
+/// [`attach_trace`], unless the error has its traces already. A step raises
+/// such an error only for a thunk that failed earlier ([`hole_error`]), and
+/// the traces of that failure are the ones that say where it was.
+fn traced_once(
+    state: &BcMachineState,
+    view: MutatorHeapView<'_>,
+    e: ExecutionError,
+) -> ExecutionError {
+    if matches!(e, ExecutionError::Traced(..)) {
+        e
+    } else {
+        attach_trace(state, view, e)
+    }
 }
 
 /// Mark the heap pointer embedded in a prepared constant (`Ref::V(native)`),
@@ -991,6 +1011,65 @@ fn change_captures(
     capture.into_string(state.annotation).map(Some)
 }
 
+/// Give every thunk that a failed sub-evaluation was evaluating the error that
+/// stopped it. Called with the sub-run's stack still in place.
+///
+/// Each such thunk's slot holds a black hole, which the `Update` that would
+/// have replaced it is about to be dropped with the stack. An intrinsic may
+/// swallow the error and let the program go on, so the slot can be read again:
+/// left as it is, that would report a cycle where there is none. Evaluating
+/// the thunk again could only fail in the same way, so the slot gets a hole
+/// over a frame listed in [`BcMachineState::failures`], and [`hole_error`]
+/// raises the error listed with it.
+///
+/// Skipped for an error that no intrinsic may swallow.
+fn fail_updates(state: &mut BcMachineState, view: MutatorHeapView<'_>, error: &ExecutionError) {
+    if !error.is_program_error() {
+        return;
+    }
+    let live = |cont: &BcContinuation| matches!(cont, BcContinuation::Update { bindings, .. } if bindings.allocated_data().is_some());
+    if !state.stack.iter().any(live) {
+        return;
+    }
+    // Without the memory for the frame the holes stay: the program is about
+    // to stop for the same want of it.
+    let Ok(frame) = view.frame_from_value(
+        BcValue::Native(Native::Num(state.failures.len().into())),
+        state.root_env,
+        Smid::default(),
+    ) else {
+        return;
+    };
+    for cont in &mut state.stack {
+        if let BcContinuation::Update {
+            bindings, index, ..
+        } = cont
+        {
+            let hole = BcValue::Closure(BcClosure::new(state.blackhole, frame));
+            // The slot was written when its `Update` was pushed.
+            let _ = BcContinuation::update_slot(bindings, *index, hole);
+        }
+    }
+    // Traced here, where it was raised: a later reader's own trace would put
+    // the error at the reader. A step error already is, a built-in's is not.
+    let error = traced_once(state, view, error.clone());
+    state.failures.push((frame, error));
+}
+
+/// The error for entering a hole over `env`: the one that its thunk failed
+/// with, if it did ([`fail_updates`]), and otherwise that it needs its own
+/// value.
+#[cold]
+fn hole_error(state: &BcMachineState, env: RefPtr<BcEnvFrame>) -> ExecutionError {
+    state
+        .failures
+        .iter()
+        .find(|(frame, _)| *frame == env)
+        .map_or(ExecutionError::BlackHole(state.annotation), |(_, e)| {
+            e.clone()
+        })
+}
+
 /// Enter a WHNF sub-evaluation: suspend the caller's continuation stack and
 /// stash its `current` value (both become GC roots for the sub-run), seat
 /// `value` as the new `current`, and clear the termination / yield flags.
@@ -1096,6 +1175,7 @@ impl GcScannable for BcMachineState {
             roots,
             suspended_stacks,
             bif_frames,
+            failures,
             stripped_meta,
             // No heap pointer in any of these.
             terminated: _,
@@ -1163,6 +1243,11 @@ impl GcScannable for BcMachineState {
                 scan_const(r, scope, marker, out);
             }
         }
+        for (frame, _) in failures {
+            if marker.mark(*frame) {
+                out.push(ScanPtr::from_non_null(scope, *frame));
+            }
+        }
         // Metadata held for `take_stripped_meta` is live until collected.
         if let Some(meta) = stripped_meta {
             out.push(ScanPtr::new(scope, meta));
@@ -1180,6 +1265,7 @@ impl GcScannable for BcMachineState {
             roots,
             suspended_stacks,
             bif_frames,
+            failures,
             stripped_meta,
             // No heap pointer in any of these.
             terminated: _,
@@ -1228,6 +1314,11 @@ impl GcScannable for BcMachineState {
         for suspended in suspended_stacks {
             for cont in suspended {
                 cont.scan_and_update(heap);
+            }
+        }
+        for (frame, _) in failures {
+            if let Some(new) = heap.forwarded_to(*frame) {
+                *frame = new;
             }
         }
         if let Some(meta) = stripped_meta {
@@ -3061,7 +3152,7 @@ pub fn handle_op(
             state.current = BcValue::Closure(BcClosure::new(left_off, env));
         }
         Op::BlackHole => {
-            return Err(ExecutionError::BlackHole(state.annotation));
+            return Err(hole_error(state, env));
         }
         Op::App => {
             let flags = read_u8(code, &mut pc);
@@ -3617,7 +3708,7 @@ pub fn handle_op_predecoded(
             state.current = BcValue::Closure(BcClosure::new(instr.a, env));
         }
         Op::BlackHole => {
-            return Err(ExecutionError::BlackHole(state.annotation));
+            return Err(hole_error(state, env));
         }
         Op::App => {
             let (start, len) = instr.pool();
@@ -4293,7 +4384,7 @@ impl<'a> BytecodeMachine<'a> {
                 step(&mut self.state, view, &self.program, &self.decoded)
             };
             if let Err(e) = res {
-                return Err(attach_trace(&self.state, view, e));
+                return Err(traced_once(&self.state, view, e));
             }
         }
 
@@ -5623,6 +5714,7 @@ impl BcBifContext<'_, '_> {
             .then(|| profile_location(self.state, self.heap));
         let saved_terminated = enter_whnf_subrun(self.state, value);
         let run_result = self.drive_to_whnf(force_site);
+        self.fail_updates_of(&run_result);
         exit_whnf_subrun(
             self.state,
             run_result,
@@ -5630,6 +5722,16 @@ impl BcBifContext<'_, '_> {
             false,
             "bytecode: thunk evaluation unexpectedly yielded an IO constructor",
         )
+    }
+
+    /// [`fail_updates`], if the sub-run failed.
+    fn fail_updates_of(&mut self, run_result: &Result<(), ExecutionError>) {
+        if let Err(e) = run_result {
+            // SAFETY: the view borrows the heap for this scope only, and
+            // nothing here uses `self.heap` or collects.
+            let view = unsafe { MutatorHeapView::from_raw_heap(self.heap as *const Heap) };
+            fail_updates(self.state, view, e);
+        }
     }
 
     /// Evaluate the update thunk `thunk`, held in slot `i` of `frame`, to
@@ -5673,6 +5775,7 @@ impl BcBifContext<'_, '_> {
         if run_result.is_ok() {
             run_result = self.drive_to_whnf(force_site);
         }
+        self.fail_updates_of(&run_result);
         if run_result.is_err() {
             // Always put the thunk back in the field's own slot, through the
             // rooted frame (never through whichever `Update` is at the bottom
@@ -5788,7 +5891,7 @@ impl BcBifContext<'_, '_> {
                 step(self.state, view, self.program, self.decoded)
             };
             if let Err(e) = res {
-                return Err(attach_trace(self.state, view, e));
+                return Err(traced_once(self.state, view, e));
             }
         }
         if let Some(idx) = self.state.pending_bif.take() {

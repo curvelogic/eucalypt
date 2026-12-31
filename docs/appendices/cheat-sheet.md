@@ -655,6 +655,7 @@ either operand is an array. Scalar broadcasting is supported.
 | `e //= v` | Expect `e` equals `v`, return `true`/`false` |
 | `e //=? f` | Expect `f(e)` is `true`, return `true`/`false` |
 | `e //!` | Expect `e` is `true`, return `true`/`false` |
+| `e //=! s` | Expect `e` to raise an error whose message contains `s`, return `true`/`false` |
 
 **Assertions** (return `e`, panic on failure in normal mode):
 

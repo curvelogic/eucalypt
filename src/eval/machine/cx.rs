@@ -138,12 +138,13 @@ use crate::{
         machine::intrinsic::{AbiClosure, IntrinsicMachine},
         memory::{
             collect::{CollectorHeapView, CollectorScope, GcScannable, ScanPtr},
-            dict::DictKey,
+            dict::{Dict, DictKey, Tree},
             mutator::MutatorHeapView,
             symbol::{SymbolId, SymbolPool},
             syntax::{Native, StgBuilder},
         },
         stg::{
+            debug::render_evaluated,
             support::{boxed_value, dict_arg, list_of_any, num_arg, str_ptr_arg, sym_id_arg},
             tags::DataConstructor,
         },
@@ -313,6 +314,14 @@ impl<'a> NoCollect<'a> {
     /// The names of the symbols. [`Cx::intern`] adds to them.
     pub fn symbols(self) -> &'a SymbolPool {
         self.machine.symbol_pool()
+    }
+
+    /// The tree of a dict, if that is what the value is.
+    fn dict(self, value: &Peek<'a>) -> Option<Tree> {
+        match value.0 {
+            BcValue::Native(Native::Dict(tree)) => Some(tree),
+            _ => None,
+        }
     }
 
     // ── Building ────────────────────────────────────────────────────
@@ -517,6 +526,13 @@ impl<'f> Cx<'f, '_> {
         nc.native(&nc.peek(h))
     }
 
+    /// How many entries the dict in a slot has. `None` if it is not a dict.
+    pub fn dict_size(&self, h: Handle<'_>) -> Option<usize> {
+        let heap = self.reader();
+        let tree = heap.dict(&heap.peek(h))?;
+        Some(Dict::new(heap.view, heap.symbols()).size(tree) as usize)
+    }
+
     /// The names of the symbols.
     pub fn symbols(&self) -> &SymbolPool {
         self.machine.symbol_pool()
@@ -530,6 +546,23 @@ impl<'f> Cx<'f, '_> {
     /// Where the program is, for an error.
     pub fn annotation(&self) -> Smid {
         self.machine.annotation()
+    }
+
+    /// Whether the machine is in test mode ([`IntrinsicMachine::test_mode`]).
+    pub fn test_mode(&self) -> bool {
+        self.machine.test_mode()
+    }
+
+    /// Report a message on stderr when the run ends
+    /// ([`IntrinsicMachine::record_diagnostic`]).
+    pub fn record_diagnostic(&mut self, message: String) {
+        self.machine.record_diagnostic(message);
+    }
+
+    /// The evaluated value in a slot, as debug output shows it.
+    pub fn debug_repr(&mut self, h: Handle<'_>) -> String {
+        let value = self.peek(h).raw();
+        render_evaluated(&mut *self.machine, self.view, &value)
     }
 
     /// Say that this process has just been forked, to do part of the work.
@@ -568,6 +601,22 @@ impl<'f> Cx<'f, '_> {
     }
 
     // ── Allocating ──────────────────────────────────────────────────
+
+    /// Put the value of entry `i` of the dict in a slot, counting in the order
+    /// of the keys, in a slot already held. The value may not be evaluated.
+    /// Says whether there is such an entry.
+    pub fn dict_value_into(&mut self, slot: Handle<'f>, h: Handle<'_>, i: usize) -> bool {
+        let heap = self.reader();
+        let value = heap.dict(&heap.peek(h)).and_then(|tree| {
+            let node = Dict::new(heap.view, heap.symbols()).nth(tree, i as u64)?;
+            Some(heap.view.scoped(node).value().clone())
+        });
+        let Some(value) = value else {
+            return false;
+        };
+        self.set(slot, value);
+        true
+    }
 
     /// Allocate, and root the result. A collection may run first; then the
     /// builder makes its value with none.

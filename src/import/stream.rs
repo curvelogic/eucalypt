@@ -56,7 +56,7 @@ impl LazyProducer for JsonlProducer {
                         continue; // skip blank lines
                     }
                     let malformed = |why: String| {
-                        ExecutionError::Panic(
+                        ExecutionError::MalformedText(
                             Smid::default(),
                             format!("malformed JSON in stream: {why}"),
                         )
@@ -71,7 +71,7 @@ impl LazyProducer for JsonlProducer {
                     }
                     return Some(Ok(json_to_stg(&value)));
                 }
-                Err(e) => return Some(Err(ExecutionError::Io(e))),
+                Err(e) => return Some(Err(ExecutionError::from(e))),
             }
         }
     }
@@ -118,7 +118,7 @@ impl LazyProducer for CsvProducer {
         let record = match self.reader.records().next() {
             Some(Ok(rec)) => rec,
             Some(Err(e)) => {
-                return Some(Err(ExecutionError::Panic(
+                return Some(Err(ExecutionError::MalformedText(
                     Smid::default(),
                     format!("CSV parse error in stream: {e}"),
                 )));
@@ -174,7 +174,7 @@ impl LazyProducer for TextProducer {
     fn next(&mut self) -> Option<Result<Rc<StgSyn>, ExecutionError>> {
         match self.lines.next_line() {
             Ok(line) => line.map(|line| Ok(dsl::box_str(line))),
-            Err(e) => Some(Err(ExecutionError::Io(e))),
+            Err(e) => Some(Err(ExecutionError::from(e))),
         }
     }
 

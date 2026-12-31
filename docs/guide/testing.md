@@ -45,7 +45,7 @@ target, and any target that names validators with `verify`. Any other
 target is not run. So that its checks are not skipped silently,
 `eu test` fails a file that declares such a target when the target's
 body binds `RESULT` or uses an inline assertion (`//=`, `//=>`, `//!`,
-`//=?`, `//=?>`): name it `test-…` or give it `verify`. The failure
+`//=!`, `//=?`, `//=?>`): name it `test-…` or give it `verify`. The failure
 shows in the console, the exit code and the HTML report. This applies
 to a target nested inside one that runs too: its `RESULT` is rendered
 as part of the outer target's output, but does not decide the outer
@@ -88,7 +88,7 @@ sums: {
 Regardless of `RESULT`, `default-expectation` also fails the target if
 `stderr` contains an `EXPECT FAILED` diagnostic (see
 [Inline assertions](#inline-assertions) below) — a target can no longer
-mask a genuinely failing `//=`/`//!`/`//=>`/`//=?`/`//=?>` assertion
+mask a genuinely failing `//=`/`//!`/`//=!`/`//=>`/`//=?`/`//=?>` assertion
 behind a `RESULT` that doesn't account for it, such as a hardcoded
 `RESULT: :PASS`. Tests that deliberately construct assertions expected
 to fail, to verify the assertion mechanism itself reports failure
@@ -128,6 +128,39 @@ into the aggregate.
 
 [Operators](operators.md#the-assertion-operators) describes `//=>` beside
 the other assertion operators, `//=` and `//!`.
+
+## Expecting an error
+
+`//=!` holds when the expression on its left raises an error. The string on
+its right must appear in the error message; `""` accepts any error:
+
+```eu
+xs: [1, 2, 3]
+
+` { target: :test-nth }
+nth-errors: {
+  past-end: xs nth(9) //=! "out of range"
+  negative: xs nth(-1) //=! "start at 0"
+  in-range: xs nth(0) //= 1
+}
+```
+
+The error does not stop the target, so one target can check several. When the
+expression has a value, or raises some other error, the check fails as the
+other assertions do: it reports `EXPECT FAILED` with what it found, and gives
+`false` in test mode or stops the run otherwise.
+
+- The expression is evaluated in full, so an error inside a list or block
+  counts: `[1, panic("no")] //=! "no"` holds. An infinite list never
+  finishes.
+- Running out of memory, an interrupt and a fault in `eu` itself are never
+  the error expected: they stop the run.
+- A mistake found before the program runs, such as an unknown name, still
+  stops the file.
+- An IO action is not performed, so the error it would raise is not seen.
+  To test for that, or for the exit code and the whole of what `eu` prints,
+  use a validator that reads `exit` (see
+  [Custom validators](#custom-validators)).
 
 ## Test files
 
@@ -222,8 +255,9 @@ the following keys:
 - `stats` some statistics from the run
 
 A target that stops with an error fails, even if its validator passes
-the evidence, unless the validator reads `exit`. So a test that expects
-or allows an error must say so:
+the evidence, unless the validator reads `exit`. So a test of a whole run
+that expects or allows an error must say so (to expect one from an
+expression, use [`//=!`](#expecting-an-error)):
 
 <!-- notest: `eu test` runs this; `eu` stops with the error it expects -->
 ```eu,notest

@@ -12,6 +12,7 @@ use codespan_reporting::files::SimpleFiles;
 use serde_json::Number;
 use std::convert::TryFrom;
 use std::io;
+use std::sync::Arc;
 use thiserror::Error;
 
 use super::stg::compiler::CompileError;
@@ -1225,7 +1226,7 @@ fn display_expected_tags(tags: &[u8]) -> String {
     }
 }
 
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Error)]
 pub enum ExecutionError {
     /// wrapped, env trace, stack trace and last-known source location
     /// (boxed together to keep this variant — constructed on every VM
@@ -1452,6 +1453,10 @@ pub enum ExecutionError {
     /// function so that the "panic:" label appears in the diagnostic.
     #[error("{1}")]
     Panic(Smid, String),
+    /// Text that the program gave a built-in, or that came from a stream it
+    /// reads, does not parse. The string is the complete message.
+    #[error("{1}")]
+    MalformedText(Smid, String),
     /// Error raised by a call to the `panic("msg")` intrinsic.
     ///
     /// Displays with the "panic: " prefix by default, so a user sees their
@@ -1510,8 +1515,9 @@ pub enum ExecutionError {
     BlackHole(Smid),
     #[error(transparent)]
     Compile(#[from] CompileError),
+    /// Shared, so that the error can be cloned.
     #[error(transparent)]
-    Io(#[from] io::Error),
+    Io(Arc<io::Error>),
     #[error("expected label on stack")]
     ExpectedLabel,
     #[error("expected closure on stack")]
@@ -1664,6 +1670,43 @@ impl ExecutionError {
             _ => false,
         }
     }
+
+    /// Whether this is an error in what the program computes, which a test
+    /// can expect with `//=!`. The rest stop a run whatever it computes: the
+    /// memory or the steps ran out, someone interrupted it, its reader went
+    /// away, or the engine itself is at fault.
+    pub fn is_program_error(&self) -> bool {
+        match self {
+            ExecutionError::Traced(inner, ..) => inner.is_program_error(),
+            ExecutionError::AllocationError
+            | ExecutionError::HeapLimitExceeded(..)
+            | ExecutionError::HeapLimitExceededInCall(..)
+            | ExecutionError::ValueLargerThanHeapLimit(..)
+            | ExecutionError::DidntTerminate(..)
+            | ExecutionError::Interrupted
+            | ExecutionError::OutputStreamClosed
+            | ExecutionError::NotFound(..)
+            | ExecutionError::EmptyEnvironment
+            | ExecutionError::BadEnvironmentIndex(..)
+            | ExecutionError::BadGlobalIndex(..)
+            | ExecutionError::FreeVar(..)
+            | ExecutionError::InvalidCode(..)
+            | ExecutionError::UnknownIntrinsic(..)
+            | ExecutionError::IntrinsicCatalogueTooLarge(..)
+            | ExecutionError::ExpectedLabel
+            | ExecutionError::ExpectedClosure
+            | ExecutionError::ArrayBoundsError { .. }
+            | ExecutionError::Compile(..)
+            | ExecutionError::Panic(..) => false,
+            _ => true,
+        }
+    }
+}
+
+impl From<io::Error> for ExecutionError {
+    fn from(e: io::Error) -> Self {
+        ExecutionError::Io(Arc::new(e))
+    }
 }
 
 impl From<super::memory::heap::HeapError> for ExecutionError {
@@ -1724,6 +1767,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::CannotReturnFunToCase(s, _, _) => *s,
             ExecutionError::BlackHole(s) => *s,
             ExecutionError::Panic(s, _) => *s,
+            ExecutionError::MalformedText(s, _) => *s,
             ExecutionError::UserPanic(s, _) => *s,
             ExecutionError::ContractViolation(s, _) => *s,
             ExecutionError::ParseError(s, _) => *s,

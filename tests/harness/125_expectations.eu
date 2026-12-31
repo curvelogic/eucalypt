@@ -28,3 +28,75 @@ test: {
 
   RESULT: [eq-pass, eq-fail, str-pass, bool-pass, true-pass, true-fail] all-true? then(:PASS, :FAIL)
 }
+
+` :suppress
+xs: [1, 2, 3]
+
+` :suppress
+shared: xs nth(9)
+
+` :suppress
+parts: [xs nth(8), 2]
+
+` { target: :test-expect-error
+    doc: "`//=!` holds when its left side raises an error whose message
+      contains the text on its right, anywhere in the value (eu-oaz72.89)."
+    verify: [:holds] }
+expect-error: {
+  prelude-error: xs nth(9) //=! "out of range"
+  negative-index: xs nth(-1) //=! "start at 0"
+  own-panic: panic("no such card") //=! "panic: no such card"
+  built-in-error: 1 / 0 //=! "division by zero"
+  missing-key: { a: 1 }.b //=! "b"
+  cycle: { loop(n): n + again again: loop(1) }.again //=! "infinite loop"
+  any-error: xs nth(9) //=! ""
+  nested-assertion: (xs nth(9) //= 3) //=! "out of range"
+  rendered: { a: xs nth(9) } render-as(:json) //=! "out of range"
+
+  ` "an error in a part of the value counts"
+  in-list: [1, 2, [xs nth(9)]] //=! "out of range"
+  in-tail: cons(1, panic("tail")) //=! "tail"
+  in-block: { a: { b: xs nth(9) } } //=! "out of range"
+  in-dict: dict.of[[:a, 1], [:b, xs nth(9)]] //=! "out of range"
+  in-string: ["a{shared}"] //=! "out of range"
+  in-long-list: (range(0, 200) ++ [panic("last")]) //=! "last"
+
+  ` "a value that failed fails in the same way when read again"
+  shared-once: shared //=! "out of range"
+  shared-twice: shared //=! "out of range"
+  shared-inside: [shared str.of] //=! "out of range"
+  part-once: parts //=! "index 8 out"
+  part-twice: parts head //=! "index 8 out"
+  other-part: (parts second) = 2
+}
+
+` "every value of the block is `true`, and nothing was reported"
+holds(context): {
+  flags: context.result elements map(second)
+  RESULT: [context.exit = 0, context.stderr nil?, (flags count) = 21, flags all-true?] all-true? then(:PASS, :FAIL)
+}.RESULT
+
+` { target: :test-expect-error-fails
+    doc: "`//=!` gives `false` and reports what it found when there is no
+      error, or another one (eu-oaz72.89)."
+    verify: [:reports-found] }
+expect-error-fails: {
+  a-number: 1 + 1 //=! "x"
+  a-string: "a2" //=! ""
+  a-function: (+ 1) //=! ""
+  functions-inside: { f: (+ 1) g: [str.of] } //=! ""
+  other-error: [1] nth(9) //=! "start at 0"
+}
+
+` "each check is `false`, with one report that says what was found"
+reports-found(context): {
+  expected: [
+    "EXPECT FAILED: expected an error containing {ch.dq}x{ch.dq}, got 2",
+    "EXPECT FAILED: expected an error, got {ch.dq}a2{ch.dq}",
+    "EXPECT FAILED: expected an error, got <function>",
+    "EXPECT FAILED: expected an error, got {{block}}",
+    "EXPECT FAILED: expected an error containing {ch.dq}start at 0{ch.dq}, got the error: index 9 out of range for list of length 1"
+  ]
+  flags: context.result elements map(second)
+  RESULT: [context.exit = 0, context.stderr = expected, flags = [false, false, false, false, false]] all-true? then(:PASS, :FAIL)
+}.RESULT

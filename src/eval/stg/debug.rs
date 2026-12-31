@@ -187,6 +187,15 @@ pub fn render_debug_repr_forced(
     }
 }
 
+/// [`render_debug_repr`] of a value that has been evaluated already.
+pub fn render_evaluated(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    value: &AbiClosure,
+) -> String {
+    render_value(machine, view, value, false)
+}
+
 /// Render a value without forcing evaluation (non-strict peek).
 ///
 /// - Native scalars are rendered as by [`render_debug_repr`].

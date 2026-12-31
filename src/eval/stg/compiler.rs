@@ -37,7 +37,7 @@ use crate::eval::machine::intrinsic::CallGlobal3;
 pub const MAX_ARGS: usize = u8::MAX as usize;
 
 /// Errors found during compilation
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Error)]
 pub enum CompileError {
     #[error("unresolved variable '{1}'")]
     FreeVar(Smid, String),

@@ -156,6 +156,19 @@ fn a_fixture_that_expects_the_heap_limit_error_passes() {
     assert_eq!(result, Ok(()));
 }
 
+/// Running out of heap is never the error that `//=!` expects, even where any
+/// error will do: it stops the run (eu-oaz72.89).
+#[test]
+fn the_heap_limit_error_is_not_an_expected_error() {
+    let limits = ErrorTestLimits {
+        heap_limit_mib: 64,
+        deadline: GROWTH_DEADLINE,
+    };
+    let expecting = GROWS.replace("f(1000000)", "f(1000000) //=! \"\"");
+    assert_ne!(expecting, GROWS);
+    assert_eq!(verdict(&expecting, EXPECTS_HEAP_ERROR, limits), Ok(()));
+}
+
 /// A sidecar whose `stderr:` regex expects some other error does not
 /// exempt a fixture that hits the heap limit: it is still a runaway.
 #[test]
