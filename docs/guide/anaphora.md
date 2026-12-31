@@ -263,11 +263,11 @@ pair-with(x, y): x + y
 g: { x: • }.(pair-with(x))
 ```
 
-A [monadic block](monads.md#block-anaphora) with a `•` is a function in the
-same way.
-
 It is to be regarded as a stylistic anti-pattern, use
 alternatives where available.
+
+A [monadic block](monads.md#block-anaphora) with a `•` is a function in the
+same way.
 
 ## String Anaphora
 

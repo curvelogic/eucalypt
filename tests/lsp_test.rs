@@ -1548,6 +1548,11 @@ fn code_action_let_block_toggle() {
             "c: 3\nx: { a: c b: { d: a } }\n",
             "c: 3\nx: { :let a: c b: { d: a } }\n",
         ),
+        // `•` makes either block a function.
+        (
+            "x: { a: • b: a + 1 }(2)\n",
+            "x: { :let a: • b: a + 1 }(2)\n",
+        ),
     ] {
         let line = plain.matches('\n').count() as u32 - 1;
         let lines = (line, line);
