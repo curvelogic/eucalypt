@@ -676,6 +676,10 @@ fn lookup_monad_type(
     }
 }
 
+/// The levels that a monadic block adds, apart from its binds: the `let` around
+/// them.
+const BLOCK_LEVELS: usize = 1;
+
 /// The levels that the bind for `decl`, in a monadic block, adds: a call, the
 /// lambda that holds the rest of the block, and a `let` for each block or list
 /// pattern in the head.
@@ -702,7 +706,7 @@ fn check_bind_chain_depth(
     decls: &[rowan_ast::Declaration],
     desugarer: &mut Desugarer,
 ) -> Result<(), CoreError> {
-    let mut levels = desugarer.bind_levels();
+    let mut levels = desugarer.bind_levels() + BLOCK_LEVELS;
     for decl in decls {
         levels += bind_level_count(decl);
         if levels > MAX_EXPRESSION_DEPTH {
@@ -724,6 +728,9 @@ fn check_bind_chain_depth(
 /// ```text
 /// ns.bind(ma, λa. ns.bind(mb, λb. ns.return(return_expr)))
 /// ```
+///
+/// This is the body of a `let` with no bindings, which makes the block anaphora
+/// in the monadic block its own, as those in a plain block are.
 ///
 /// All declarations are desugared as monadic bind steps,
 /// with each declaration name becoming a lambda parameter.
@@ -867,7 +874,7 @@ fn desugar_bind_chain(
     // used by inlay hint lookups.
     let mut steps: Vec<BindStep> = Vec::with_capacity(decls.len());
     let mut hidden = hidden_names();
-    let mut levels = outer_levels;
+    let mut levels = outer_levels + BLOCK_LEVELS;
     for decl in &decls {
         desugarer.set_bind_levels(levels);
         levels += bind_level_count(decl);
@@ -950,7 +957,10 @@ fn desugar_bind_chain(
         };
     }
 
-    Ok(result)
+    // A plain block is a `let`, which is where cooking makes a block with
+    // block anaphora a function. This `let` binds nothing, and is there so that
+    // the anaphora in a monadic block are its own in the same way.
+    Ok(core::let_(smid, vec![], result))
 }
 
 /// Element (equivalent to Expression) desugaring

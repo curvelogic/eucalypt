@@ -3771,6 +3771,9 @@ g: { x: • }.(pair-with(x))
 It is to be regarded as a stylistic anti-pattern, use
 alternatives where available.
 
+A [monadic block](monads.md#block-anaphora) with a `•` is a function in the
+same way.
+
 ## String Anaphora
 
 Analogously, Eucalypt's string interpolation syntax allows the use of
@@ -8399,6 +8402,22 @@ implicit return has a field for each of them:
 # => { width: 2, height: 3, area: 6 }
 ```
 
+### Block anaphora
+
+A monadic block that contains a [block anaphor](anaphora.md#block-anaphora),
+in a step or in its return expression, is a function, as a plain block is:
+
+```eu
+doubles: { :for x: • }.(x * 2)
+a: doubles([1, 2, 3])                       # => [2, 4, 6]
+sums: { :for [x, y]: • }.(x + y)
+b: sums([[1, 2], [3, 4]])                   # => [3, 7]
+c: { :for x: •0, y: •1 }.[x, y]([1], [2])   # => [[1, 2]]
+```
+
+As with plain blocks, one with its own `•` cannot be inside another with its
+own.
+
 ### Block metadata forms
 
 Several syntax forms are available for monadic blocks:
@@ -11204,6 +11223,9 @@ result.  With an explicit `.expr`, the return expression may be any single
 element: a name (`.r`), a parenthesised expression (`.(x + y)`), a list, or
 a block.  With implicit return, bound names (excluding `_`) are collected into
 a return block automatically.
+
+A monadic block with a block anaphor (`•`, `•0`) of its own is a function, as a
+plain block is: `{ :for x: • }.(x * 2)` takes a list.
 
 **Example — identity monad (bracket pair, explicit return):**
 
@@ -17582,6 +17604,10 @@ point(1, 2)                   # => { x: 1 y: 2 }
 # Pseudo-lambda via block anaphora + generalised lookup
 sum-of: { x: • y: • }.(x + y)
 sum-of(1, 2)                  # => 3
+
+# A monadic block with a • is a function too
+doubles: { :for x: • }.(x * 2)
+doubles([1, 2])               # => [2, 4]
 
 # String anaphora
 [1,2,3] map("item: {}")       # => ["item: 1", "item: 2", "item: 3"]

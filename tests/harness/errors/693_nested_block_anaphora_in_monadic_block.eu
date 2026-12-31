@@ -1,0 +1,2 @@
+"A monadic block is a block like any other, so its own `•` cannot be inside one with its own."
+f: { x: • y: { :for z: • } }

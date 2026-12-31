@@ -460,8 +460,16 @@ impl<'smap> Cooker<'smap> {
     /// Handle block anaphora.
     fn cook_let(&mut self, expr: &RcExpr, on_spine: bool) -> Result<RcExpr, CoreError> {
         let inside_anaphoric_block = !self.pending_block_anaphora.is_empty();
-        // The let made for a parameter that is a pattern is no block, so what
-        // is in it belongs to the block around it.
+        // The let made for a pattern is no block, so what is in it, block
+        // anaphora included, belongs to the block around it.
+        let is_pattern = matches!(
+            &*expr.inner,
+            Expr::Let(
+                _,
+                _,
+                LetType::DestructureBlockLet | LetType::DestructureListLet
+            )
+        );
         let is_block = matches!(
             &*expr.inner,
             Expr::Let(_, _, LetType::DefaultBlockLet | LetType::OtherLet)
@@ -488,7 +496,7 @@ impl<'smap> Cooker<'smap> {
 
         let is_anaphoric_block = !self.pending_block_anaphora.is_empty();
 
-        if is_anaphoric_block && !inside_anaphoric_block {
+        if is_anaphoric_block && !inside_anaphoric_block && !is_pattern {
             self.process_block_anaphora(let_)
         } else {
             Ok(let_)
