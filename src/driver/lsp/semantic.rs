@@ -12,6 +12,7 @@ use lsp_types::{
 use rowan::WalkEvent;
 
 use super::diagnostics::LineIndex;
+use super::scope;
 use super::symbol_table::{DeclKind, SymbolSource, SymbolTable};
 
 /// Token type indices — order must match `TOKEN_TYPES`.
@@ -217,6 +218,17 @@ fn classify_identifier(
             .unwrap_or(text),
         _ => text,
     };
+
+    // The names in a pattern that is the whole of a head are keys of the
+    // block, and those of renamed fields are only read.
+    if scope::is_in_destructuring_head(token) {
+        let modifiers = if scope::binder(token).is_some() {
+            token_modifier::DECLARATION
+        } else {
+            0
+        };
+        return Some((token_type::PROPERTY, modifiers));
+    }
 
     // Identifiers in a declaration's parameter pattern bind parameters,
     // whatever their names and however the pattern is shaped (a block
@@ -678,5 +690,15 @@ mod tests {
         assert!(leg
             .token_modifiers
             .contains(&SemanticTokenModifier::DECLARATION));
+    }
+
+    #[test]
+    fn names_in_a_pattern_head_are_declared_properties() {
+        let tokens = decoded("{x k: [a, b]}: r\nz: { [h : t]: r }\n");
+        for (line, name) in [(0, "x"), (0, "a"), (0, "b"), (1, "h"), (1, "t")] {
+            assert_eq!(classes_of(&tokens, line, name), [PROPERTY_DECL], "{name}");
+        }
+        let field = (token_type::PROPERTY, 0);
+        assert_eq!(classes_of(&tokens, 0, "k"), [field]);
     }
 }

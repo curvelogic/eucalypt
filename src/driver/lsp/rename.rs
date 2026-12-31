@@ -225,13 +225,13 @@ fn occurrences(
     let mut is_field = false;
     let mut is_type = false;
     match &binder {
-        Some(Binder::Shorthand { .. }) => {
+        Some(binder) if binder.reads_field() => {
             return refuse(format!(
                 "`{name}` is also the name of the field that its pattern reads, \
                  so it cannot be renamed"
             ))
         }
-        Some(Binder::Declared { scope }) => {
+        Some(Binder::Declared { scope, .. }) => {
             if scope
                 .ancestors()
                 .any(|n| matches!(n.kind(), SyntaxKind::DECL_META | SyntaxKind::BLOCK_META))
@@ -285,7 +285,7 @@ fn occurrences(
     for (token, found) in resolver.all_named(&name) {
         let refers = found.target == target;
         // `x` in the pattern `{x}` is a field of an argument, too.
-        let reads_field = matches!(scope::binder(&token), Some(Binder::Shorthand { .. }));
+        let reads_field = scope::binder(&token).is_some_and(|b| b.reads_field());
         if (!found.certain && (refers || is_field)) || (reads_field && is_field) {
             let at = LineIndex::new(document.source).position(token.text_range().start());
             return refuse(format!(
@@ -1030,5 +1030,28 @@ mod tests {
         // `name` is a variable here, and `my-name` is another field.
         let source = "` { type: \"{{my-name: name}} -> any\" }\nf(b): b\na: { name: 1 }\n";
         assert!(renamed(source, "name", 2, "id").is_ok());
+    }
+
+    #[test]
+    fn renames_a_name_declared_by_a_pattern() {
+        assert_eq!(
+            renamed("[a, {k: b}]: r\nz: { c: a + b }\n", "b", 0, "n").unwrap(),
+            "[a, {k: n}]: r\nz: { c: a + n }\n"
+        );
+        assert_eq!(
+            renamed("z: { [h : t]: r, c: h + (t count) }\n", "t", 1, "tail").unwrap(),
+            "z: { [h : tail]: r, c: h + (tail count) }\n"
+        );
+        assert_eq!(
+            renamed("z: { :for [x, y]: r, w: x }.(x + w)\n", "x", 2, "n").unwrap(),
+            "z: { :for [n, y]: r, w: n }.(n + w)\n"
+        );
+    }
+
+    #[test]
+    fn refuses_a_name_that_a_pattern_also_reads() {
+        // `x` is the name of the field as well as the one that is declared.
+        let refusal = renamed("{x y}: r\nz: x\n", "x", 1, "n");
+        assert!(refusal.is_err(), "{refusal:?}");
     }
 }

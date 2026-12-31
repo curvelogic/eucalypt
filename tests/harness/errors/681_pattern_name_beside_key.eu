@@ -1,0 +1,3 @@
+"The names of a pattern are keys of the block, beside the others."
+kind: :a
+[key, kind]: [1, 2]

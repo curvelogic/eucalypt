@@ -93,6 +93,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu doc` lists declarations marked `:suppress`**, and `--check` counts them (see *Changed*).
 - **The prelude's own helpers can no longer be called** (see *Changed*): names such as `__take` and `_block`, which were never documented, are now `:internal`.
 - **`eu doc --prelude` and `--output-dir` do not take a file** (see *Changed*): one that was named was ignored, and is now a usage error.
+- **A parameter pattern with a part that is no name, list or block pattern is an error** (see *Fixed*): `f([1], y)` and `g([])` were accepted, without that parameter.
 
 ### Changed
 
@@ -255,6 +256,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu -S` and `--statistics-file` report a run that fails**: the ticks, allocations and heap use of such a run were all given as 0. The timings now include the type check, and the final verification is called `verify`; it was called `eliminate`.
 - **The browser build compiles a program as `eu` does**: it left out several steps. Some `:for`, `:let` and other monad blocks gave a wrong value or an error, a `main` target was ignored, a type string such as `s"Shape"` did not see the type it names, and `x: x` ran until it failed where `eu` reports it at once.
 - **`eu dump ast` shows files in the order they are read**: with several files, the order was different on each run.
+- **A parameter that cannot be read as a pattern is reported**: `f([1], y): y` and `g([]): 3` left the parameter out, so `f` took one argument and `g` none. Each is now an error at the part that gives no name.
 
 ### Documentation
 
@@ -264,6 +266,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 ### Added
 
 - **`arr.in-bounds?(coords, a)` and `arr.get-or(coords, default, a)`**: test whether a coordinate list is inside an array, and read an element with a default to give when it is not. A list with the wrong number of coordinates is out of bounds, not an error.
+- **Declarations that take a value apart** — `[a, b]: pair`, `[h : t]: list` and `{name age: years}: person` declare a name for each part, in a file, a block or a step of a monadic block, with the patterns that function parameters have. The value is evaluated once at most, and only when one of the names is used. The type checker gives each name its type, and metadata before the pattern goes to every name in it. `eu fmt`, the language server, and the VS Code, Emacs and tree-sitter modes read the new heads. See [Taking a Value Apart](docs/guide/blocks-and-declarations.md#taking-a-value-apart).
 - **Sets and vecs hold booleans and `null`** — `[true, null, 1] vec.of` and `set.of` were errors. In a set's order, `null`, `false` and `true` come before numbers. Lists in a set may hold them too; dict keys may not.
 - **`eu doc --prelude --output-dir` also writes `names.json`**, the names in the prelude. The highlighting of prelude names in VS Code, Emacs and tree-sitter is generated from it, and gains `pair-key-lt`, which was missed.
 - **A datetime can be turned into text** — `t"2024-03-15" str.of`, and a datetime in an interpolated string or formatted with `%s`, were errors. Each now gives `2024-03-15T00:00:00+00:00`, the text that `cal.format` and output write.

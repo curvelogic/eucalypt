@@ -57,6 +57,14 @@ pub enum CoreError {
     /// Each declaration in a monadic block is a step, not a definition.
     #[error("'{1}' has parameters, but a monadic block holds only 'name: action' steps")]
     FunctionInMonadicBlock(Smid, String),
+    /// A metadata key for a single name, on a declaration that takes a value
+    /// apart (`{x y}: e`).
+    #[error("'{1}' metadata cannot apply to a declaration that takes a value apart")]
+    MetadataNeedsOneName(Smid, String),
+    /// A target inside a value that a declaration takes apart, where no name
+    /// leads to it.
+    #[error("a target cannot be inside a value that its declaration takes apart")]
+    TargetOutOfReach(Smid),
     /// `{ :monad … }` before a block, without a namespace or a bind and a
     /// return that are plain names.
     #[error("no monad is named here: 'bind' and 'return' must each be a single name")]
@@ -152,6 +160,8 @@ impl HasSmid for CoreError {
             RedeclaredVariable(s, _) => s,
             RepeatedName(s, _, _, _) => s,
             FunctionInMonadicBlock(s, _) => s,
+            MetadataNeedsOneName(s, _) => s,
+            TargetOutOfReach(s) => s,
             MonadNotNamed(s) => s,
             NestedBlockAnaphora(s, _) => s,
             NoMonadSpec(_, s) => s,
@@ -231,6 +241,27 @@ impl CoreError {
                 source_map.diagnostic(self).with_notes(vec![format!(
                     "declare '{name}' outside the block"
                 )])
+            }
+            CoreError::TargetOutOfReach(_) => source_map.diagnostic(self).with_notes(vec![
+                "a target is run by the names that lead to it; declare the whole value under a \
+                 name, and take that apart: `pair: …  [a, b]: pair`"
+                    .to_string(),
+            ]),
+            CoreError::MetadataNeedsOneName(_, key) => {
+                let mut notes = vec![
+                    "this metadata is for one name; declare the whole value under a name, put \
+                     the metadata there, and take that apart: `` ` {…} pair: …  [a, b]: pair ``"
+                        .to_string(),
+                ];
+                if key == "target" {
+                    notes.insert(
+                        0,
+                        "a symbol that is no other metadata, such as `` ` :main ``, is the name \
+                         of a target"
+                            .to_string(),
+                    );
+                }
+                source_map.diagnostic(self).with_notes(notes)
             }
             CoreError::MonadNotNamed(_) => source_map.diagnostic(self).with_notes(vec![
                 "for a monad in a namespace, write `{ :monad namespace: for }`, or just `:for`"

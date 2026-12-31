@@ -1,0 +1,26 @@
+{ doc: "Names that a pattern declares have the types of the parts they are for, and a field that a closed record lacks is reported where the pattern asks for it." }
+
+` { type: s"{name: string, age: number}" }
+ada: { name: "Ada", age: 36 }
+
+{ name age: years }: ada
+[one, word]: [1, "word"]
+[first-row : rows]: [[1, 2], [3]]
+
+accepted: [
+  years + 1,
+  one + 1,
+  first-row map(+ 1),
+  name str.letters,
+  { [n, s]: [1, "one"] }.(n + 1),
+  { :let {age}: ada }.(age + 1)
+]
+
+wrong-field: years str.letters
+wrong-element: word + 1
+wrong-rest: rows str.letters
+{ naem }: ada
+in-block: { {agee}: ada }
+
+` { type: s"(string, number)" }
+[label, size]: [1, 2]

@@ -1,0 +1,3 @@
+exit: 1
+stderr: "duplicate name in monadic block: 'y'"
+location: 2:34

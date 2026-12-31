@@ -100,6 +100,25 @@ error: unresolved variable 'b'
 }.(a str.trim)  # => "1"
 ```
 
+### Patterns in steps
+
+A step can take its result apart, with the patterns that function parameters
+and [declarations](blocks-and-declarations.md#taking-a-value-apart) have:
+
+```eu
+pairs: [["a", 1], ["b", 2]]
+labels: { :for [name, count]: pairs }.("{name}={count}")
+# => ["a=1", "b=2"]
+```
+
+The names are in scope for later steps and for the return expression, and an
+implicit return has a field for each of them:
+
+```eu
+{ :let {width height}: { width: 2, height: 3 }, area: width * height }
+# => { width: 2, height: 3, area: 6 }
+```
+
 ### Block metadata forms
 
 Several syntax forms are available for monadic blocks:
@@ -291,7 +310,7 @@ Filter and rebind in one step:
 ### Implicit return
 
 Without an explicit return expression, the block synthesises a list
-of blocks from the non-underscore bindings:
+of blocks from the bindings other than `_`:
 
 ```eu
 { :for x: [:a, :b], y: [1, 2] }

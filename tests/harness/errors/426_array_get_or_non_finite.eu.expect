@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.get read an element that is infinity, not a finite number"
+location: 2:68

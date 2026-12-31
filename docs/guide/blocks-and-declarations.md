@@ -5,7 +5,8 @@
 In this chapter you will learn:
 
 - What blocks are and how they relate to structured data formats
-- The three types of declarations: property, function, and operator
+- The types of declarations: property, function, and operator, and those
+  that take a value apart
 - How top-level files work as implicit blocks (units)
 - How to annotate declarations with metadata
 
@@ -204,6 +205,65 @@ annotations (covered below). See the
 > operators do not have a namespace and are available only where they
 > are in scope.
 
+## Taking a Value Apart
+
+A list pattern or a block pattern in place of the name declares a name for
+each part of a value:
+
+```eu
+[low, high]: [1, 10]
+{ host port: database-port }: { host: "db.local", port: 5432, user: "app" }
+[first-day : other-days]: ["Mon", "Tue", "Wed"]
+```
+
+```yaml
+low: 1
+high: 10
+host: db.local
+database-port: 5432
+first-day: Mon
+other-days:
+  - Tue
+  - Wed
+```
+
+These are the patterns that function parameters have (see
+[Destructuring Parameters](functions-and-combinators.md#destructuring-parameters)):
+`{ port: database-port }` takes the field `port` and names it
+`database-port`, patterns nest, and `_` stands for a part you do not want.
+Fields that a block pattern does not mention, such as `user`, are left out.
+
+Each name is an ordinary declaration of the block, so it can be used anywhere
+in it, before the pattern too, and becomes a key of the block. The names must
+differ from each other and from the other keys.
+
+The value is evaluated once at most, and only as far as the names you use need
+it. A part that is missing is an error when its name is used, not before:
+
+```eu
+known: { [x, y]: [3] }.x       # => 3
+```
+
+Metadata before a pattern goes to each of its names. `` ` :suppress `` is the
+common case, for parts that you need but do not want in the output:
+
+```eu
+` :suppress
+[numerator, denominator]: [3, 4]
+
+ratio: "{numerator}/{denominator}"
+```
+
+```yaml
+ratio: 3/4
+```
+
+A `type:` is the type of the whole value, and gives each name the type of its
+part. Metadata that is for one name, such as `target:`, is an error: declare
+the whole value under a name of its own, and take that apart.
+
+Patterns work in [monadic blocks](monads.md#patterns-in-steps) too.
+
 ## Units: Top-Level Blocks
 
 The top-level of a `.eu` file is itself a block, called a **unit**.
@@ -347,6 +407,8 @@ inner:
 - **Property declarations** bind a name to a value
 - **Function declarations** bind a name to a function (not rendered in
   output)
+- **A pattern** in place of a name declares a name for each part of a
+  value
 - **Operator declarations** define custom infix, prefix, or postfix
   operators
 - **Metadata** annotations control export, documentation, and other
