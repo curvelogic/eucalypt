@@ -127,7 +127,7 @@ wrong-function: pick(first, one-pair, inc, one-pair)
 ` { type: s"(a → b) → [a] → b → b" }
 first-or(f, xs, d): xs map(f) head
 another-type-of-item: first-or(first, [[:a, 1], ["b", 2]], "x")
-wrong-default: first-or(first, ps, 3)
+other-default: first-or(first, ps, 3)
 lists-not-pairs: both(first, ["a", 1], [1, 2, 3])
 
 ` { type: s"<(b, b) => (a → b) → a → a → b" }
@@ -168,3 +168,31 @@ tops(f, xs, n): xs map(f)
 
 ` { type: s"[(string, number)] → number → [number]" }
 wrong-tops: tops(first)
+
+default-for-any: first-or(second, people, "x")
+default-for-none: first-or(first, [], "x")
+
+` { type: s"string?" }
+perhaps: "z"
+wider-default: first-or(first, ps, perhaps)
+longer-default: first-or(second, [["a", [1, 2]]], [1, 2, 3])
+
+` { type: s"[(string, (:asc | :desc, number))]" }
+named-orders: [["a", [:asc, 1]]]
+other-symbol-default: first-or(second, named-orders, [:other, 1])
+of-several-pairs: both(first, ["a", 1], ["b", 2, 3]) map(str.to-upper)
+
+` { type: s"(a → b) → [a] → [b → c] → [a] → [c]" }
+run(f, xs, gs, ys): ys map(f) map(gs head)
+within-list: run(first, orders, [direction], orders)
+
+` { type: s"(string, number) → string" }
+label(p): p first str.to-upper
+wrong-with-label: juxt(second, label, [1, 2, 3])
+wrong-second-pair: pick(second, ["a", 1], inc, ["b", "c"])
+wrong-fallible: rows-of-numbers map(fallible) map(inc)
+wrong-fallible-composed: rows-of-numbers map(inc ∘ fallible)
+wrong-place-in-partial: pick(third, one-pair)
+wrong-list-of-functions: run(second ; first, named-orders, [first], named-orders)
+wrong-anaphor: one-pair pick(first, ["a", 1], (_ + 1))
+wrong-constraint: greatest(first, [["a", 1], 1], [["b", 2], 2])

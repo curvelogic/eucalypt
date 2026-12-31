@@ -198,52 +198,13 @@ impl Substitution {
         }
     }
 
-    /// The variable at the end of those that `id` stands for, itself bound to a
-    /// type or not bound.
-    fn last_variable<'a>(&'a self, id: &'a TypeVarId) -> &'a TypeVarId {
+    /// Never widen `id`, or the variable at the end of those that it stands for.
+    fn keep_as_bound(&mut self, id: &TypeVarId) {
         let mut id = id;
         while let Some(Type::Var(next, _)) = self.types.get(id) {
             id = next;
         }
-        id
-    }
-
-    /// The variables that those in `ty` stand for, each itself bound to a type
-    /// or not bound.
-    pub fn variables_of(&self, ty: &Type) -> HashSet<TypeVarId> {
-        let mut vars = Vec::new();
-        collect_free_vars(ty, &mut vars, &mut HashSet::new());
-        vars.iter()
-            .map(|id| self.last_variable(id).clone())
-            .collect()
-    }
-
-    /// The same variables, each with the type that `change` makes of its own.
-    pub fn with_types(&self, change: impl Fn(&Type) -> Type) -> Self {
-        self.types
-            .iter()
-            .map(|(id, ty)| (id.clone(), change(ty)))
-            .collect()
-    }
-
-    /// `ty` with the variables that stand for one of those in `results` replaced
-    /// by the type that it has there.
-    pub fn with_results(&self, ty: &Type, results: &Substitution) -> Type {
-        let mut vars = Vec::new();
-        collect_free_vars(ty, &mut vars, &mut HashSet::new());
-        let replaced = vars
-            .into_iter()
-            .filter_map(|id| {
-                let ty = results.get(self.last_variable(&id))?.clone();
-                Some((id, ty))
-            })
-            .collect();
-        apply_subst(ty, &replaced)
-    }
-
-    /// Never widen `id`, or the variable at the end of those that it stands for.
-    fn keep_as_bound(&mut self, id: &TypeVarId) {
-        let id = self.last_variable(id).clone();
+        let id = id.clone();
         self.found.remove(&id);
         self.given.insert(id);
     }
