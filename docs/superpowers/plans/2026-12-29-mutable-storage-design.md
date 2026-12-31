@@ -284,7 +284,7 @@ nothing new: a dict that refers to itself already does it.
 
 ## 5. The collector and the engine
 
-- **Every value stays in the managed heap** (ROADMAP §4.8). An old version is
+- **Every value stays in the managed heap** (ROADMAP §3.8). An old version is
   its index, its value there and a pointer to the next version. The memo cell is
   one pointer to a dict.
 - **No write barrier is needed.** The collector stops the program, traces

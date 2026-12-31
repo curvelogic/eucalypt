@@ -138,3 +138,18 @@ test-block-body-demand: {
 
   RESULT: [t1, t2, t3, t4, t5, t6, t7] all-true? then(:PASS, :FAIL)
 }
+
+` { target: :test-lookup-default-demand
+    doc: "eu-xind0.10: the default of `lookup-or` was marked strict, so a loop that passed one along evaluated it though the block had the key." }
+test-lookup-default-demand: {
+  fields: { a: 1 }
+  bomb(x): panic("laziness violated: an unused default was evaluated")
+
+  through-prelude(n, d): (n = 0) then(fields lookup-or(:a, d), through-prelude(n - 1, d))
+  through-intrinsic(n, d): (n = 0) then(__LOOKUPOR(:a, d, fields), through-intrinsic(n - 1, d))
+
+  t1: through-prelude(3, bomb(0)) //= 1
+  t2: through-intrinsic(3, bomb(0)) //= 1
+
+  RESULT: [t1, t2] all-true? then(:PASS, :FAIL)
+}

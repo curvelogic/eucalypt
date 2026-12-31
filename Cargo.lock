@@ -671,6 +671,7 @@ dependencies = [
  "dirs",
  "edn-format",
  "getrandom 0.2.17",
+ "granit-parser",
  "html5ever",
  "indexmap 1.9.3",
  "itertools 0.10.5",
@@ -712,7 +713,6 @@ dependencies = [
  "wasm-bindgen-test",
  "web-time",
  "webbrowser",
- "yaml-rust",
 ]
 
 [[package]]
@@ -821,6 +821,15 @@ dependencies = [
  "libc",
  "r-efi",
  "wasip2",
+]
+
+[[package]]
+name = "granit-parser"
+version = "3.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c0c9c8d86604ffb2ea33fd74af1c56902afeabd6570996f27088cd56cbcdaec"
+dependencies = [
+ "smallvec",
 ]
 
 [[package]]
@@ -1170,12 +1179,6 @@ dependencies = [
  "bitflags 2.10.0",
  "libc",
 ]
-
-[[package]]
-name = "linked-hash-map"
-version = "0.5.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0717cef1bc8b636c6e1c1bbdefc09e6322da8a9321966e8928ef80d20f7f770f"
 
 [[package]]
 name = "linux-raw-sys"
@@ -2790,14 +2793,6 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-eucalypt",
  "tree-sitter-highlight",
-]
-
-[[package]]
-name = "yaml-rust"
-version = "0.4.5"
-source = "git+https://github.com/curvelogic/yaml-rust?rev=e3a9b432c43fcf9a19f1836657091caf7ae3b15f#e3a9b432c43fcf9a19f1836657091caf7ae3b15f"
-dependencies = [
- "linked-hash-map",
 ]
 
 [[package]]

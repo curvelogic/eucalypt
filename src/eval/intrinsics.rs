@@ -205,9 +205,9 @@ macro_rules! intrinsics {
 
 intrinsics! {
     // allows str or sym?
-    "LOOKUP"                (block, unk) -> unk                      [0, 1]        Raw(block::Lookup)                 Custom;
+    "LOOKUP"                (unk, block) -> unk                      [0, 1]        Raw(block::Lookup)                 Custom;
     // boxed sym
-    "LOOKUPOR"              (block, unk, unk) -> unk                 [0, 1]        Raw(block::LookupOr)               Custom;
+    "LOOKUPOR"              (unk, unk, block) -> unk                 [0, 2]        Raw(block::LookupOr)               Custom;
     "RENDER"                (any) -> unit                            [0]           Raw(render::Render)                Custom;
     "EMIT0"                 () -> unit                               []            Raw(emit::Emit0)                   Default;
     "EMITT"                 () -> unit                               []            Raw(emit::EmitT)                   Default;
@@ -244,7 +244,7 @@ intrinsics! {
     "RENDER_DOC"            (any) -> unit                            [0]           Raw(render::RenderDoc)             Custom;
     "EMIT<"                 () -> unit                               []            Raw(emit::EmitDocStart)            Default;
     "EMIT>"                 () -> unit                               []            Raw(emit::EmitDocEnd)              Default;
-    "LOOKUPOR#"             (block, unk, unk) -> unk                 [0, 1]        Raw(block::LookupOrUnboxed)        Custom;
+    "LOOKUPOR#"             (unk, unk, block) -> unk                 [2]           Raw(block::LookupOrUnboxed)        Custom;
     "CONS"                  (any, list) -> list                      []            Raw(list::Cons)                    Custom;
     "NIL"                   () -> list                               []            Raw(list::Nil)                     Custom;
     "HEAD"                  (list) -> unk                            [0]           Raw(list::Head)                    Custom;

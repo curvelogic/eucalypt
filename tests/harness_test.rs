@@ -695,7 +695,7 @@ pub fn test_harness_072() {
 
 #[test]
 pub fn test_harness_073() {
-    run_test(&opts("073_block_indexing.eu"));
+    run_test(&opts("073_block_lookup.eu"));
 }
 
 #[test]
