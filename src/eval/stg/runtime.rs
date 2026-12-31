@@ -334,11 +334,8 @@ mod catalogue_tests {
     /// Arguments the catalogue calls strict though their wrapper can return
     /// without evaluating them. A caller may evaluate one early, which shows
     /// only when that argument is itself an error.
-    const EVALUATED_ON_DEMAND: [(&str, usize); 7] = [
-        // The key, which an empty block is not searched for.
-        ("LOOKUP", 1),
-        ("LOOKUPOR", 1),
-        ("LOOKUPOR#", 1),
+    const EVALUATED_ON_DEMAND: [(&str, usize); 4] = [
+        // The key, which is not wanted when there is no block to search.
         ("SAFE_LOOKUP", 1),
         ("MATCHES_KEY", 1),
         // The right-hand side, when the left is not a block.

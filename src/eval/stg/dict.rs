@@ -36,7 +36,7 @@ use super::{
     force::{SeqKey, SeqListThen},
     support::{boxed_value, dict_arg, machine_return_bool, machine_return_num},
     syntax::{
-        dsl::{app, app_bif, data, force, lambda, let_, local, lref, no_index, thunk},
+        dsl::{app, app_bif, block, force, lambda, let_, local, lref, thunk},
         LambdaForm,
     },
     wrap::{prepare_args, Prepare},
@@ -1011,7 +1011,7 @@ impl CustomWrapper for DictToBlock {
             force(
                 app_bif(self.bif_index(), args),
                 // [pairs] ...
-                data(DataConstructor::Block.tag(), vec![lref(0), no_index()]),
+                block(lref(0)),
             )
         })
     }
