@@ -199,7 +199,7 @@ error even though that system has a solution, and their product must fit in
 
 ## The Assertion Operators
 
-Three special operators are provided for testing:
+Four of the operators provided for testing are:
 
 ### `//=` (expect equals)
 
@@ -228,6 +228,18 @@ Otherwise it does as `//=` does:
 ```eu
 result: (2 > 1) //!   # result: true
 ```
+
+### `//=!` (expect an error)
+
+Expects the expression on its left to raise an error whose message contains
+the string on its right, and returns `true` if it does. `""` accepts any
+error. Otherwise it does as `//=` does:
+
+```eu
+result: [1, 2, 3] nth(9) //=! "out of range"   # result: true
+```
+
+[Testing](testing.md#expecting-an-error) says more about it.
 
 These are useful for embedding tests and sanity checks in code.
 

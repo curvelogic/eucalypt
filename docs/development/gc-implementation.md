@@ -514,7 +514,8 @@ policy.
 
 ### GC-Verified Harness
 
-CI's `test-gc-verified` job runs the whole harness with
+The nightly run's `test-gc-verified` job
+([The nightly run and releases](nightly-and-releases.md)) runs the whole harness with
 `EU_GC_VERIFY=2`, `EU_GC_STRESS=1` (evacuate every unpinned block on every
 collection), `EU_GC_POISON=1` and `EU_GC_INTRINSIC_COLLECT=7` (collect at every
 7th point where a `Rooted` built-in may be collected). It takes over half an

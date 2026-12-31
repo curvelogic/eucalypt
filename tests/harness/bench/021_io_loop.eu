@@ -1,19 +1,20 @@
-"IO / subprocess benchmark (workload class L). Drives 1000 io.shell echo
+"IO / subprocess benchmark (workload class L). Drives 1000 echo
 round-trips via io.map-m and counts the results. Exercises the IO monad
 plumbing (bind/sequence over 1000 actions) and external-process latency,
 a workload that had no engine benchmark before eu-2sa6.6. Expected to be
 dominated by subprocess spawn cost, not VM dispatch. Requires --allow-io."
 
-# echo the iteration index (portable across shells).
-` :suppress
-echo-cmd(i): if(eu.os = "windows", "Write-Output {i}", "echo {i}")
-
-run-echo(i): io.shell(echo-cmd(i))
+` { doc: "Echo the iteration index. On Windows `io.shell` starts PowerShell, which takes nearly half a second each time, so run cmd.exe directly there."
+    export: :suppress }
+run-echo(i):
+  (eu.os = "windows")
+    then(io.exec["cmd.exe", "/C", "echo", str.of(i)],
+         io.shell("echo {i}"))
 
 ` { target: :bench-io-loop
     requires-io: true
     verify: ["default-expectation"] }
 bench-io-loop: { :io results: range(0, 1000) io.map-m(run-echo) }.(
-  if((results count) = 1000,
+  if((results count) = 1000 ∧ (results all(_.exit-code = 0)),
      { RESULT: :PASS },
      { RESULT: :FAIL }))

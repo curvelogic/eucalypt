@@ -3,13 +3,20 @@
 //! `__EXPECT(actual, expected_repr, pass)` is the core of the unified
 //! expectation operators (`//=`, `//!`). On failure it emits a diagnostic
 //! to stderr and returns `false`; on success it returns `true`.
+//!
+//! `__EXPECT_ERROR(actual, text)` is the core of `//=!`, which expects an
+//! error, and fails in the same way.
 
 use std::convert::TryInto;
 
+use crate::common::depth::MAX_EXPECTATION_DEPTH;
 use crate::eval::{
     emit::Emitter,
     error::ExecutionError,
-    machine::intrinsic::{CallGlobal4, IntrinsicMachine, StgIntrinsic},
+    machine::{
+        cx::{Args, Cx, Handle},
+        intrinsic::{CallGlobal2, CallGlobal4, IntrinsicMachine, Rooted, StgIntrinsic},
+    },
     memory::{mutator::MutatorHeapView, syntax::Ref},
     stg::support::{machine_return_bool, str_arg},
 };
@@ -33,6 +40,12 @@ fn resolve_bool(machine: &dyn IntrinsicMachine, view: MutatorHeapView<'_>, r: &R
         }
         _ => false,
     }
+}
+
+/// The diagnostic for a failed expectation. `lib/test.eu` looks for its first
+/// two words.
+fn mismatch(expected: &str, actual: &str) -> String {
+    format!("EXPECT FAILED: expected {expected}, got {actual}")
 }
 
 /// `__EXPECT(actual, expected_repr, pass, success_value)` — unified
@@ -78,9 +91,7 @@ impl StgIntrinsic for Expect {
         } else {
             let expected_repr = str_arg(machine, view, &args[1])?;
             let actual_repr = render_debug_repr_forced(machine, view, &args[0]);
-            machine.record_diagnostic(format!(
-                "EXPECT FAILED: expected {expected_repr}, got {actual_repr}"
-            ));
+            machine.record_diagnostic(mismatch(&expected_repr, &actual_repr));
 
             if machine.test_mode() {
                 // Test mode: return false, continue execution
@@ -97,3 +108,128 @@ impl StgIntrinsic for Expect {
 }
 
 impl CallGlobal4 for Expect {}
+
+/// `__EXPECT_ERROR(actual, text)` — expect evaluating `actual`, in full, to
+/// raise an error whose message contains `text`.
+///
+/// - If it does, return `true`.
+/// - If `actual` has a value, or raises another error, fail as [`Expect`]
+///   does: `false` in test mode, an `AssertionFailed` error otherwise.
+/// - An error that is not the program's own
+///   ([`ExecutionError::is_program_error`]) is passed on: it is never the one
+///   a test expects.
+pub struct ExpectError;
+
+impl StgIntrinsic for ExpectError {}
+
+impl Rooted for ExpectError {
+    fn run<'f>(
+        &self,
+        cx: &mut Cx<'f, '_>,
+        _emitter: &mut dyn Emitter,
+        _args: Args,
+    ) -> Result<(), ExecutionError> {
+        // Where the assertion is, before evaluating anything moves it.
+        let annotation = cx.annotation();
+        if cx.evaluation_depth() >= MAX_EXPECTATION_DEPTH {
+            return Err(ExecutionError::ExpectationsTooDeep(annotation));
+        }
+        let reported = cx.diagnostic_count();
+        let outcome = cx.frame(|cx| {
+            let actual = cx.force_arg_any(0)?;
+            let shown = cx.copy(actual);
+            evaluate_fully(cx, actual)?;
+            Ok(cx.debug_repr(shown))
+        });
+        let text = cx.str(1)?.to_string();
+        let (met, found) = match outcome {
+            Ok(value) => (false, value),
+            Err(e) if !e.is_program_error() => return Err(e),
+            Err(e) => {
+                let message = e.shown_message(|smid| cx.is_user_location(smid));
+                let shown = message.lines().next().unwrap_or_default();
+                (message.contains(&text), format!("the error: {shown}"))
+            }
+        };
+        if met {
+            // An assertion that failed on the way was the error, or part of
+            // it. Not in test mode, where it gave `false` instead: its value
+            // may be read again, and its report is not made twice.
+            if !cx.test_mode() {
+                cx.forget_diagnostics(reported);
+            }
+        } else {
+            let expected = if text.is_empty() {
+                "an error".to_string()
+            } else {
+                format!("an error containing {text:?}")
+            };
+            cx.record_diagnostic(mismatch(&expected, &found));
+            if !cx.test_mode() {
+                return Err(ExecutionError::AssertionFailed(
+                    annotation,
+                    Box::new((found, expected)),
+                ));
+            }
+        }
+        let tag = if met {
+            DataConstructor::BoolTrue
+        } else {
+            DataConstructor::BoolFalse
+        };
+        let result = cx.alloc(|heap| heap.data(tag, &[]))?;
+        cx.give(result)
+    }
+}
+
+impl CallGlobal2 for ExpectError {}
+
+/// How many parts the evaluated value in a slot has: the fields of a list
+/// cell, block or box, or the values of a dict. Anything else, a function or
+/// an IO action among them, has none.
+fn part_count(cx: &Cx<'_, '_>, value: Handle<'_>) -> usize {
+    match cx.constructor(value) {
+        Some(
+            DataConstructor::IoReturn
+            | DataConstructor::IoBind
+            | DataConstructor::IoAction
+            | DataConstructor::IoFail
+            | DataConstructor::Clause,
+        ) => 0,
+        Some(constructor) => constructor.arity(),
+        None => cx.dict_size(value).unwrap_or(0),
+    }
+}
+
+/// Evaluate all the parts of the evaluated value in the slot `value`, which is
+/// used up, and all the parts of those, first to last. Each is written back
+/// where it came from, so its next reader has it. (A dict holds a value that is
+/// not evaluated as a cell that keeps its own result.)
+///
+/// The values begun but not finished are kept on a list here, not on the Rust
+/// stack, so the depth of the data does not matter. Nor does the length of a
+/// list: a cell is let go once its last part, the rest of the list, is begun.
+fn evaluate_fully<'f>(cx: &mut Cx<'f, '_>, value: Handle<'f>) -> Result<(), ExecutionError> {
+    let mut begun = vec![(value, 0)];
+    let mut spare = Vec::new();
+    while let Some((whole, next)) = begun.pop() {
+        let count = part_count(cx, whole);
+        if next >= count {
+            spare.push(whole);
+            continue;
+        }
+        let part = spare.pop().unwrap_or_else(|| cx.copy(whole));
+        if cx.dict_value_into(part, whole, next) {
+            cx.force_any_into(part)?;
+        } else {
+            cx.force_field_any_into(part, whole, next)?;
+        }
+        if next + 1 < count {
+            begun.push((whole, next + 1));
+        } else {
+            spare.push(whole);
+        }
+        begun.push((part, 0));
+    }
+    Ok(())
+}

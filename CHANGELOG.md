@@ -268,11 +268,13 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Added
 
+- **`arr.in-bounds?(coords, a)` and `arr.get-or(coords, default, a)`**: test whether a coordinate list is inside an array, and read an element with a default to give when it is not. A list with the wrong number of coordinates is out of bounds, not an error.
 - **Declarations that take a value apart** — `[a, b]: pair`, `[h : t]: list` and `{name age: years}: person` declare a name for each part, in a file, a block or a step of a monadic block, with the patterns that function parameters have. The value is evaluated once at most, and only when one of the names is used. The type checker gives each name its type, and metadata before the pattern goes to every name in it. `eu fmt`, the language server, and the VS Code, Emacs and tree-sitter modes read the new heads. See [Taking a Value Apart](docs/guide/blocks-and-declarations.md#taking-a-value-apart).
 - **Sets and vecs hold booleans and `null`** — `[true, null, 1] vec.of` and `set.of` were errors. In a set's order, `null`, `false` and `true` come before numbers. Lists in a set may hold them too; dict keys may not.
 - **`eu doc --prelude --output-dir` also writes `names.json`**, the names in the prelude. The highlighting of prelude names in VS Code, Emacs and tree-sitter is generated from it, and gains `pair-key-lt`, which was missed.
 - **A datetime can be turned into text** — `t"2024-03-15" str.of`, and a datetime in an interpolated string or formatted with `%s`, were errors. Each now gives `2024-03-15T00:00:00+00:00`, the text that `cal.format` and output write.
 - **`without-meta(e)`** — `e` with every layer of its metadata removed: doc string, `:suppress`, YAML tag and any other. `e // {}` only adds a layer, and leaves the rest for `meta`, a merge and output to find. It takes any value, and metadata on the values inside a block or list stays.
+- **`e //=! "text"`** — a test can expect an error: it is `true` when evaluating `e` raises an error whose message contains the text (`""` accepts any error). Otherwise it fails as `//=` does. `eu test` needed a validator for this, and one target for each error.
 
 ## [0.16.4] - 2026-12-25
 

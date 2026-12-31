@@ -31,11 +31,12 @@ description: Working on eucalypt's backend — the STG compiler, the bytecode en
 
 ## Rules
 
-- Validate every backend change under the settings of CI's GC-verification
-  job: `cargo build --release`, then
+- Validate every backend change under the settings of the nightly run's
+  GC-verified job, which does not run on pull requests: `cargo build --release`, then
   `EU_GC_VERIFY=2 EU_GC_STRESS=1 EU_GC_POISON=1 EU_GC_INTRINSIC_COLLECT=7 timeout 7200 ./target/release/eu test --allow-io tests/harness`.
   The whole harness takes over half an hour: run the files your change
-  affects, and leave the rest to CI.
+  affects before you open the pull request, and leave the rest to the nightly
+  run (`docs/development/nightly-and-releases.md`).
 - Write every new built-in as `Rooted`, against `Cx`: read *Built-ins* in
   `docs/development/gc-implementation.md` first. A `Raw` one may not hold a
   heap pointer across anything it evaluates. Run a `Rooted` one under

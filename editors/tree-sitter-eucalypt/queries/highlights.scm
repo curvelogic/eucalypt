@@ -317,10 +317,11 @@
   (#eq? @operator ".")
   (#any-of? @keyword.member
     "abs" "add" "argmax" "argmin" "array?" "close?" "concat" "dim" "div"
-    "dot" "eye" "fill" "fold" "from-flat" "get" "indices" "length" "map"
-    "map-indexed" "matmul" "max" "min" "mul" "neg" "neighbours" "of" "put"
-    "rank" "reshape" "set" "shape" "slice" "slice-raw" "stack" "sub" "sum"
-    "swap" "to-list" "to-nested" "transpose" "unit-arrays" "unstack" "zeros"))
+    "dot" "eye" "fill" "fold" "from-flat" "get" "get-or" "in-bounds?"
+    "indices" "length" "map" "map-indexed" "matmul" "max" "min" "mul" "neg"
+    "neighbours" "of" "put" "rank" "reshape" "set" "shape" "slice"
+    "slice-raw" "stack" "sub" "sum" "swap" "to-list" "to-nested" "transpose"
+    "unit-arrays" "unstack" "zeros"))
 
 ((soup
   (name (identifier) @keyword) .

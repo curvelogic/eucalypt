@@ -8120,6 +8120,13 @@ pub fn test_error_426_array_get_non_finite() {
     run_error_test(&error_opts("426_array_get_non_finite.eu"));
 }
 
+/// `arr.get-or` of an infinite element that is in bounds is an error, not the
+/// default (eu-8kz2i).
+#[test]
+pub fn test_error_426_array_get_or_non_finite() {
+    run_error_test(&error_opts("426_array_get_or_non_finite.eu"));
+}
+
 /// `arr.to-list` of an overflowed element is an error, not 0.
 #[test]
 pub fn test_error_426_array_to_list_non_finite() {
@@ -10899,6 +10906,34 @@ pub fn test_error_661_function_beside_a_lone_anaphor() {
 #[test]
 pub fn test_error_662_keys_of_a_clause() {
     run_error_test(&error_opts("662_keys_of_a_clause.eu"));
+}
+
+/// `//=!` on an expression that has a value (eu-oaz72.89).
+#[test]
+pub fn test_error_689_expect_error_but_value() {
+    run_error_test(&error_opts("689_expect_error_but_value.eu"));
+}
+
+/// `//=!` on an expression that raises an error other than the one expected
+/// (eu-oaz72.89).
+#[test]
+pub fn test_error_690_expect_error_but_another() {
+    run_error_test(&error_opts("690_expect_error_but_another.eu"));
+}
+
+/// A value that failed inside `//=!` raises its own error when it is used
+/// again, located where it was raised (eu-oaz72.89).
+#[test]
+pub fn test_error_691_failed_value_read_again() {
+    run_error_test(&error_opts("691_failed_value_read_again.eu"));
+}
+
+/// A stream whose malformed record was caught by `//=!` raises the same error
+/// when it is read again, rather than going on past the record. An assertion
+/// that failed inside `//=!` is not reported (eu-oaz72.89).
+#[test]
+pub fn test_error_692_failed_stream_read_again() {
+    run_error_test(&error_opts("692_failed_stream_read_again.eu"));
 }
 
 #[test]

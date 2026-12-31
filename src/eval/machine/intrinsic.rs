@@ -173,6 +173,17 @@ pub trait IntrinsicMachine {
         idx: usize,
     ) -> Result<Option<AbiClosure>, ExecutionError>;
 
+    /// Force what is at `place` to WHNF, memoising the result there, and return
+    /// it. An IO action is a value like any other here, and is not performed;
+    /// [`IntrinsicMachine::force`] and [`IntrinsicMachine::force_field`] raise
+    /// an error for one that has been given its world. `Ok(None)` if there is
+    /// no such field.
+    fn force_any(
+        &mut self,
+        view: MutatorHeapView<'_>,
+        place: Place<'_>,
+    ) -> Result<Option<AbiClosure>, ExecutionError>;
+
     /// The data-constructor tag of a (WHNF) closure handle, if it is a
     /// data constructor; `None` otherwise.
     fn data_tag(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> Option<Tag>;
@@ -392,9 +403,32 @@ pub trait IntrinsicMachine {
     /// `evidence.yaml` and can't gate a test's verdict (eu-ntwg.2).
     fn record_diagnostic(&mut self, msg: String);
 
+    /// How many diagnostic messages have been recorded.
+    fn diagnostic_count(&self) -> usize;
+
+    /// Drop the diagnostic messages recorded since there were `from`.
+    fn forget_diagnostics(&mut self, from: usize);
+
+    /// Whether `smid` is in a file the user wrote, not in the prelude.
+    fn is_user_location(&self, smid: Smid) -> bool;
+
+    /// How many evaluations are waiting on the one now running, each on the
+    /// native stack.
+    fn evaluation_depth(&self) -> usize;
+
     /// Record a value that the output leaves out, for the driver to decide
     /// whether to warn about it. The same one is recorded once.
     fn record_omission(&mut self, omission: Omission);
+}
+
+/// Where to find something to evaluate, for [`IntrinsicMachine::force_any`].
+pub enum Place<'a> {
+    /// An argument of the intrinsic running
+    Arg(usize),
+    /// A field of an evaluated data value
+    Field(&'a AbiClosure, usize),
+    /// Nowhere in particular: the result is not written back
+    Value(AbiClosure),
 }
 
 /// A field that the output leaves out because no format can hold its value.
