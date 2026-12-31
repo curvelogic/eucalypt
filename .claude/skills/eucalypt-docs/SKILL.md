@@ -7,8 +7,8 @@ description: Writing or changing eucalypt's user documentation — the guide, re
 
 ## Scope
 
-- `docs/` — the mdBook (`book.toml`, `docs/SUMMARY.md`): guide, reference,
-  appendices, development notes
+- `docs/` — guide, reference, appendices, development notes. `docs/SUMMARY.md`
+  lists the pages the website publishes
 - `docs/reference/prelude/` — generated from `lib/prelude.eu` doc strings;
   hand-written additions live in `docs/reference/prelude/supplements/`
 - `docs/llms.txt`, `docs/llms-full.txt` — agent-facing summaries
