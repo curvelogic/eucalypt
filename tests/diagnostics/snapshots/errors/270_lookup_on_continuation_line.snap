@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/270_lookup_on_continuation_line.eu:2:4
 help-lines: 0
@@ -18,6 +18,12 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: field 'name' read from a value that is not a block
+  ┌─ tests/harness/errors/270_lookup_on_continuation_line.eu:2:4
+  │
+2 │ r: [1, 2]
+  │    ^^^^^^ expected {..}, found (number, number)
+
 error[EU-EVAL-TYPE]: type mismatch: expected block, found list
   ┌─ tests/harness/errors/270_lookup_on_continuation_line.eu:2:4
   │

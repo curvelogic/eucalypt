@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/267_str_looked_up_on_number.eu:4:4
 help-lines: 0
@@ -18,6 +18,12 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: field 'str' read from a value that is not a block
+  ┌─ tests/harness/errors/267_str_looked_up_on_number.eu:4:4
+  │
+4 │ r: x.str
+  │    ^ expected {..}, found number
+
 error[EU-EVAL-TYPE]: type mismatch: expected block, found number
   ┌─ tests/harness/errors/267_str_looked_up_on_number.eu:4:4
   │

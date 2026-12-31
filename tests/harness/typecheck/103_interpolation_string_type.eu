@@ -6,3 +6,7 @@ f(o): :ok
 
 who: "world"
 result: f({ content: "hi {who}" })
+
+` "A string that reads fields of a block is a function of the block, not of a string (eu-xind0.22)."
+address: { host: "h" port: 80 } when(match?{ host: any?, port: any? }, .("{host}:{port}"))
+hosts: [{ host: "h" }] map(.("{host}"))

@@ -80,6 +80,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The operands of the prelude's operators are type checked** (see *Fixed*): `--strict` can fail on `1 + "a"`, on an operand that may fail, such as `nth(0, xs) + 1`, and on the result of an operator that is used as another type.
 - **What `first`, `second`, `key` and `value` give for a pair is type checked when they are given as functions** (see *Fixed*): `--strict` can fail on a mistake in one that it passed over before.
 - **The bodies of functions without annotations are type checked** (see *Fixed*): `--strict` can fail on a mistake in one that it passed over before.
+- **A dot on a value that is never a block, and lenses that do not fit, are type checked** (see *Fixed*): `--strict` can fail on `xs.first` for a list `xs`, or on composing two lenses with a `∘` where the focus of one is not a source for the next.
 - **An open record type that does not end is an error**: `s"{a: number, .."` was accepted.
 - **TOML output of anything but a block is an error** (see *Fixed*): a list or a number was written bare, with exit code 0. `render-as(:toml)` follows the same rule.
 - **The keys of a TOML or EDN input or import with no name are names in scope** (see *Fixed*), as those of YAML and JSON are. One called `map`, for example, takes the place of the prelude's `map` in what reads it.
@@ -162,6 +163,8 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A type alias means what it does where it is declared** — one of the same name in an inner or a later block took its place, in annotations and in an `s"…"` that the program uses, as did a name in the `types:` of another declaration. So `match?` could test a value against the wrong type.
 - **`first`, `second`, `key` and `value` can be given as functions over pairs** — `ps sort-by(first, cmp)`, for `ps` a `[(string, number)]`, gave a false type warning, because the function was taken to need a list with items of one type. It is now known to give the item at its place, as in a call, and so is a composition such as `second ; f` and any function of yours defined in the same way. A mistake such as `ps map(first)` where a `[number]` is wanted, which passed, now warns.
 - **More arguments are type checked** — the conditions of `if`, `then` and `cond`, both sides of `and` and `or`, the key and block of `lookup` and `lookup-in`, and references in an interpolated string.
+- **A field read with a dot from a value that is never a block is reported** — `result.stdout`, for an IO action `result`, passed without a warning and failed when the program ran, though `lookup(:stdout)` did warn. The same goes for a number, a string, a list and the like, and for a function such as `number → number`. A value that may be a block, such as a `{a: number}?`, gives no warning, nor does a function whose type a block fits, such as `block → block`.
+- **Lenses that do not fit are reported where they are composed** — a `Lens({a: number}, number)` and a `Lens([number], number)` passed without a warning in `∘` and `;`.
 - **A function annotated with a type that is not a function's is reported** — `f(x)` with the type `number`, or with fewer parameters than it takes. So is an annotation in a plain string whose braces are an interpolation, which was ignored in silence.
 - **`eu check` reports an error once** — a syntax error or a malformed annotation was printed twice.
 - **A type warning names the fields of an inferred block** — `expected {.._r0, ..}` is now `expected {name: any, ..}`.
@@ -267,6 +270,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Added
 
+- **`arr.in-bounds?(coords, a)` and `arr.get-or(coords, default, a)`**: test whether a coordinate list is inside an array, and read an element with a default to give when it is not. A list with the wrong number of coordinates is out of bounds, not an error.
 - **Declarations that take a value apart** — `[a, b]: pair`, `[h : t]: list` and `{name age: years}: person` declare a name for each part, in a file, a block or a step of a monadic block, with the patterns that function parameters have. The value is evaluated once at most, and only when one of the names is used. The type checker gives each name its type, and metadata before the pattern goes to every name in it. `eu fmt`, the language server, and the VS Code, Emacs and tree-sitter modes read the new heads. See [Taking a Value Apart](docs/guide/blocks-and-declarations.md#taking-a-value-apart).
 - **Sets and vecs hold booleans and `null`** — `[true, null, 1] vec.of` and `set.of` were errors. In a set's order, `null`, `false` and `true` come before numbers. Lists in a set may hold them too; dict keys may not.
 - **`eu doc --prelude --output-dir` also writes `names.json`**, the names in the prelude. The highlighting of prelude names in VS Code, Emacs and tree-sitter is generated from it, and gains `pair-key-lt`, which was missed.

@@ -8120,6 +8120,13 @@ pub fn test_error_426_array_get_non_finite() {
     run_error_test(&error_opts("426_array_get_non_finite.eu"));
 }
 
+/// `arr.get-or` of an infinite element that is in bounds is an error, not the
+/// default (eu-8kz2i).
+#[test]
+pub fn test_error_426_array_get_or_non_finite() {
+    run_error_test(&error_opts("426_array_get_or_non_finite.eu"));
+}
+
 /// `arr.to-list` of an overflowed element is an error, not 0.
 #[test]
 pub fn test_error_426_array_to_list_non_finite() {
@@ -10654,6 +10661,16 @@ pub fn test_typecheck_254_list_where_tuple_wanted() {
 #[test]
 pub fn test_typecheck_256_list_lengths() {
     run_typecheck_test("256_list_lengths.eu");
+}
+
+#[test]
+pub fn test_typecheck_257_dot_lookup_on_non_block() {
+    run_typecheck_test("257_dot_lookup_on_non_block.eu");
+}
+
+#[test]
+pub fn test_typecheck_258_lens_composition() {
+    run_typecheck_test("258_lens_composition.eu");
 }
 
 /// A number where a string function takes a string: an error that says so, with a code and a place.

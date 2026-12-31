@@ -99,7 +99,7 @@ Every regression test must be **fault-injection verified**: break the code under
 
 ### Memory Management
 
-Single-generation, stop-the-world, Immix-style mark-region GC over a custom memory layout: bump allocation into 32 KiB blocks of 128-byte lines, marking of live lines as well as live objects, lazy sweeping, and evacuation of sparse or fragmented blocks when a collection chooses it. There is no generational or concurrent collection. See `docs/development/gc-implementation.md`.
+Single-generation, stop-the-world, Immix-style mark-region GC over a custom memory layout: bump allocation into 32 KiB blocks of 128-byte lines, marking of live lines as well as live objects, lazy sweeping, and evacuation of sparse or fragmented blocks when a collection chooses it. There is no generational or concurrent collection. See `docs/development/gc-implementation.md`. The GC-verified harness and AddressSanitizer run nightly, not on pull requests, so run the first on the files a change here affects (`docs/development/nightly-and-releases.md`).
 
 ### Debug Environment Variables
 
