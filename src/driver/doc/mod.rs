@@ -10,6 +10,7 @@
 //! - Coverage report, and a check of the signatures in doc strings (`--check`)
 
 mod extract;
+mod names;
 mod prelude;
 mod render;
 mod signature;
@@ -123,7 +124,8 @@ fn doc_prelude(opt: &EucalyptOptions) -> Result<i32, EucalyptError> {
     if !faults.is_empty() {
         return Ok(report("prelude", &faults));
     }
-    let files = prelude::render_pages(&entries, &pages, &supplements, unit_doc.as_deref());
+    let mut files = prelude::render_pages(&entries, &pages, &supplements, unit_doc.as_deref());
+    files.push(("names.json".to_string(), names::names_json(&unit)));
     if opt.doc_coverage_check() {
         let stale = prelude::stale_pages(&files, output_dir);
         let exit = report(&output_dir.display().to_string(), &stale);

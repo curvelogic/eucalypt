@@ -176,11 +176,12 @@ jobs:
         run: npm test
         working-directory: editors/vscode
 
-      # The TextMate grammar's prelude name lists must be regenerated from
-      # lib/prelude.eu whenever it changes; --check fails if the committed
-      # grammar differs from the generator's output in any way. Pure Node:
-      # no eu binary is needed. This workflow has no path filters, so the
-      # job runs whenever lib/prelude.eu changes.
+      # The editors' prelude name lists are generated from
+      # docs/reference/prelude/names.json; --check fails if either grammar
+      # differs from the generator's output in any way. It does not read
+      # lib/prelude.eu: the "Prelude docs freshness" job and test_doc_012
+      # fail if names.json is out of date with that. Pure Node: no eu
+      # binary is needed.
       - name: Check prelude names are up to date
         run: node scripts/generate-prelude-names.js --check
         working-directory: editors/vscode

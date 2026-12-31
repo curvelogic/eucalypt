@@ -1,4 +1,5 @@
-// The grammar's prelude name patterns must match lib/prelude.eu.
+// The grammar's prelude name patterns must match names.json, which `eu doc`
+// writes from lib/prelude.eu; the Rust tests check that it is up to date.
 
 "use strict";
 
@@ -22,10 +23,12 @@ const grammar = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, "..", "syntaxes", "eucalypt.tmLanguage.json"), "utf8")
 );
 
-test("prelude name patterns are generated from lib/prelude.eu", () => {
-  const { functions, properties } = preludeNames(
-    fs.readFileSync(path.join(REPO, "lib", "prelude.eu"), "utf8")
-  );
+const names = JSON.parse(
+  fs.readFileSync(path.join(REPO, "docs", "reference", "prelude", "names.json"), "utf8")
+);
+
+test("prelude name patterns are generated from names.json", () => {
+  const { functions, properties } = preludeNames(names);
   assert.ok(functions.includes("map") && functions.includes("then"));
   assert.ok(properties.includes("str") && properties.includes("nil"));
   assert.ok(!properties.includes("true"), "true is a language constant");
@@ -41,10 +44,8 @@ test("prelude name patterns are generated from lib/prelude.eu", () => {
   );
 });
 
-const prelude = fs.readFileSync(path.join(REPO, "lib", "prelude.eu"), "utf8");
-
-test("namespace members are generated from lib/prelude.eu", () => {
-  const namespaces = namespaceMembers(prelude);
+test("namespace members are generated from names.json", () => {
+  const namespaces = namespaceMembers(names);
   assert.ok(namespaces.get("dict").properties.includes("to-list"));
   assert.ok(namespaces.get("str").functions.length > 0);
   assert.ok(namespaces.get("io").functions.includes("map-m"), "io derives monad(m)'s members");
@@ -61,9 +62,9 @@ test("the tree-sitter highlight query's prelude names are generated", () => {
     path.join(REPO, "editors", "tree-sitter-eucalypt", "queries", "highlights.scm"),
     "utf8"
   );
-  assert.ok(scm.includes(scmPreludeNames(prelude)), "prelude names are stale in highlights.scm");
-  assert.ok(scm.includes(scmNamespaceMembers(prelude)), "namespace members are stale in highlights.scm");
-  assert.ok(scmPreludeNames(prelude).includes('"frequencies"'));
+  assert.ok(scm.includes(scmPreludeNames(names)), "prelude names are stale in highlights.scm");
+  assert.ok(scm.includes(scmNamespaceMembers(names)), "namespace members are stale in highlights.scm");
+  assert.ok(scmPreludeNames(names).includes('"frequencies"'));
 });
 
 function scopesOf(line, text) {
@@ -87,15 +88,14 @@ test("TextMate scopes prelude names and namespace members", async () => {
 });
 
 test("private helpers are not prelude names or namespaces", () => {
-  const { functions, properties } = preludeNames(prelude);
+  const { functions, properties } = preludeNames(names);
   assert.ok(![...functions, ...properties].some((n) => n.startsWith("_")));
-  assert.ok(![...namespaceMembers(prelude).keys()].some((n) => n.startsWith("_")));
+  assert.ok(![...namespaceMembers(names).keys()].some((n) => n.startsWith("_")));
 });
 
-test("a namespace block that does not close in column 0 is an error", () => {
-  assert.throws(() => namespaceMembers("ns: { a: 1 }\nm: {\n  b: 1 }\nn: {\n  c: 1\n}\n"), /no closing/);
-  assert.throws(() => namespaceMembers("ns: {\n  a: 1\n"), /no closing/);
-  assert.strictEqual(namespaceMembers("ns: {\n  a: 1\n}\nb: 2\n").get("ns").properties[0], "a");
+test("a name that is both a function and a property is a function", () => {
+  const both = { functions: ["of"], properties: ["of", "nil", "true"] };
+  assert.deepStrictEqual(preludeNames(both), { functions: ["of"], properties: ["nil"] });
 });
 
 test("generated regions are found by whole marker lines", () => {

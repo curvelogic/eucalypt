@@ -207,7 +207,8 @@ pub struct DocCliArgs {
     #[arg(long = "check")]
     pub check_coverage: bool,
 
-    /// Directory for the pages of the prelude reference (implies --prelude)
+    /// Directory for the pages of the prelude reference and names.json, a
+    /// list of its names (implies --prelude)
     #[arg(long = "output-dir", value_name = "DIR", conflicts_with = "files")]
     pub output_dir: Option<PathBuf>,
 

@@ -918,8 +918,9 @@ A file that does not parse is an error, and `eu doc` exits with 1.
 - `--prelude` - Generate documentation for the built-in prelude
 - `--check` - Report coverage, and signatures that differ from the definition,
   rather than generating docs
-- `--output-dir <DIR>` - Write the prelude's reference pages to a directory
-  (implies `--prelude`). With `--check`, compare them instead
+- `--output-dir <DIR>` - Write the prelude's reference pages to a directory,
+  with `names.json`, a list of its names for tools such as editors (implies
+  `--prelude`). With `--check`, compare them instead
 
 ## Language Server Protocol
 

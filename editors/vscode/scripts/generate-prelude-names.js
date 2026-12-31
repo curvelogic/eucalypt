@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Regenerate the prelude name lists of both editor grammars from
+// docs/reference/prelude/names.json, which `eu doc` writes from
 // lib/prelude.eu:
 //
 //   - the TextMate grammar (syntaxes/eucalypt.tmLanguage.json): the
@@ -9,18 +10,18 @@
 //     (../tree-sitter-eucalypt/queries/highlights.scm): the regions between
 //     its `; BEGIN GENERATED <name>` and `; END GENERATED <name>` lines.
 //
-// The LSP's symbol table (src/driver/lsp/symbol_table.rs) takes the
-// prelude's top-level declarations and classifies each as a function (a
-// head with parameters) or a property. The TextMate grammar mirrors that
-// split: functions get support.function.prelude.eucalypt and properties
-// support.variable.prelude.eucalypt. Operator and bracket declarations
-// are highlighted by the grammars' operator rules instead.
+// After changing the prelude, write names.json first, from the root of the
+// repository:
+//   eu doc --prelude --output-dir docs/reference/prelude
 //
-// Namespace members (`dict.to-list`, `str.split`) are the declarations of a
-// top-level property whose value is a block, plus, for a namespace built
-// with `monad{...}`, the members `monad(m)` derives. They are highlighted
-// only after their own namespace and a `.`: as bare names they are
-// ordinary user names (`size`, `get`, `of`).
+// The TextMate grammar scopes a function (declared with parameters) as
+// support.function.prelude.eucalypt and any other name as
+// support.variable.prelude.eucalypt, the split that the LSP's symbol table
+// makes. Operators are highlighted by the grammars' operator rules instead.
+//
+// Namespace members (`dict.to-list`, `str.split`) are highlighted only after
+// their own namespace and a `.`: as bare names they are ordinary user names
+// (`size`, `get`, `of`).
 //
 // Usage:
 //   node scripts/generate-prelude-names.js          rewrite both grammars
@@ -32,7 +33,7 @@ const fs = require("fs");
 const path = require("path");
 
 const REPO = path.resolve(__dirname, "..", "..", "..");
-const PRELUDE = path.join(REPO, "lib", "prelude.eu");
+const NAMES = path.join(REPO, "docs", "reference", "prelude", "names.json");
 const GRAMMAR = path.resolve(__dirname, "..", "syntaxes", "eucalypt.tmLanguage.json");
 const HIGHLIGHTS = path.join(REPO, "editors", "tree-sitter-eucalypt", "queries", "highlights.scm");
 
@@ -40,92 +41,24 @@ const HIGHLIGHTS = path.join(REPO, "editors", "tree-sitter-eucalypt", "queries",
 // properties.
 const LANGUAGE_CONSTANTS = new Set(["true", "false", "null"]);
 
-// A declaration head: a normal identifier (the lexer's is_normal_start /
-// is_normal_continuation) followed by `:` (a property) or a parameter
-// list (a function). Top-level heads start in column 0; namespace members
-// are indented by two spaces.
-const IDENT = "[\\p{Alphabetic}_•$?][\\p{Alphabetic}\\p{N}_$?!\\-*]*";
-const FOLLOW = "(\\s*:(?![\\p{Alphabetic}_•$?'])|[(\\[{])";
-const HEAD = new RegExp(`^(${IDENT})${FOLLOW}`, "u");
-const MEMBER_HEAD = new RegExp(`^  (${IDENT})${FOLLOW}`, "u");
-
 const byLength = (a, b) => b.length - a.length || a.localeCompare(b);
 
-// Split heads into functions and properties, sorted longest first (so that
-// a regex alternation tries `map-m` before `map`). Names starting with `_`
-// (`__drop`, `_block`) are the prelude's private helpers, not its API, and
-// are left out.
-function classify(heads) {
-  const functions = new Set();
-  const properties = new Set();
-  for (const [name, follow] of heads) {
-    if (name.startsWith("_")) continue;
-    if (follow.trim() === ":") {
-      if (!LANGUAGE_CONSTANTS.has(name)) properties.add(name);
-    } else {
-      functions.add(name);
-    }
-  }
-  // A name declared both ways keeps the first-declared kind in the LSP;
-  // none currently are, but prefer the function reading if one appears.
-  for (const name of functions) properties.delete(name);
-  return { functions: [...functions].sort(byLength), properties: [...properties].sort(byLength) };
+// Functions and properties, sorted longest first (so that a regex
+// alternation tries `map-m` before `map`), without the language constants.
+// A name declared both ways, by a namespace and by `monad`, is a function.
+function classify({ functions, properties }) {
+  const others = properties.filter((n) => !LANGUAGE_CONSTANTS.has(n) && !functions.includes(n));
+  return { functions: [...functions].sort(byLength), properties: others.sort(byLength) };
 }
 
-function preludeNames(source) {
-  const heads = [];
-  for (const line of source.split("\n")) {
-    const m = HEAD.exec(line);
-    if (m) heads.push([m[1], m[2]]);
-  }
-  return classify(heads);
-}
-
-// Top-level declarations whose value is a block opened at the end of the
-// head's line (`dict: {`, `io: monad{...} {`), with the heads of their
-// two-space-indented members, up to the block's closing `}` in column 0.
-// A block that does not close that way (a top-level declaration, or the end
-// of the file, reached first) is an error rather than a silent misreading.
-function topLevelBlocks(source) {
-  const blocks = [];
-  let current = null;
-  for (const line of source.split("\n")) {
-    if (current) {
-      if (/^\}/.test(line)) {
-        current = null;
-        continue;
-      }
-      if (HEAD.test(line)) {
-        throw new Error(
-          `lib/prelude.eu: block '${current.name}' has no closing '}' in column 0 before '${line}'`
-        );
-      }
-      const m = MEMBER_HEAD.exec(line);
-      if (m) current.heads.push([m[1], m[2]]);
-      continue;
-    }
-    const m = HEAD.exec(line);
-    if (m && /\{\s*$/.test(line)) {
-      current = { name: m[1], isFunction: m[2].trim() !== ":", line, heads: [] };
-      blocks.push(current);
-    }
-  }
-  if (current) throw new Error(`lib/prelude.eu: block '${current.name}' has no closing '}' in column 0`);
-  return blocks;
+// The top-level names in names.json.
+function preludeNames(names) {
+  return classify(names);
 }
 
 // Namespace name -> { functions, properties }, in prelude order.
-function namespaceMembers(source) {
-  const blocks = topLevelBlocks(source);
-  const monad = blocks.find((b) => b.isFunction && b.name === "monad");
-  const namespaces = new Map();
-  for (const block of blocks) {
-    if (block.isFunction || block.name.startsWith("_")) continue;
-    const isMonad = new RegExp(`^${block.name}\\s*:\\s*monad\\s*\\{`, "u").test(block.line);
-    const heads = isMonad && monad ? [...monad.heads, ...block.heads] : block.heads;
-    namespaces.set(block.name, classify(heads));
-  }
-  return namespaces;
+function namespaceMembers(names) {
+  return new Map(Object.entries(names.namespaces).map(([ns, members]) => [ns, classify(members)]));
 }
 
 // ------------------------------------------------------------- TextMate
@@ -170,12 +103,12 @@ function namespaceRule(namespaces) {
   };
 }
 
-function updateGrammar(text, source) {
-  const { functions, properties } = preludeNames(source);
+function updateGrammar(text, names) {
+  const { functions, properties } = preludeNames(names);
   const grammar = JSON.parse(text);
   grammar.repository["prelude-function"].match = namePattern(functions);
   grammar.repository["prelude-variable"].match = namePattern(properties);
-  grammar.repository["prelude-namespace-member"] = namespaceRule(namespaceMembers(source));
+  grammar.repository["prelude-namespace-member"] = namespaceRule(namespaceMembers(names));
   // The namespace-member rule must be tried before the bare prelude names
   // and calls, which would otherwise take the namespace or the member.
   const patterns = grammar.repository.expression.patterns.filter(
@@ -206,13 +139,13 @@ function quotedLines(names, indent) {
 }
 
 // Every top-level prelude name and the language constants, as keywords.
-function scmPreludeNames(source) {
-  const { functions, properties } = preludeNames(source);
-  const names = [...LANGUAGE_CONSTANTS, ...functions, ...properties].sort();
+function scmPreludeNames(names) {
+  const { functions, properties } = preludeNames(names);
+  const all = [...LANGUAGE_CONSTANTS, ...functions, ...properties].sort();
   return [
     "((identifier) @keyword",
     "  (#any-of? @keyword",
-    quotedLines(names, "    ") + "))",
+    quotedLines(all, "    ") + "))",
   ].join("\n");
 }
 
@@ -223,9 +156,9 @@ function scmPreludeNames(source) {
 // against one of them only. @keyword.member falls back to @keyword where a
 // highlighter does not know it. Every capture is a highlight name, since
 // an `@_` capture on a node would claim it and leave it unstyled.
-function scmNamespaceMembers(source) {
+function scmNamespaceMembers(names) {
   const patterns = [];
-  for (const [ns, { functions, properties }] of namespaceMembers(source)) {
+  for (const [ns, { functions, properties }] of namespaceMembers(names)) {
     const members = [...new Set([...functions, ...properties])].sort();
     if (!members.length) continue;
     patterns.push(
@@ -266,9 +199,9 @@ function replaceRegion(text, name, body) {
   return [...lines.slice(0, from + 1), marker, body, ...lines.slice(to)].join("\n");
 }
 
-function updateHighlights(text, source) {
-  let out = replaceRegion(text, "prelude-names", scmPreludeNames(source));
-  out = replaceRegion(out, "prelude-namespace-members", scmNamespaceMembers(source));
+function updateHighlights(text, names) {
+  let out = replaceRegion(text, "prelude-names", scmPreludeNames(names));
+  out = replaceRegion(out, "prelude-namespace-members", scmNamespaceMembers(names));
   return out;
 }
 
@@ -276,7 +209,7 @@ function updateHighlights(text, source) {
 
 function main() {
   const check = process.argv.includes("--check");
-  const source = fs.readFileSync(PRELUDE, "utf8");
+  const names = JSON.parse(fs.readFileSync(NAMES, "utf8"));
   const targets = [
     [GRAMMAR, updateGrammar],
     [HIGHLIGHTS, updateHighlights],
@@ -284,10 +217,10 @@ function main() {
   let stale = false;
   for (const [file, update] of targets) {
     const text = fs.readFileSync(file, "utf8");
-    const updated = update(text, source);
+    const updated = update(text, names);
     if (updated === text) continue;
     if (check) {
-      console.error(`${path.relative(REPO, file)} is out of date with lib/prelude.eu or its canonical form`);
+      console.error(`${path.relative(REPO, file)} is out of date with names.json or its canonical form`);
       stale = true;
     } else {
       fs.writeFileSync(file, updated);
@@ -298,8 +231,8 @@ function main() {
     process.exit(1);
   }
   if (!check) {
-    const { functions, properties } = preludeNames(source);
-    const namespaces = namespaceMembers(source);
+    const { functions, properties } = preludeNames(names);
+    const namespaces = namespaceMembers(names);
     console.log(
       `prelude: ${functions.length} functions, ${properties.length} properties, ` +
         `${namespaces.size} namespaces`

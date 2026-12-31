@@ -442,7 +442,7 @@ pub fn write_pages(files: &[(String, String)], dir: &Path) -> Result<(), Eucalyp
         let path = dir.join(name);
         fs::write(&path, text).map_err(|e| failed(&path, e))?;
     }
-    eprintln!("Generated {} pages in {}", files.len(), dir.display());
+    eprintln!("Generated {} files in {}", files.len(), dir.display());
     Ok(())
 }
 
