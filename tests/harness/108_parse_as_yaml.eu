@@ -18,6 +18,16 @@ tests: {
   hex: a-of("a: 0x1F") //= "31"
   quoted-stays-string: (c"a: \"07\"" parse-as(:yaml)).a //= "07"
   bare-point: a-of("a: .5") //= "0.5"
+  text-to-the-end: a-of(c"a: |\n  x\n  y") //= c"x\ny"
+  text-with-last-break: a-of(c"a: |\n  x\n") //= c"x\n"
+  empty-text-at-end: a-of(c"a: |\n") //= ""
+  tabs-in-json: (c"\t[\n\t1\n]" parse-as(:yaml)) //= [1]
+  tab-before-value: (c"\{\"a\":\t7\}" parse-as(:yaml)).a //= 7
+  quoted-in-brackets: (c"a:\n  b: [\n    '1'\n  ]\n" parse-as(:yaml)).a.b //= ["1"]
+  escape-pair: (c"\{\"a\": \"\\ud83d\\ude00\"\}" parse-as(:json)).a //= "😀"
+  # JSON may hold these as they are, and eu writes them so
+  control-in-json: ({ a: c"x\u007f\u0083y" } render-as(:json) parse-as(:json)).a //= c"x\u007f\u0083y"
+  control-in-jsonl: (c"[1]\n[\"\u007f\"]" parse-as(:jsonl)) //= [[1], [c"\u007f"]]
   # eu-xind0.1: written without its point, this would be too large an integer
   large-float: ({ a: 10.0 ^ 20 } render-as(:yaml) parse-as(:yaml)).a //= 10.0 ^ 20
 }

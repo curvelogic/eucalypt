@@ -1,7 +1,7 @@
 //! Import YAML and transform into core syntax
 use crate::core::{desugar::Desugarer, expr::*};
 use crate::import::error::SourceError;
-use crate::import::{nesting, saturating_byte_index};
+use crate::import::{nesting, saturating_byte_index, stand_ins::StandIns};
 use crate::{
     common::sourcemap::{HasSmid, Smid, SourceMap},
     syntax::{error::ParserError, parser},
@@ -9,15 +9,11 @@ use crate::{
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime};
 use codespan::{ByteIndex, ByteOffset, Span};
 use codespan_reporting::files::SimpleFiles;
+use granit_parser::{ErrorKind, Event, Marker, Parser, ScalarStyle, Tag as ParsedTag};
 use lazy_static::lazy_static;
 use regex::{Regex, RegexSet};
 use std::str::FromStr;
-use std::{
-    collections::{HashMap, HashSet},
-    iter,
-};
-use yaml_rust::parser::{Event, MarkedEventReceiver, Parser};
-use yaml_rust::scanner::{Marker, Scanner, TScalarStyle, TokenType};
+use std::{collections::HashMap, iter};
 
 /// Read the YAML into a core expression
 ///
@@ -47,36 +43,59 @@ pub fn read_yaml_part<'smap>(
     data_only: bool,
     aliased: &mut usize,
 ) -> Result<RcExpr, SourceError> {
-    let offsets = Offsets::new(text);
-    let mut receiver = Receiver::new(files, source_map, file_id, &offsets, data_only);
+    let source = StandIns::new(text);
+    let mut receiver = Receiver::new(files, source_map, file_id, &source, data_only);
     receiver.aliased = *aliased;
-    receiver.suppressed = suppressed_collections(text, &offsets);
-    let mut parser = Parser::new(text.chars());
+    let options = granit_parser::options! {
+        block_scalar_eof_without_line_feed: true,
+        flow_nesting_limit: PARSER_NESTING_LIMIT,
+        // The receiver has the limit for these
+        block_nesting_limit: usize::MAX,
+    };
     let mut documents = 0;
     // Take events one by one, as `Parser::load` recurses for each level of
     // nesting.
-    loop {
-        let (event, marker) = parser.next().map_err(|scan_error| {
-            let i = offsets.byte_index(*scan_error.marker());
-            let message = match scan_error.to_string() {
-                m if m.starts_with(RECURSION_LIMIT) => format!(
+    for event in Parser::new_from_str_with_options(source.text(), options) {
+        let (event, span) = event.map_err(|scan_error| {
+            let marker = scan_error.marker();
+            let i = byte_index(&source, *marker);
+            let rest = text.get(i.to_usize()..).unwrap_or_default();
+            let at_end = rest.trim().is_empty();
+            let what = match scan_error.kind() {
+                // The parser says this of any value that is missing
+                ErrorKind::UnexpectedEofFlowSequence
+                | ErrorKind::UnexpectedEofFlowMapping
+                | ErrorKind::UnexpectedEofImplicitFlowMapping
+                | ErrorKind::UnexpectedEofBlockSequence
+                | ErrorKind::UnexpectedEofBlockMapping
+                    if !at_end =>
+                {
+                    "while parsing a node, did not find expected node content".to_string()
+                }
+                kind => kind.to_string(),
+            };
+            let message = match scan_error.kind() {
+                ErrorKind::RecursionLimitExceeded => format!(
                     "nested too deeply: the YAML and JSON parser allows {PARSER_NESTING_LIMIT} \
                      levels"
                 ),
-                m => m,
+                _ => format!(
+                    "{what} at line {} column {}",
+                    marker.line(),
+                    marker.col() + 1
+                ),
             };
             SourceError::InvalidYaml(message, file_id, Span::new(i, i))
         })?;
-        match event {
-            Event::DocumentStart => documents += 1,
-            Event::StreamEnd => break,
-            _ => {}
+        let marker = span.start;
+        if matches!(event, Event::DocumentStart { .. }) {
+            documents += 1;
         }
         // Only one document can be the value of a file.
         if documents > 1 {
             // An error in the first document comes first.
             if receiver.error.is_none() {
-                let i = offsets.byte_index(marker);
+                let i = byte_index(&source, marker);
                 receiver.error = Some(SourceError::InvalidYaml(
                     "there is more than one document (each begins with `---`), and eucalypt \
                      reads only one from a file"
@@ -102,48 +121,14 @@ pub fn read_yaml_part<'smap>(
 /// The tag that keeps a value out of the output.
 const SUPPRESS: &str = "eu::suppress";
 
-/// Where the mappings and lists tagged `!eu::suppress` start.
-///
-/// The parser drops the tag of a mapping or a list, so this reads the tokens
-/// of a text that has the tag.
-fn suppressed_collections(text: &str, offsets: &Offsets) -> HashSet<ByteIndex> {
-    let mut found = HashSet::new();
-    if !text.contains(SUPPRESS) {
-        return found;
-    }
-    let mut tagged = false;
-    for token in Scanner::new(text.chars()) {
-        tagged = match token.1 {
-            TokenType::Tag(_, suffix) => suffix == SUPPRESS,
-            TokenType::Anchor(_) => tagged,
-            // A list at the indentation of its key begins with an entry
-            TokenType::BlockMappingStart
-            | TokenType::FlowMappingStart
-            | TokenType::BlockSequenceStart
-            | TokenType::FlowSequenceStart
-            | TokenType::BlockEntry => {
-                if tagged {
-                    found.insert(offsets.byte_index(token.0));
-                }
-                false
-            }
-            _ => false,
-        };
-    }
-    found
-}
-
 /// Annotate `expr` so that it is left out of the output.
 fn suppress(smid: Smid, expr: RcExpr) -> RcExpr {
     let metadata = iter::once(("export".to_string(), acore::sym("suppress")));
     core::meta(smid, expr, acore::block(metadata))
 }
 
-/// How the parser's own error for text nested past its limit begins.
-const RECURSION_LIMIT: &str = "recursion limit exceeded";
-
-/// The most levels that the parser reads. It is lower than
-/// [`nesting::LIMIT`] and cannot be raised.
+/// The most levels of `[…]` and `{…}` that the parser reads. Other lists and
+/// blocks may nest up to [`nesting::LIMIT`].
 const PARSER_NESTING_LIMIT: usize = 255;
 
 /// The most values a file's aliases and merges may stand for. An alias costs what
@@ -236,16 +221,18 @@ struct Receiver<'smap> {
     /// For each list or block in `stack`, how many values it holds so far,
     /// itself included and an alias counted as all that its anchor holds
     sizes: Vec<usize>,
+    /// For each list or block in `stack`, whether its tag keeps it out of the
+    /// output
+    suppressed: Vec<bool>,
     /// How many values the file's aliases and merges have stood for so far
     aliased: usize,
     files: &'smap mut SimpleFiles<String, String>,
     file_id: usize,
     source_map: &'smap mut SourceMap,
-    offsets: &'smap Offsets<'smap>,
+    /// The text being read
+    source: &'smap StandIns<'smap>,
     /// Map from anchor IDs to what they name (for alias support)
     anchors: HashMap<usize, Anchor>,
-    /// Where the mappings and lists to leave out of the output start
-    suppressed: HashSet<ByteIndex>,
     /// The location to report for each `!eu` value, by its expression's own
     embedded: HashMap<Smid, Smid>,
     /// Error encountered during parsing (deferred because on_event can't return Result)
@@ -260,7 +247,7 @@ impl<'smap> Receiver<'smap> {
         files: &'smap mut SimpleFiles<String, String>,
         source_map: &'smap mut SourceMap,
         file_id: usize,
-        offsets: &'smap Offsets<'smap>,
+        source: &'smap StandIns<'smap>,
         data_only: bool,
     ) -> Self {
         Receiver {
@@ -271,9 +258,9 @@ impl<'smap> Receiver<'smap> {
             aliased: 0,
             file_id,
             source_map,
-            offsets,
+            source,
             anchors: HashMap::new(),
-            suppressed: HashSet::new(),
+            suppressed: Vec::new(),
             embedded: HashMap::new(),
             error: None,
             data_only,
@@ -289,6 +276,10 @@ impl<'smap> Receiver<'smap> {
         }
     }
 
+    fn byte_index(&self, marker: Marker) -> ByteIndex {
+        byte_index(self.source, marker)
+    }
+
     /// Mint a new smid for the specified span
     pub fn new_smid(&mut self, span: Span) -> Smid {
         self.source_map.add(self.file_id, span)
@@ -296,11 +287,13 @@ impl<'smap> Receiver<'smap> {
 
     /// Start accumulating a list or block, unless it nests too deeply:
     /// completing a block recurses over all that is in it.
-    fn open(&mut self, accumulation: Expectation, marker: Marker) {
+    fn open(&mut self, accumulation: Expectation, tag: Option<&ParsedTag>, marker: Marker) {
         if self.check_depth(1, marker) {
             self.stack.push(accumulation);
             self.depths.push(0);
             self.sizes.push(1);
+            self.suppressed
+                .push(tag.is_some_and(|t| t.suffix() == SUPPRESS));
         }
     }
 
@@ -309,7 +302,7 @@ impl<'smap> Receiver<'smap> {
     fn check_depth(&mut self, depth: usize, marker: Marker) -> bool {
         let fits = self.stack.len() + depth <= nesting::LIMIT;
         if !fits {
-            let i = self.offsets.byte_index(marker);
+            let i = self.byte_index(marker);
             self.error = Some(SourceError::NestedTooDeeply(
                 nesting::LIMIT,
                 self.file_id,
@@ -381,22 +374,14 @@ impl<'smap> Receiver<'smap> {
         self.feed(expr);
     }
 
-    /// Feed the list or mapping that starts at `start`.
+    /// Feed the list or mapping that has just ended.
     ///
     /// `!eu::suppress` hides it only where it is written, not where an alias
     /// repeats it. A merge takes the entries of a hidden mapping as they are.
-    fn feed_collection(
-        &mut self,
-        smid: Smid,
-        start: ByteIndex,
-        expr: RcExpr,
-        depth: usize,
-        size: usize,
-    ) {
-        let expr = if self.suppressed.contains(&start) {
-            suppress(smid, expr)
-        } else {
-            expr
+    fn feed_collection(&mut self, smid: Smid, expr: RcExpr, depth: usize, size: usize) {
+        let expr = match self.suppressed.pop() {
+            Some(true) => suppress(smid, expr),
+            _ => expr,
         };
         self.feed_nested(expr, depth, size);
     }
@@ -413,7 +398,7 @@ impl<'smap> Receiver<'smap> {
                 let expr = expr.clone();
                 self.anchors.insert(id, Anchor { expr, depth, size });
             }
-            self.feed_collection(smid, start, expr, depth, size);
+            self.feed_collection(smid, expr, depth, size);
         } else {
             self.unbalanced_event("end of sequence", end);
         }
@@ -454,7 +439,7 @@ impl<'smap> Receiver<'smap> {
                 let expr = expr.clone();
                 self.anchors.insert(id, Anchor { expr, depth, size });
             }
-            self.feed_collection(smid, start, expr, depth, size);
+            self.feed_collection(smid, expr, depth, size);
         } else {
             self.unbalanced_event("end of mapping", end);
         }
@@ -576,22 +561,20 @@ impl<'smap> Receiver<'smap> {
         &mut self,
         byte_index: ByteIndex,
         text: String,
-        style: TScalarStyle,
+        style: ScalarStyle,
         _anchor_id: usize,
-        token_type: Option<TokenType>,
+        tag: Option<&ParsedTag>,
     ) -> Result<RcExpr, SourceError> {
         let span = Span::new(byte_index, byte_index);
         let smid = self.new_smid(span);
 
-        let tag = token_type
-            .and_then(Tag::from_token_type)
-            .unwrap_or_else(|| {
-                if let TScalarStyle::Plain = style {
-                    infer_tag_for_plain_scalar(&text)
-                } else {
-                    Tag::Str
-                }
-            });
+        let tag = tag.and_then(Tag::from_parsed).unwrap_or_else(|| {
+            if let ScalarStyle::Plain { .. } = style {
+                infer_tag_for_plain_scalar(&text)
+            } else {
+                Tag::Str
+            }
+        });
 
         match tag {
             Tag::Null => Ok(core::null(smid)),
@@ -776,45 +759,14 @@ impl Expectation {
     }
 }
 
-/// Where each character of a text starts. The parser's markers count
-/// characters, and source locations count bytes.
-struct Offsets<'a> {
-    text: &'a str,
-    /// The byte offset of every [`Offsets::STEP`]th character, or nothing if
-    /// each character is one byte.
-    steps: Vec<usize>,
+/// Where in the original text `marker` is. Text read from a string always has
+/// the offset in bytes.
+fn byte_index(source: &StandIns, marker: Marker) -> ByteIndex {
+    let offset = marker.byte_offset().unwrap_or(marker.index());
+    saturating_byte_index(source.original_offset(offset))
 }
 
-impl<'a> Offsets<'a> {
-    const STEP: usize = 256;
-
-    fn new(text: &'a str) -> Self {
-        let steps = if text.is_ascii() {
-            Vec::new()
-        } else {
-            text.char_indices()
-                .step_by(Self::STEP)
-                .map(|(i, _)| i)
-                .collect()
-        };
-        Offsets { text, steps }
-    }
-
-    /// Where in the text `marker` is.
-    fn byte_index(&self, marker: Marker) -> ByteIndex {
-        let index = marker.index();
-        if self.steps.is_empty() {
-            return saturating_byte_index(index);
-        }
-        let offset = self.steps.get(index / Self::STEP).and_then(|&step| {
-            let mut rest = self.text[step..].char_indices();
-            rest.nth(index % Self::STEP).map(|(i, _)| step + i)
-        });
-        saturating_byte_index(offset.unwrap_or(self.text.len()))
-    }
-}
-
-impl MarkedEventReceiver for Receiver<'_> {
+impl Receiver<'_> {
     fn on_event(&mut self, event: Event, marker: Marker) {
         // Skip processing if we already have an error
         if self.error.is_some() {
@@ -822,23 +774,18 @@ impl MarkedEventReceiver for Receiver<'_> {
         }
 
         match event {
-            Event::Nothing => {}
-            Event::StreamStart => {}
-            Event::StreamEnd => {}
-            Event::DocumentStart => {}
-            Event::DocumentEnd => {}
-            Event::Alias(anchor_id) => {
+            Event::Alias { anchor_id, .. } => {
                 // Look up the anchored expression and feed it
                 if let Some(Anchor { expr, depth, size }) = self.anchors.get(&anchor_id).cloned() {
                     if self.check_depth(self.depth_added(&expr, depth), marker)
                         && (self.merging().is_some()
-                            || self.check_aliased(size, self.offsets.byte_index(marker)))
+                            || self.check_aliased(size, self.byte_index(marker)))
                     {
                         self.feed_nested(expr, depth, size);
                     }
                 } else {
                     // Record error for undefined alias
-                    let i = self.offsets.byte_index(marker);
+                    let i = self.byte_index(marker);
                     self.error = Some(SourceError::InvalidYaml(
                         format!("undefined alias for anchor {anchor_id}"),
                         self.file_id,
@@ -846,12 +793,20 @@ impl MarkedEventReceiver for Receiver<'_> {
                     ));
                 }
             }
-            Event::Scalar(text, style, anchor_id, token_type) => {
+            Event::Scalar {
+                value,
+                style,
+                anchor_id,
+                tag,
+                ..
+            } => {
+                let text = self.source.restore(value);
                 if matches!(
                     self.stack.last(),
                     Some(Expectation::EvenBlockAccumulation(..))
                 ) {
-                    match self.convert_key_scalar(self.offsets.byte_index(marker), text) {
+                    // A key left out, as in `: 1`, comes as `~`
+                    match self.convert_key_scalar(self.byte_index(marker), text) {
                         Ok(key) => self.feed(key),
                         Err(err) => {
                             self.error = Some(err);
@@ -859,15 +814,15 @@ impl MarkedEventReceiver for Receiver<'_> {
                     }
                 } else {
                     match self.convert_scalar(
-                        self.offsets.byte_index(marker),
+                        self.byte_index(marker),
                         text,
                         style,
                         anchor_id,
-                        token_type,
+                        tag.as_deref(),
                     ) {
                         Ok(value) => {
                             // Store in anchors map if this scalar was anchored.
-                            // yaml-rust uses anchor_id > 0 to indicate an anchored element; 0 means not anchored.
+                            // The parser uses anchor_id > 0 to indicate an anchored element; 0 means not anchored.
                             if anchor_id > 0 {
                                 let anchor = Anchor {
                                     expr: value.clone(),
@@ -884,28 +839,32 @@ impl MarkedEventReceiver for Receiver<'_> {
                     }
                 }
             }
-            Event::SequenceStart(anchor_id) => {
-                // anchor_id > 0 indicates an anchored element (yaml-rust convention)
+            Event::SequenceStart { anchor_id, tag, .. } => {
+                // anchor_id > 0 indicates an anchored element
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
                 self.open(
-                    Expectation::new_list(self.offsets.byte_index(marker), anchor),
+                    Expectation::new_list(self.byte_index(marker), anchor),
+                    tag.as_deref(),
                     marker,
                 );
             }
-            Event::SequenceEnd => {
-                self.complete_list(self.offsets.byte_index(marker));
+            Event::SequenceEnd { .. } => {
+                self.complete_list(self.byte_index(marker));
             }
-            Event::MappingStart(anchor_id) => {
-                // anchor_id > 0 indicates an anchored element (yaml-rust convention)
+            Event::MappingStart { anchor_id, tag, .. } => {
+                // anchor_id > 0 indicates an anchored element
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
                 self.open(
-                    Expectation::new_block(self.offsets.byte_index(marker), anchor),
+                    Expectation::new_block(self.byte_index(marker), anchor),
+                    tag.as_deref(),
                     marker,
                 );
             }
-            Event::MappingEnd => {
-                self.complete_block(self.offsets.byte_index(marker));
+            Event::MappingEnd { .. } => {
+                self.complete_block(self.byte_index(marker));
             }
+            // The starts and ends of the stream and of documents
+            _ => {}
         }
     }
 }
@@ -923,23 +882,22 @@ pub enum Tag {
 }
 
 impl Tag {
-    /// When rust_yaml passes token type we'll use it
-    fn from_token_type(token_type: TokenType) -> Option<Self> {
-        if let TokenType::Tag(handle, content) = token_type {
-            if handle == "!!" {
-                match content.as_ref() {
-                    "null" => Some(Tag::Null),
-                    "bool" => Some(Tag::Bool),
-                    "int" => Some(Tag::Int),
-                    "float" => Some(Tag::Float),
-                    "str" => Some(Tag::Str),
-                    _ => None,
-                }
-            } else {
-                Some(Tag::General(handle, content))
-            }
-        } else {
-            None
+    /// The tag that the parser gives a scalar, unless it is one of YAML's own
+    /// with no special reading here.
+    fn from_parsed(tag: &ParsedTag) -> Option<Self> {
+        if tag.handle() != "tag:yaml.org,2002:" {
+            return Some(Tag::General(
+                tag.handle().to_string(),
+                tag.suffix().to_string(),
+            ));
+        }
+        match tag.suffix() {
+            "null" => Some(Tag::Null),
+            "bool" => Some(Tag::Bool),
+            "int" => Some(Tag::Int),
+            "float" => Some(Tag::Float),
+            "str" => Some(Tag::Str),
+            _ => None,
         }
     }
 }
@@ -1219,7 +1177,7 @@ pub mod tests {
         ] {
             assert_eq!(at(&text), text.find(fault).unwrap(), "{fault}");
         }
-        assert_eq!(at(&format!("{wide}b: [")), wide.len() + 4);
+        assert_eq!(at(&format!("{wide}b: [")), wide.len() + 3);
     }
 
     /// `levels` anchored lists, each of nine aliases to the one before.
@@ -1308,6 +1266,126 @@ hello: !blah world
 x: y
 z: !!int 1234232353
 ";
+
+    #[test]
+    fn a_block_scalar_at_the_end_of_the_text_has_only_its_own_line_breaks() {
+        for (text, value) in [
+            ("|\n  x", "x"),
+            ("|\n  x\n", "x\n"),
+            ("|\r\n  x", "x"),
+            ("|+\n  x", "x"),
+            ("|+\n  x\n\n", "x\n\n"),
+            ("|-\n  x\n", "x"),
+            (">\n  x\n  y", "x y"),
+            ("|2\n    x\n  é", "  x\né"),
+            // Spaces at the end
+            ("|\n  x\n  ", "x\n"),
+            ("|\n  x\n ", "x\n"),
+            ("|\n  x\n   ", "x\n "),
+            ("|\n  x\n\n  ", "x\n"),
+            // A comment or `...` after the scalar, or in it
+            ("|\n  x\n# x", "x\n"),
+            ("|\n  x\n # x", "x\n"),
+            ("|\n  # x", "# x"),
+            ("|\n  x\n...", "x\n"),
+            ("|\n  ...", "..."),
+            ("|+\n  x\n\n# c\n  ", "x\n\n"),
+            ("|\n  # x\n# c\n  # x", "# x\n"),
+            ("|\n  x\n   \n# c\n   ", "x\n \n"),
+            // No content
+            ("|", ""),
+            ("|\n", ""),
+            ("|\r\n", ""),
+            ("|\n\n\n", ""),
+            ("|\n  ", ""),
+            ("|+\n", ""),
+            ("|+\r\n", ""),
+            ("|+\n\n", "\n"),
+            (">+\r\n\r\n", "\n"),
+        ] {
+            assert_eq!(parse(text), acore::str(value), "{text:?}");
+        }
+        let nested = acore::list(vec![acore::list(vec![acore::str("x\ny")])]);
+        assert_eq!(parse("- - |\n    x\n    y"), nested);
+        // One that is not the last value
+        for text in ["- |\n  - x\n- x", "- |\n  - x\n  \n- x"] {
+            let expected = acore::list(vec![acore::str("- x\n"), acore::str("x")]);
+            assert_eq!(parse(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn json_may_be_indented_with_tabs() {
+        let expected = parse("[1, {\"a\": [2]}]");
+        for text in [
+            "\t[1, {\"a\": [2]}]",
+            "[\n\t1,\n\t{\n\t\t\"a\": [\n\t\t\t2\n\t\t]\n\t}\n]\n\t",
+        ] {
+            assert_eq!(parse(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_tab_may_come_before_a_value() {
+        assert_eq!(parse("{\"a\":\t1}"), parse("{\"a\": 1}"));
+        assert_eq!(parse("a:\tfoo\n"), parse("a: foo\n"));
+        assert_eq!(parse("a: \"x:\ty\""), parse("a: \"x:\\ty\""));
+    }
+
+    /// The closing bracket may be at the indentation of the key, as in many
+    /// configuration files.
+    #[test]
+    fn a_list_or_block_in_brackets_may_go_on_over_lines() {
+        let expected = parse("x: {a: ['1'], b: {c: \"1\"}}");
+        for text in [
+            "x:\n  a: [\n    '1'\n  ]\n  b: {\n    \"c\": \"1\"\n  }\n",
+            "x:\n  a: [\n    '1',\n  ]\n  b: {\n    c: \"1\" # c\n  }\n",
+            "x:\n  a: [\n  '1'\n  ]\n  b: {\n  c: \"1\"\n  }\n",
+        ] {
+            assert_eq!(parse(text), expected, "{text:?}");
+        }
+    }
+
+    /// Text of more than one byte a character, in each style, does not
+    /// disturb what comes after it.
+    #[test]
+    fn positions_after_text_that_is_not_ascii_are_right() {
+        let long = "é".repeat(60);
+        for text in [
+            format!("a: |\n  {long}\n"),
+            format!("a: >\n  {long}\n"),
+            format!("a: \"{long}\\n\"\n"),
+        ] {
+            let hidden = parse(&format!("{text}b: !eu::suppress\n  c: 1\nd:\n  e: 1\n"));
+            let expected = parse(&format!(
+                "a: \"{long}\\n\"\nb: !eu::suppress {{c: 1}}\nd: {{e: 1}}"
+            ));
+            assert_eq!(hidden, expected, "{text:?}");
+            let bad = format!("{text}b: 99999999999999999999\n");
+            let at = bad.find("9999").map(|i| ByteIndex(i as u32));
+            match try_parse(&bad) {
+                Err(SourceError::IntegerTooLarge(_, _, span)) => assert_eq!(Some(span.start()), at),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn an_unknown_anchor_after_a_block_scalar_is_an_error() {
+        match try_parse("- |\n  é\n- *zz\n- 1") {
+            Err(SourceError::InvalidYaml(message, _, _)) => assert_eq!(
+                message,
+                "while parsing node, found unknown anchor at line 3 column 3"
+            ),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_key_left_out_is_a_null() {
+        assert_eq!(parse(": 1"), parse("\"~\": 1"));
+        assert_ne!(parse("\"\": 1"), parse("\"~\": 1"));
+    }
 
     #[test]
     pub fn test_sample() {
@@ -1600,7 +1678,7 @@ z: !!int 1234232353
         let err = result.unwrap_err();
         match err {
             SourceError::InvalidYaml(msg, _, _) => {
-                // yaml-rust reports "unknown anchor" for undefined aliases
+                // The parser reports "unknown anchor" for undefined aliases
                 assert!(
                     msg.contains("unknown anchor") || msg.contains("undefined alias"),
                     "Expected 'unknown anchor' or 'undefined alias' in error message, got: {msg}"
@@ -1864,8 +1942,8 @@ z: !!int 1234232353
             let mut sm = SourceMap::new();
             let mut files = SimpleFiles::new();
             let file_id = files.add("test.yaml".to_string(), String::new());
-            let offsets = Offsets::new("");
-            let mut receiver = Receiver::new(&mut files, &mut sm, file_id, &offsets, false);
+            let source = StandIns::new("");
+            let mut receiver = Receiver::new(&mut files, &mut sm, file_id, &source, false);
             if list {
                 receiver.complete_list(ByteIndex(0));
             } else {
@@ -1886,13 +1964,68 @@ z: !!int 1234232353
         let mut sm = SourceMap::new();
         let mut files = SimpleFiles::new();
         let file_id = files.add("test.yaml".to_string(), String::new());
-        let offsets = Offsets::new("");
-        let mut receiver = Receiver::new(&mut files, &mut sm, file_id, &offsets, false);
+        let source = StandIns::new("");
+        let mut receiver = Receiver::new(&mut files, &mut sm, file_id, &source, false);
         receiver
             .stack
             .push(Expectation::new_list(ByteIndex(0), None));
         receiver.complete_block(ByteIndex(1));
         assert!(matches!(receiver.error, Some(SourceError::InvalidYaml(..))));
+    }
+
+    /// JSON allows U+007F and the characters after it in a string, and the
+    /// others have always been read.
+    #[test]
+    fn control_characters_are_read_as_they_are() {
+        for c in "\u{1}\u{1b}\u{7f}\u{83}\u{9f}\u{fffe}\u{ffff}".chars() {
+            let text = format!("x{c}é\u{e000}\u{e001}");
+            let expected = acore::list(vec![acore::str(&text)]);
+            let escaped = format!("x{c}é\\ue000\\ue001");
+            for source in [
+                format!("[\"{text}\"]"),
+                format!("[\"{escaped}\"]"),
+                format!("- {text}"),
+                format!("- |-\n  {text}"),
+            ] {
+                assert_eq!(parse(&source), expected, "{source:?}");
+            }
+            assert_eq!(
+                parse(&format!("{{\"{text}\": 1}}")),
+                parse(&format!("? {text}\n: 1"))
+            );
+            let bad = format!("[\"{text}\", 99999999999999999999]");
+            match try_parse(&bad) {
+                Err(SourceError::IntegerTooLarge(_, _, span)) => {
+                    assert_eq!(Some(span.start().to_usize()), bad.find('9'))
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_missing_value_is_not_called_the_end_of_the_text() {
+        for (text, column) in [("[1,,2]", 4), ("[,]", 2), ("a: ,x", 4), ("{\"a\": 1,,}", 9)] {
+            let err = try_parse(text).unwrap_err().to_string();
+            let expected = format!("did not find expected node content at line 1 column {column}");
+            assert!(err.ends_with(&expected), "{err}");
+        }
+    }
+
+    /// The parser's own limit is for brackets alone.
+    #[test]
+    fn indented_lists_and_blocks_may_nest_deeper_than_those_in_brackets() {
+        let depth = PARSER_NESTING_LIMIT + 1;
+        let blocks: String = (0..depth)
+            .map(|i| format!("{}a:\n", " ".repeat(i)))
+            .collect();
+        for text in [format!("{}x", "- ".repeat(depth)), blocks] {
+            assert!(try_parse(&text).is_ok(), "{text:.20}");
+        }
+        let brackets = |n: usize| format!("{}{}", "[".repeat(n), "]".repeat(n));
+        assert!(try_parse(&brackets(depth - 1)).is_ok());
+        let err = try_parse(&brackets(depth)).unwrap_err().to_string();
+        assert!(err.contains("allows 255 levels"), "{err}");
     }
 
     /// eu-szq54: an alias nests what its anchor names, however shallow the
