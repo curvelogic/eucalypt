@@ -3284,7 +3284,9 @@ pub fn test_array_of_many_dimensions_is_refused_in_little_memory() {
     let mut cmd = std::process::Command::new("sh");
     cmd.args(["-c", "ulimit -v 3000000; exec \"$0\" \"$@\""])
         .arg(eu_binary())
-        .args(["-e", "arr.zeros(repeat(1) take(30000))"]);
+        .args(["-e", "arr.zeros(repeat(1) take(30000))"])
+        // `eu -e` reads standard input when it is a pipe, and waits for its end.
+        .stdin(std::process::Stdio::null());
     let out = run_with_deadline(cmd, std::time::Duration::from_secs(300)).expect("eu finishes");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("at most 32 dimensions"), "{stderr}");
