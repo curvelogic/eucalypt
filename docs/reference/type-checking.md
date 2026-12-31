@@ -456,7 +456,8 @@ warning: unknown record key :naem
 - **Non-literal key** → `any` (key value unknown at check time; may fail at runtime).
 - **A value that is never a block**, such as a number, a list or an
   `IO(T)` → `any` + a warning, for `lookup` and for a dot. A dot on a value that
-  may be a block, such as a `{a: number}?`, gives none.
+  may be a block, such as a `{a: number}?`, gives none, nor does one on a function
+  whose type a block fits, such as `block → block`.
 
 ### block(T)
 
