@@ -90,8 +90,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       # Unoptimised, the tests take four to five times as long. Debug
-      # assertions and overflow checks stay on at this level.
+      # assertions and overflow checks stay on at this level. Leaving out
+      # debug information cuts the build by a quarter; a panic still gives
+      # its file and line.
       CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
       # gate_liveness's `prelude_blob_is_present_when_demanded` turns this into
       # a runtime assertion that `cfg(prelude_blob_ok)` is actually set, so a
       # blob that silently failed to reach the build is a red job rather than
@@ -144,8 +147,11 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Unoptimised, the tests take four to five times as long. Debug
-      # assertions and overflow checks stay on at this level.
+      # assertions and overflow checks stay on at this level. Leaving out
+      # debug information cuts the build by a quarter; a panic still gives
+      # its file and line.
       CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -247,8 +253,11 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Unoptimised, the tests take four to five times as long. Debug
-      # assertions and overflow checks stay on at this level.
+      # assertions and overflow checks stay on at this level. Leaving out
+      # debug information cuts the build by a quarter; a panic still gives
+      # its file and line.
       CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
       # gate_liveness's `prelude_blob_is_present_when_demanded` turns this into
       # a runtime assertion that `cfg(prelude_blob_ok)` is actually set. Without
       # it, a `prelude-compile` step that silently failed to take effect (the
@@ -389,8 +398,11 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Unoptimised, the tests take four to five times as long. Debug
-      # assertions and overflow checks stay on at this level.
+      # assertions and overflow checks stay on at this level. Leaving out
+      # debug information cuts the build by a quarter; a panic still gives
+      # its file and line.
       CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master

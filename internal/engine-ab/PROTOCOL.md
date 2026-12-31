@@ -120,7 +120,7 @@ dark/under-measured workload classes (review C §3):
 | `018_string_scale` | G | interpolation/concat at scale |
 | `019_list_scale` | H | range → map → sum (shared O(n²)) |
 | `020_lookup_curve` | E | static large-block lookup (N=40, N=250) |
-| `021_io_loop` | L | 1000 × io.shell echo |
+| `021_io_loop` | L | 1000 × io.shell echo (io.exec on Windows) |
 | `022_hof_fold` | C | frozen env-walk fold (shared O(n²)) |
 
 Rules:
