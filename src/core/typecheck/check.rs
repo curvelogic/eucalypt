@@ -1084,7 +1084,7 @@ impl Checker {
                 self.synthesise_bindings(&scope.pattern);
                 if matches!(
                     let_type,
-                    LetType::DestructureBlockLet | LetType::DestructureListLet
+                    LetType::DestructureBlockLet | LetType::DestructureListLet | LetType::OtherLet
                 ) {
                     self.record_pattern_types(&scope.pattern);
                 }
@@ -2570,6 +2570,9 @@ impl Checker {
     /// Record the types of the names that a pattern binds in a lambda, each
     /// keyed by the `Smid` of its piece of the parameter, beside those of
     /// lambda parameters.
+    ///
+    /// The block that a monadic block returns for all its names reads the
+    /// pieces again, in an `OtherLet`, and the pattern's own `let` is pruned.
     fn record_pattern_types(&mut self, pattern: &[CoreBinding<RcExpr>]) {
         let Some(frame) = self.scope_stack.front() else {
             return;

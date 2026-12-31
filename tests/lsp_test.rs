@@ -589,7 +589,8 @@ fn inlay_hints_on_the_names_of_a_pattern_in_a_step() {
         "m: { :for [x, {k: y}]: [[1, { k: true }]], {z}: [{ z: 2 }] }.[x, y, z]\n\
          ` { monad: \"[a]\" }\n\
          ⟦{}⟧: { :monad bind: for.bind return: for.return }\n\
-         n: ⟦ [u, _]: [[1, 2]] ⟧.(u)\n",
+         n: ⟦ [u, _]: [[1, 2]] ⟧.(u)\n\
+         p: { :for [x, {k: y}]: [[1, { k: true }]], z: [3] }\n",
     );
     let mut hints: Vec<(u32, u32, String)> = s
         .inlay_hints()
@@ -607,6 +608,10 @@ fn inlay_hints_on_the_names_of_a_pattern_in_a_step() {
         (0, 19, ": bool"),
         (0, 45, ": number"),
         (3, 7, ": number"),
+        // A block that returns all its names.
+        (4, 12, ": number"),
+        (4, 19, ": bool"),
+        (4, 44, ": number"),
     ];
     assert_eq!(
         hints,

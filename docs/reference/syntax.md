@@ -393,7 +393,8 @@ and for the return expression.  A step may have a list or block pattern in place
 of its name (`[a, b]: action`), which binds a name for each part of the
 result.  With an explicit `.expr`, the return expression may be any single
 element: a name (`.r`), a parenthesised expression (`.(x + y)`), a list, or
-a block.  With implicit return, bound names (excluding `_`) are collected into a return block automatically.
+a block.  With implicit return, bound names (excluding `_`) are collected into
+a return block automatically.
 
 **Example — identity monad (bracket pair, explicit return):**
 
