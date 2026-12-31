@@ -106,6 +106,27 @@ a: 1
     assert_eq!(warnings, []);
 }
 
+/// The outermost layer of metadata with an `export` decides, as it does for a
+/// value that can be written out (eu-xind0.25).
+#[test]
+fn every_layer_of_metadata_can_leave_a_field_out() {
+    let program = r#"` "Documentation"
+hidden: io.return(1) // { export: :suppress }
+shown: io.return(1) // { export: :suppress } // { export: :normal } // { x: 1 }
+symbol: io.return(1) // { export: :suppress } // :other
+a: 1
+"#;
+    let (stdout, warnings) = rendered("f.eu", program, &[]);
+    assert_eq!(stdout, "---\na: 1\n");
+    assert_eq!(
+        warnings,
+        [
+            unperformed("shown", "f.eu:3:8"),
+            unperformed("symbol", "f.eu:4:9")
+        ]
+    );
+}
+
 #[test]
 fn an_action_that_the_program_gives_is_performed() {
     let program = "{ :io r: io.return({ a: 1 b: io.return(2) }) }.(r)\n";

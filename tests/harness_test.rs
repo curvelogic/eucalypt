@@ -3595,6 +3595,20 @@ pub fn test_228_meta_body_memoisation() {
     run_test(&opts(file));
 }
 
+/// Output looks through the layers of a value's metadata without calculating
+/// the value again for each look (eu-xind0.25).
+#[test]
+pub fn test_228_layered_metadata_output() {
+    let file = "228_meta_body_memoisation.eu";
+    let plain = ticks_for_binding(file, "plain-item");
+    let layered = ticks_for_binding(file, "layered-item");
+    assert!(
+        layered <= plain * 3 / 2,
+        "output of a value under three layers of metadata cost {layered} ticks \
+         against {plain} with none: it is calculated more than once"
+    );
+}
+
 /// String interpolation lexing: close braces after an interpolation
 /// (eu-uhd7d) and whitespace inside one (eu-oaz72.3).
 #[test]

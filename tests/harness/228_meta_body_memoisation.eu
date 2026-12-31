@@ -69,6 +69,12 @@ t5: (x1 meta).doc = "a documented binding"
 layered(n, x): (n = 0) then(x, layered(n - 1, x // { k: n }))
 t6: (layered(60, 1) meta) = { k: 1 }
 
+` "written out by test_228_layered_metadata_output, which compares the ticks they take (eu-xind0.25)"
+plain-item: [x-plain]
+layered-item: [x-layered]
+` "a doc string over two more layers"
+x-layered: slow(size) // { a: 1 } // { b: 2 }
+
 ` { target: :main
     doc: "eu-bc34x regression: a metadata-annotated binding's RHS must memoise once and be shared across every reader, and its metadata must still be readable afterwards" }
 main: {
