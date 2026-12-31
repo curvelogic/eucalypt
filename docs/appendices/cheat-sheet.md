@@ -584,6 +584,8 @@ See the [Dicts guide](../guide/dicts.md).
 | `arr.to-nested(a)` | Nested lists, one level per axis (a matrix gives its rows) |
 | `arr.eye(n)` | `n` × `n` identity matrix |
 | `a arr.get(coords)` | Element at coordinate list `coords` |
+| `a arr.get-or(coords, default)` | Element at `coords`, or `default` when it is out of bounds |
+| `a arr.in-bounds?(coords)` | Is `coords` inside `a`? False for the wrong number of coordinates |
 | `a arr.set(coords, val)` | New array with element at `coords` set to `val` |
 | `arr.shape(a)` | Shape as list of integers |
 | `a arr.dim(axis)` | Length along `axis`, as a `number` |

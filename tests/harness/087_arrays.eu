@@ -36,6 +36,46 @@ access-checks: {
   ]
 }
 
+` { doc: "arr.in-bounds? tests a coordinate list against the shape, and arr.get-or gives a default outside it (eu-8kz2i). The array is 2 by 3, so swapped axes or a range that includes its end give a different answer. The default is evaluated only when it is given." }
+bounds-checks: {
+  ` :suppress
+  grid: arr.of[[1, 2, 3], [4, 5, 6]]
+  ` :suppress
+  scalar: arr.from-flat([], [7])
+  ` :suppress
+  empty: arr.zeros[0, 3]
+  ` :suppress
+  infinite: arr.div(1, arr.of[0, 1])
+  inside?(coords): grid arr.in-bounds?(coords)
+  read(coords): grid arr.get-or(coords, 0)
+  trues: [
+    arr.indices(grid) all(inside?),
+    grid arr.in-bounds?[1, 2],
+    (grid arr.in-bounds?[2, 0]) = false,
+    (grid arr.in-bounds?[0, 3]) = false,
+    (grid arr.in-bounds?[-1, 0]) = false,
+    (grid arr.in-bounds?[0, -1]) = false,
+    (grid arr.in-bounds?[0]) = false,
+    (grid arr.in-bounds?[0, 0, 0]) = false,
+    (grid arr.in-bounds?[]) = false,
+    scalar arr.in-bounds?[],
+    (scalar arr.in-bounds?[0]) = false,
+    (empty arr.in-bounds?[0, 0]) = false,
+    grid arr.in-bounds?[0.5, 0],
+    (arr.indices(grid) map(read)) = [1, 2, 3, 4, 5, 6],
+    (grid arr.get-or([2, 0], 9)) = 9,
+    (grid arr.get-or([0, 3], 9)) = 9,
+    (grid arr.get-or([-1, 0], 9)) = 9,
+    (grid arr.get-or([0], 9)) = 9,
+    (grid arr.get-or([0, 0, 0], 9)) = 9,
+    (grid arr.get-or([5, 5], :outside)) = :outside,
+    (scalar arr.get-or([], 9)) = 7,
+    (infinite arr.get-or([1], 9)) = 1,
+    (grid arr.get-or([0, 0], panic("default evaluated"))) = 1,
+    ((grid arr.get-or([1, 1], 0)) * 2 + 1) = 11
+  ]
+}
+
 ` "Element mutation (functional, returns new array)"
 set-checks: {
   trues: [
@@ -654,6 +694,7 @@ pass: [
   construction-checks.trues all-true?,
   type-checks.trues all-true?,
   access-checks.trues all-true?,
+  bounds-checks.trues all-true?,
   set-checks.trues all-true?,
   to-list-checks.trues all-true?,
   transform-checks.trues all-true?,

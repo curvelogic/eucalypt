@@ -9396,6 +9396,17 @@ centre: heights arr.get([1, 1]) //=> 5
 next-to-corner: heights arr.neighbours([0, 0], [[0, 1], [1, 0], [-1, 0], [0, -1]]) //=> [2, 4]
 ```
 
+`arr.get` of a position off the grid is an error. `arr.get-or` gives a
+default instead, and `arr.in-bounds?` says whether a position is on the grid:
+
+```eu
+` :suppress
+heights: arr.of[[1, 2, 3], [4, 5, 6]]
+
+off-edge: heights arr.get-or([2, 0], 0) //=> 0
+on-grid: heights arr.in-bounds?[1, 2] //=> true
+```
+
 `arr.of` builds a grid from a list of rows and `arr.to-nested` gives the
 rows back; `arr.swap` and `arr.put` exchange or replace whole rows, and
 `arr.stack` and `arr.concat` join grids (see the
@@ -11673,7 +11684,7 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Sets](sets.md) -- set operations (26 entries)
 - [Dicts](dicts.md) -- persistent ordered dictionaries (26 entries)
 - [Random Numbers](random.md) -- random number generation, monadic random: namespace (15 entries)
-- [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (54 entries)
+- [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (56 entries)
 - [Linear Algebra (experimental)](linalg.md) -- row reduction (rref) and linear systems on arr matrices (3 entries)
 - [Graph Algorithms](graphs.md) -- union-find, topological sort, Kruskal (3 entries)
 - [Bitwise Operations](bits.md) -- bitwise and, or, xor, shifts, bit counts (15 entries)
@@ -11681,7 +11692,7 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Metadata](metadata.md) -- metadata and assertion functions (14 entries)
 - [IO](io.md) -- environment, time, argument access, and monads (23 entries)
 
-*511 entries in total.* The 62 operators among them are also in the
+*513 entries in total.* The 62 operators among them are also in the
 [Operator Precedence Table](operators.md).
 
 ## Standard Libraries
@@ -12706,6 +12717,8 @@ random.int(100, stream).value  # => 44
 | `arr.to-nested(a)` | Convert array `a` to nested lists of numbers, one level of nesting per axis: a matrix becomes a list of rows. A rank-0 array gives its number. A zero-length axis gives empty lists, which lose the lengths of any axes after it. `arr.of` undoes this except for a rank-0 array (it rejects a bare number) and an array with a zero-length axis followed by other axes |
 | `arr.eye(n)` | The `n` × `n` identity matrix: ones on the diagonal, zeros elsewhere |
 | `arr.get(coords, a)` | Get element at coordinate list `coords` in array `a`. An infinite or NaN element is an error naming `arr.get`, not a number. Pipeline: `a arr.get(coords)` |
+| `arr.in-bounds?(coords, a)` | True if coordinate list `coords` names a position inside array `a`: one coordinate for each axis, each at least 0 and less than the length of its axis. A list of the wrong length is not in bounds. Only the range is checked, so a fraction such as 0.5 can be in bounds, though `arr.get` refuses it. Pipeline: `a arr.in-bounds?(coords)` |
+| `arr.get-or(coords, default, a)` | Get element at coordinate list `coords` in array `a`, or `default` if `coords` is not in bounds (see `arr.in-bounds?`). An element that is there is read as `arr.get` reads it, so an infinite or NaN one is an error. Pipeline: `a arr.get-or(coords, default)` |
 | `arr.set(coords, val, a)` | Return new array with element at `coords` set to `val`. Pipeline: `a arr.set(coords, val)` |
 | `arr.shape(a)` | Return shape of array `a` as a list of integers |
 | `arr.dim(axis, a)` | The length of array `a` along `axis` (counting from 0): for a matrix, `a arr.dim(0)` is the number of rows and `a arr.dim(1)` the number of columns. An axis the array does not have is an error. Pipeline: `a arr.dim(axis)` |
@@ -18056,6 +18069,9 @@ m: arr.of[[1, 2, 3], [4, 5, 6]]       # shape [2, 3]
 m arr.dim(0)                          # => 2
 # elements are floats (also m !! [1, 0])
 m arr.get[1, 0]                       # => 4.0
+# out of bounds, or the wrong number of coordinates: the default, not an error
+m arr.get-or([2, 0], 0)               # => 0
+m arr.in-bounds?[2, 0]                # => false
 # row 1, as a rank-1 array
 m arr.slice(0, 1) arr.to-nested       # => [4, 5, 6]
 # replace row 1 (inverse of slice)
@@ -21108,6 +21124,8 @@ See the [Dicts guide](../guide/dicts.md).
 | `arr.to-nested(a)` | Nested lists, one level per axis (a matrix gives its rows) |
 | `arr.eye(n)` | `n` × `n` identity matrix |
 | `a arr.get(coords)` | Element at coordinate list `coords` |
+| `a arr.get-or(coords, default)` | Element at `coords`, or `default` when it is out of bounds |
+| `a arr.in-bounds?(coords)` | Is `coords` inside `a`? False for the wrong number of coordinates |
 | `a arr.set(coords, val)` | New array with element at `coords` set to `val` |
 | `arr.shape(a)` | Shape as list of integers |
 | `a arr.dim(axis)` | Length along `axis`, as a `number` |
