@@ -1,5 +1,7 @@
 # Type Checking
 
+<!-- description: A short introduction to the gradual type checker: running it, what it does and does not catch, and annotating declarations -->
+
 In this chapter you will learn:
 
 - What the type checker looks for, and how to run it

@@ -1,5 +1,7 @@
 # CLI Reference
 
+<!-- description: Complete command line reference including subcommands, inputs, outputs, evaluands, targets, formatting, LSP, and debugging -->
+
 Eucalypt is available as a command line tool, `eu`, which reads inputs
 and writes outputs.
 
@@ -346,8 +348,7 @@ eu -x html -e page page.eu  # for HTML
 ```
 
 JSON is such a common case that there is a shortcut: `-j`. See
-[Export Formats](export-formats.md) for the complete list (yaml, json,
-toml, edn, text, html, eu).
+[Export Formats](export-formats.md) for the complete list.
 
 ### Output targets
 
@@ -781,6 +782,10 @@ eu dump desugared file.eu    # Dump core expression
 eu dump stg file.eu          # Dump compiled STG syntax
 eu list-targets file.eu      # List available targets
 ```
+
+[Dump Commands](../development/debugging.md#dump-commands) lists every phase,
+and [Environment Variables](../development/debugging.md#environment-variables)
+the variables that turn on further checks and traces.
 
 Use `eu --help` and `eu <subcommand> --help` for complete option lists.
 

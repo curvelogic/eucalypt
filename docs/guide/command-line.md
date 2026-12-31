@@ -1,5 +1,7 @@
 # The Command Line
 
+<!-- description: Command structure, subcommands, inputs/outputs, evaluands, targets, arguments, environment variables, formatter, and debugging -->
+
 In this chapter you will learn:
 
 - The `eu` command structure and subcommands
@@ -334,6 +336,8 @@ eu dump ast file.eu         # syntax tree
 eu dump desugared file.eu   # core expression
 eu dump stg file.eu         # compiled STG
 ```
+
+[Dump Commands](../development/debugging.md#dump-commands) lists every phase.
 
 ### Explaining Execution
 

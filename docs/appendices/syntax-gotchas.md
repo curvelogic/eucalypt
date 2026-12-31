@@ -1,5 +1,7 @@
 # Syntax Gotchas
 
+<!-- description: Common pitfalls including operator precedence issues, absence of lambda syntax, and single-quote identifier behaviour -->
+
 This document records unintuitive consequences of Eucalypt's syntax
 design decisions that can lead to subtle bugs or confusion.
 

@@ -1,5 +1,7 @@
 # Date, Time, and Random Numbers
 
+<!-- description: ZDT literals, parsing/formatting dates, date arithmetic, the random stream, `{ :random ... }` blocks, and seeds -->
+
 ## Zoned Date-Time (ZDT) Values
 
 Eucalypt has native support for date-time values through the ZDT

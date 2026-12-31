@@ -2,8 +2,6 @@
 
 > Eucalypt is a tool and a functional language for generating, templating,
 > rendering and processing structured data formats like YAML, JSON and TOML.
-> It reads YAML, JSON, JSON Lines, TOML, EDN, XML, CSV and plain text,
-> and exports YAML, JSON, TOML, EDN or plain text.
 
 Eucalypt is written in Rust and distributed as a single binary (`eu`).
 It features a concise native syntax for defining data, functions and
@@ -61,32 +59,45 @@ evaluation and purely functional semantics.
 
 - [Language Syntax Reference](https://eucalypt.curvelogic.info/docs/reference/syntax/): Complete syntax reference for the block DSL and expression DSL, including primitives, declarations, operators, and anaphora
 - [Operators and Identifiers](https://eucalypt.curvelogic.info/docs/reference/operators-and-identifiers/): Normal and operator identifiers, scope rules, single-quote identifiers, and prefix operators
-- [Prelude Reference](https://eucalypt.curvelogic.info/docs/reference/prelude/): Index of all 370 prelude functions across 11 categories
-- [Operator Precedence Table](https://eucalypt.curvelogic.info/docs/reference/prelude/operators/): Every operator of the prelude with its precedence, associativity and description, and the named precedence levels
-- [Lists](https://eucalypt.curvelogic.info/docs/reference/prelude/lists/): 91 list functions including construction, transformation, combining, splitting, folding, predicates, and sorting
-- [Blocks](https://eucalypt.curvelogic.info/docs/reference/prelude/blocks/): 66 block functions including construction, merging, lookup, transformation, alteration, and deep find/query
-- [Strings](https://eucalypt.curvelogic.info/docs/reference/prelude/strings/): 36 string functions including splitting, joining, regex, case conversion, base64, and SHA-256
-- [Numbers and Arithmetic](https://eucalypt.curvelogic.info/docs/reference/prelude/numbers/): 30 numeric functions including inc/dec, predicates, parsing, rounding, and min/max
-- [Booleans and Comparison](https://eucalypt.curvelogic.info/docs/reference/prelude/booleans/): 13 entries including true/false/null, if/then/when, panic/assert, and boolean logic operators
-- [Combinators](https://eucalypt.curvelogic.info/docs/reference/prelude/combinators/): 14 combinators including identity, const, compose, flip, apply, curry, uncurry, and cond
-- [Calendar](https://eucalypt.curvelogic.info/docs/reference/prelude/calendar/): 8 date-time functions for creating, parsing, formatting, and decomposing ZDT values
-- [Sets](https://eucalypt.curvelogic.info/docs/reference/prelude/sets/): 21 set operations including from-list, to-list, add, remove, contains, union, intersect, diff and subset?, with the operators ∪, ∩, ∖, ⊆ and ⊇
-- [Random Numbers](https://eucalypt.curvelogic.info/docs/reference/prelude/random/): 15 entries in the monadic random namespace — stream, int, float, choice, shuffle, sample, and derived combinators
-- [Metadata](https://eucalypt.curvelogic.info/docs/reference/prelude/metadata/): 5 metadata functions — with-meta, meta, raw-meta, without-meta, and merge-meta
-- [IO](https://eucalypt.curvelogic.info/docs/reference/prelude/io/): 80 IO bindings including io.env, io.args, io.random, eu.build, and eu.requires
+- [Prelude Reference](https://eucalypt.curvelogic.info/docs/reference/prelude/): The pages of the prelude reference, and the libraries that ship with eucalypt
+- [Operator Precedence Table](https://eucalypt.curvelogic.info/docs/reference/prelude/operators/): Every operator in the prelude, with its precedence and how it groups
+- [Lists](https://eucalypt.curvelogic.info/docs/reference/prelude/lists/): list construction, transformation, folding, sorting
+- [Blocks](https://eucalypt.curvelogic.info/docs/reference/prelude/blocks/): block construction, access, merging, transformation
+- [Strings](https://eucalypt.curvelogic.info/docs/reference/prelude/strings/): string manipulation, regex, formatting, serialisation
+- [Numbers and Arithmetic](https://eucalypt.curvelogic.info/docs/reference/prelude/numbers/): numeric operations and predicates
+- [Booleans and Comparison](https://eucalypt.curvelogic.info/docs/reference/prelude/booleans/): boolean logic, comparison operators, errors and debugging
+- [Combinators](https://eucalypt.curvelogic.info/docs/reference/prelude/combinators/): function composition, application, utilities
+- [Calendar](https://eucalypt.curvelogic.info/docs/reference/prelude/calendar/): date and time functions
+- [Sets](https://eucalypt.curvelogic.info/docs/reference/prelude/sets/): set operations
+- [Dicts](https://eucalypt.curvelogic.info/docs/reference/prelude/dicts/): persistent ordered dictionaries
+- [Random Numbers](https://eucalypt.curvelogic.info/docs/reference/prelude/random/): random number generation, monadic random: namespace
+- [Vecs and Arrays](https://eucalypt.curvelogic.info/docs/reference/prelude/arrays/): vecs (O(1) indexed access) and n-dimensional arrays
+- [Linear Algebra (experimental)](https://eucalypt.curvelogic.info/docs/reference/prelude/linalg/): row reduction (rref) and linear systems on arr matrices
+- [Graph Algorithms](https://eucalypt.curvelogic.info/docs/reference/prelude/graphs/): union-find, topological sort, Kruskal
+- [Bitwise Operations](https://eucalypt.curvelogic.info/docs/reference/prelude/bits/): bitwise and, or, xor, shifts, bit counts
+- [Process Parallelism](https://eucalypt.curvelogic.info/docs/reference/prelude/parallel/): experimental par-* combinators
+- [Metadata](https://eucalypt.curvelogic.info/docs/reference/prelude/metadata/): metadata and assertion functions
+- [IO](https://eucalypt.curvelogic.info/docs/reference/prelude/io/): environment, time, argument access, and monads
 - [Type Checking Reference](https://eucalypt.curvelogic.info/docs/reference/type-checking/): The whole type language, and how the checker treats operators, IO, monadic blocks, lenses, aliases, narrowing and runtime type reflection
 - [CLI Reference](https://eucalypt.curvelogic.info/docs/reference/cli/): Complete command line reference including subcommands, inputs, outputs, evaluands, targets, formatting, LSP, and debugging
 - [Import Formats](https://eucalypt.curvelogic.info/docs/reference/import-formats/): Import scopes, simple and git imports, YAML features (anchors, merge keys, timestamps), and streaming imports
-- [Export Formats](https://eucalypt.curvelogic.info/docs/reference/export-formats/): Supported export formats (YAML, JSON, TOML, EDN, text) and output options
-- [Error Messages Guide](https://eucalypt.curvelogic.info/docs/reference/error-messages/): Guide to understanding eucalypt error messages (under construction)
+- [Export Formats](https://eucalypt.curvelogic.info/docs/reference/export-formats/): The output formats and the flag for each, how each one writes values, and what each cannot hold
+- [Error Messages Guide](https://eucalypt.curvelogic.info/docs/reference/error-messages/): How to read a diagnostic, the common errors with their causes and fixes, and error output as JSON
+- [Error Codes](https://eucalypt.curvelogic.info/docs/reference/error-codes/): The stable error codes such as `EU-EVAL-TYPE`: what each means, an example, and how to fix it
+- [Agent Reference](https://eucalypt.curvelogic.info/docs/reference/agent-reference/): Dense reference for AI coding agents: syntax, prelude functions, pipeline patterns, and common pitfalls
 
 ## Understanding Eucalypt
 
 - [Design Philosophy](https://eucalypt.curvelogic.info/docs/understanding/philosophy/): Rationale for crypticality, operator-heavy design, catenation, cohabitation of code and data, and simplicity
 - [Lazy Evaluation](https://eucalypt.curvelogic.info/docs/understanding/lazy-evaluation/): How lazy evaluation works in eucalypt and its consequences
+- [Architecture](https://eucalypt.curvelogic.info/docs/architecture/): How eucalypt is built: the steps from source text to output, and where each is in the source
+- [Eucalypt Style](https://eucalypt.curvelogic.info/docs/eucalypt-style/): Idiomatic style: pipelines over nested calls, `then` over `if`, documentation metadata, and naming
 
-## Optional
+## FAQ
 
 - [Frequently Asked Questions](https://eucalypt.curvelogic.info/docs/faq/): Common questions about installation, format conversion, functions, catenation, anaphora, block merging, data processing, and more
+
+## Appendices
+
 - [Syntax Cheat Sheet](https://eucalypt.curvelogic.info/docs/appendices/cheat-sheet/): Dense single-page reference covering all syntax forms, operators, common patterns, and key prelude functions
 - [Syntax Gotchas](https://eucalypt.curvelogic.info/docs/appendices/syntax-gotchas/): Common pitfalls including operator precedence issues, absence of lambda syntax, and single-quote identifier behaviour

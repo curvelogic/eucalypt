@@ -1,5 +1,7 @@
 # Blocks and Declarations
 
+<!-- description: Blocks, property/function/operator declarations, units, comments, metadata annotations, scope, and visibility -->
+
 In this chapter you will learn:
 
 - What blocks are and how they relate to structured data formats

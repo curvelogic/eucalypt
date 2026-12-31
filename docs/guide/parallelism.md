@@ -1,5 +1,7 @@
 # Parallel Evaluation
 
+<!-- description: Experimental: `par-map` and related functions, which share work between processes on macOS and Linux -->
+
 > **HIGHLY EXPERIMENTAL.** This feature is new, and its semantics may change
 > without notice in a future release.
 >

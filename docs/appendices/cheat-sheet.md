@@ -1,5 +1,7 @@
 # Syntax Cheat Sheet
 
+<!-- description: Dense single-page reference covering all syntax forms, operators, common patterns, and key prelude functions -->
+
 A dense single-page reference covering all syntax forms, operators,
 common patterns, and key prelude functions.
 

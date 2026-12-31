@@ -1,5 +1,7 @@
 # Lazy Evaluation
 
+<!-- description: How lazy evaluation works in eucalypt and its consequences -->
+
 *This chapter is under construction.*
 
 Eucalypt uses lazy evaluation, meaning expressions are only evaluated
