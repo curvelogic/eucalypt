@@ -1,0 +1,517 @@
+name: Nightly checks and release builds
+
+# The checks that are too slow for every pull request, and the four release
+# builds. See docs/development/nightly-and-releases.md.
+#
+# Every night it checks the head of master, and leaves releases alone. Run it by
+# hand to check any commit, or with `draft-release` to make the draft release
+# once every check has passed.
+
+on:
+  schedule:
+    - cron: '43 1 * * *'
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 'SHA or tag to check (default: the head of the branch chosen above)'
+        required: false
+        type: string
+      draft-release:
+        description: 'Make the draft release from this commit if every check passes'
+        required: false
+        type: boolean
+        default: false
+
+# Read-only by default. prepare-release declares its own contents: write,
+# which is the only write any job here needs.
+permissions:
+  contents: read
+
+# Two runs that make a draft would overwrite each other's files, so they queue.
+concurrency:
+  group: nightly-${{ inputs.draft-release && 'release' || github.run_id }}
+  cancel-in-progress: false
+
+# No job here may use a cache. A run from master can check a commit that has
+# not merged, and whatever its build left in master's cache would reach the
+# next release.
+jobs:
+  commit:
+    # Resolved once, so that a push while the run is going cannot make two jobs
+    # check different commits.
+    name: Choose the commit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # to look up CI's result for the commit
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+      build-number: ${{ steps.commit.outputs.build-number }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Resolve the commit
+        id: commit
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          if ! sha=$(git rev-parse --verify --quiet --end-of-options "${COMMIT:-HEAD}^{commit}"); then
+            echo "::error::'$COMMIT' is not a commit in this repository."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          # The N in a release's version, X.Y.Z+N. The release builds used to
+          # run in build-rust.yaml, whose run numbers were below 5000: the
+          # offset keeps N rising.
+          echo "build-number=$((GITHUB_RUN_NUMBER + 10000))" >> "$GITHUB_OUTPUT"
+          echo "Checking $sha" >> "$GITHUB_STEP_SUMMARY"
+      # A release needs the checks that run on every push to master as well as
+      # the ones here.
+      - name: Check that the commit can be released
+        if: inputs.draft-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/master ]; then
+            echo "::error::Run this workflow from master to make a draft release, not from $GITHUB_REF."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$SHA" origin/master; then
+            echo "::error::$SHA is not on master."
+            exit 1
+          fi
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build-rust.yaml/runs?head_sha=$SHA&branch=master&event=push" \
+            --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
+          if [ "$passed" -eq 0 ]; then
+            echo "::error::build-rust.yaml has not passed on master for $SHA. Wait for it to finish, or choose another commit."
+            exit 1
+          fi
+
+  test-gc-verified:
+    name: GC-verified harness (x86-64)
+    needs: commit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - name: Build release binary
+        run: cargo build --release
+      - name: Run harness under GC verification
+        run: ./target/release/eu test --allow-io tests/harness
+        env:
+          EU_GC_VERIFY: "2"
+          EU_GC_STRESS: "1"
+          EU_GC_POISON: "1"
+          # Also collect at every 7th point where a `Rooted` built-in may be
+          # collected (docs/development/debugging.md). Every one is too slow
+          # for the whole harness: raise this if the job grows by 5 minutes.
+          EU_GC_INTRINSIC_COLLECT: "7"
+
+  asan:
+    name: AddressSanitizer
+    needs: commit
+    runs-on: ubuntu-latest
+    env:
+      # Dated, so that a new toolchain cannot fail the run.
+      ASAN_TOOLCHAIN: nightly-2026-12-27
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.ASAN_TOOLCHAIN }}
+          components: rust-src
+      - name: Build with ASAN
+        run: RUSTFLAGS="-Zsanitizer=address" cargo "+$ASAN_TOOLCHAIN" build --release --target x86_64-unknown-linux-gnu -Zbuild-std
+      - name: Run harness with ASAN
+        run: ASAN_OPTIONS=detect_leaks=0 ./target/x86_64-unknown-linux-gnu/release/eu test --allow-io tests/harness
+        env:
+          EU_GC_STRESS: "1"
+
+  test-aarch64-sequential:
+    name: Sequential harness (aarch64 release)
+    needs: commit
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - name: Build release binary
+        run: cargo build --release
+      - name: Run sequential harness with release binary (GC stress)
+        run: target/release/eu test --allow-io tests/harness
+        env:
+          EU_GC_STRESS: "1"
+
+  test-byte-dispatch-baseline:
+    name: Byte-dispatch harness (soak baseline)
+    needs: commit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - name: Build release binary
+        run: cargo build --release
+      # Pre-decoded dispatch is the default within the bytecode engine as of
+      # Phase 2 (eu-vcr8); the standard `test` job exercises it. The
+      # byte-dispatch path is retained for the soak period ahead of Phase 3
+      # deletion (eu-1hcw), so run the full harness on it too (behind
+      # EU_PREDECODE=0) to keep it from silently rotting before deletion.
+      - name: Run harness on byte-dispatch path
+        run: ./target/release/eu test --allow-io tests/harness
+        env:
+          EU_PREDECODE: "0"
+
+  test-byte-dispatch-blob:
+    # The blob-mode half of the byte-dispatch soak (eu-oaz72.102). The job
+    # above runs with no `lib/prelude.blob` (it is gitignored), so the
+    # byte-dispatch side of a blob-only fix — e.g. LookupLit's Update of a
+    # Global thunk (PR #1184) — was exercised by no CI job. This one builds
+    # the blob first, as released binaries do, and runs the same harness.
+    name: Byte-dispatch + blob harness (soak baseline)
+    needs: commit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - name: Generate prelude blob
+        run: cargo run --package xtask -- prelude-compile
+      - name: Build release binary
+        run: cargo build --release
+      - name: Run harness on byte-dispatch + blob path
+        run: ./target/release/eu test --allow-io tests/harness
+        env:
+          EU_PREDECODE: "0"
+
+  release-candidate-linux:
+    name: Release Linux x86_64
+    needs: commit
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - name: build and install temporary eu
+        run: cargo install --locked --path . --target-dir /tmp/eu-install
+      - name: prepare build files for new version
+        run: |
+          export EU_TARGET_TRIPLE="x86_64-unknown-linux-gnu"
+          export EU_RUSTC_VERSION="$(rustc --version | awk '{print $2}')"
+
+          # The commit checked out, which need not be the one this run started from.
+          export GITHUB_SHA="${{ needs.commit.outputs.sha }}"
+          export GITHUB_RUN_NUMBER="${{ needs.commit.outputs.build-number }}"
+
+          eu build.eu -t build-meta > build-meta.yaml.new
+          mv -f build-meta.yaml.new build-meta.yaml
+
+          cargo run --locked --package xtask -- prelude-compile
+
+          echo "TAG_NAME=$(eu build.eu -t version)" >> $GITHUB_ENV
+      - name: Build release
+        run: cargo build --locked --all --release
+      - run: |
+          strip target/release/eu
+          mv target/release/eu target/release/eu_amd64
+      - name: run final test with release binary
+        run: |
+          target/release/eu_amd64 version
+          target/release/eu_amd64 test --allow-io tests/harness
+      - name: Upload binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eu_amd64
+          path: target/release/eu_amd64
+
+  release-candidate-macos:
+    name: Release MacOS
+    needs: commit
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - name: Build and install temporary eu
+        run: cargo install --locked --path . --target-dir /tmp/eu-install
+      - name: Prepare build files for new version
+        run: |
+          export EU_TARGET_TRIPLE="aarch64-apple-darwin"
+          export EU_RUSTC_VERSION="$(rustc --version | awk '{print $2}')"
+
+          # The commit checked out, which need not be the one this run started from.
+          export GITHUB_SHA="${{ needs.commit.outputs.sha }}"
+          export GITHUB_RUN_NUMBER="${{ needs.commit.outputs.build-number }}"
+
+          eu build.eu -t build-meta > build-meta.yaml.new
+          mv -f build-meta.yaml.new build-meta.yaml
+
+          cargo run --locked --package xtask -- prelude-compile
+
+          echo "TAG_NAME=$(eu build.eu -t version)" >> $GITHUB_ENV
+      - name: Build release
+        run: cargo build --locked --all --release
+      - run: |
+          strip target/release/eu
+          mv target/release/eu target/release/eu_darwin
+      - name: Run final test with release binary
+        run: |
+          target/release/eu_darwin version
+          target/release/eu_darwin test --allow-io tests/harness
+      - name: Upload binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eu_darwin
+          path: target/release/eu_darwin
+
+  release-candidate-linux-arm:
+    name: Release Linux aarch64
+    needs: commit
+    runs-on: ubuntu-22.04-arm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - name: Build and install temporary eu
+        run: cargo install --locked --path . --target-dir /tmp/eu-install
+      - name: Prepare build files for new version
+        run: |
+          export EU_TARGET_TRIPLE="aarch64-unknown-linux-gnu"
+          export EU_RUSTC_VERSION="$(rustc --version | awk '{print $2}')"
+
+          # The commit checked out, which need not be the one this run started from.
+          export GITHUB_SHA="${{ needs.commit.outputs.sha }}"
+          export GITHUB_RUN_NUMBER="${{ needs.commit.outputs.build-number }}"
+
+          eu build.eu -t build-meta > build-meta.yaml.new
+          mv -f build-meta.yaml.new build-meta.yaml
+
+          cargo run --locked --package xtask -- prelude-compile
+
+          echo "TAG_NAME=$(eu build.eu -t version)" >> $GITHUB_ENV
+      - name: Build release
+        run: cargo build --locked --all --release
+      - run: |
+          strip target/release/eu
+          mv target/release/eu target/release/eu_aarch64
+      - name: Run final test with release binary
+        run: |
+          target/release/eu_aarch64 version
+          target/release/eu_aarch64 test --allow-io tests/harness
+      - name: Upload binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eu_aarch64
+          path: target/release/eu_aarch64
+
+  release-candidate-windows:
+    name: Release Windows
+    needs: commit
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - name: Build and install temporary eu
+        run: cargo install --locked --path . --target-dir C:\eu-install
+      - name: Prepare build files for new version
+        shell: pwsh
+        run: |
+          $env:EU_TARGET_TRIPLE = "x86_64-pc-windows-msvc"
+          $rustcVersion = (rustc --version) -replace 'rustc (\S+).*', '$1'
+          $env:EU_RUSTC_VERSION = $rustcVersion
+          # The commit checked out, which need not be the one this run started from.
+          $env:GITHUB_SHA = "${{ needs.commit.outputs.sha }}"
+          $env:GITHUB_RUN_NUMBER = "${{ needs.commit.outputs.build-number }}"
+          eu build.eu -t build-meta > build-meta.yaml.new
+          Move-Item -Force build-meta.yaml.new build-meta.yaml
+          cargo run --locked --package xtask -- prelude-compile
+          $tag = eu build.eu -t version
+          echo "TAG_NAME=$tag" >> $env:GITHUB_ENV
+      - name: Build release
+        run: cargo build --locked --all --release
+      - name: Rename binary
+        run: |
+          copy target\release\eu.exe target\release\eu_windows_amd64.exe
+      - name: Run final test with release binary
+        run: |
+          target\release\eu_windows_amd64.exe version
+          target\release\eu_windows_amd64.exe test --allow-io tests/harness
+      - name: Upload binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eu_windows_amd64.exe
+          path: target/release/eu_windows_amd64.exe
+
+  prepare-release:
+    runs-on: ubuntu-latest
+    # Needed by softprops/action-gh-release to create or update the draft
+    # release; job-scoped so no other job gains write access.
+    permissions:
+      contents: write
+    if: inputs.draft-release
+    needs:
+      - commit
+      - test-gc-verified
+      - asan
+      - test-aarch64-sequential
+      - test-byte-dispatch-baseline
+      - test-byte-dispatch-blob
+      - release-candidate-linux
+      - release-candidate-linux-arm
+      - release-candidate-macos
+      - release-candidate-windows
+    steps:
+
+      # Checked out into a subdirectory to source the licence texts that ship
+      # inside each release tarball and the release notes; keeping it out of
+      # the workspace root avoids any collision with the downloaded artefacts
+      # below.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: repo
+          ref: ${{ needs.commit.outputs.sha }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: eu_darwin
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: eu_amd64
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: eu_aarch64
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: eu_windows_amd64.exe
+
+      # download-artifact does not preserve file modes, so the binaries
+      # arrive as 0644; `install -m 0755` restores the executable bit before
+      # each one is tarred.
+      - name: Prepare release packages
+        run: |
+          mkdir eucalypt-x86_64-linux
+          install -m 0755 eu_amd64 eucalypt-x86_64-linux/eu
+          cp repo/LICENSE repo/LICENSE-MIT repo/LICENSE-APACHE eucalypt-x86_64-linux/
+          tar -cvzf eucalypt-x86_64-linux.tgz eucalypt-x86_64-linux
+
+          mkdir eucalypt-aarch64-linux
+          install -m 0755 eu_aarch64 eucalypt-aarch64-linux/eu
+          cp repo/LICENSE repo/LICENSE-MIT repo/LICENSE-APACHE eucalypt-aarch64-linux/
+          tar -cvzf eucalypt-aarch64-linux.tgz eucalypt-aarch64-linux
+
+          mkdir eucalypt-aarch64-osx
+          install -m 0755 eu_darwin eucalypt-aarch64-osx/eu
+          cp repo/LICENSE repo/LICENSE-MIT repo/LICENSE-APACHE eucalypt-aarch64-osx/
+          tar -cvzf eucalypt-aarch64-osx.tgz eucalypt-aarch64-osx
+
+      - name: Check eu is executable in each tarball
+        run: |
+          # Globbed, so a tarball added to the packaging step is checked too.
+          for tgz in eucalypt-*.tgz; do
+            t="${tgz%.tgz}"
+            mode=$(tar -tvzf "$tgz" "$t/eu" | awk '{print $1}')
+            echo "$t.tgz: $t/eu $mode"
+            if [ "$mode" != "-rwxr-xr-x" ]; then
+              echo "::error::$t/eu in $t.tgz has mode $mode, expected -rwxr-xr-x"
+              exit 1
+            fi
+          done
+
+      - name: Generate SHA256SUMS
+        run: |
+          sha256sum *.tgz eu_windows_amd64.exe > SHA256SUMS
+
+      - name: Query binary for version number
+        run: |
+          chmod +x eu_amd64
+          FULL_VERSION=$(./eu_amd64 -e eu.build.version -x text)
+          # Strip +build metadata for the release tag (semver build metadata
+          # is not suitable for GitHub release tags — '+' breaks download URLs
+          # and build numbers don't distinguish semantic versions).
+          RELEASE_TAG="${FULL_VERSION%%+*}"
+          echo "RELEASE_VERSION=$FULL_VERSION" >> $GITHUB_ENV
+          echo "RELEASE_TAG=$RELEASE_TAG" >> $GITHUB_ENV
+
+      # The draft's body is the short notes the release PR adds as
+      # docs/release-notes/<version>.md. A missing or blank file fails the
+      # job rather than falling back to other text.
+      - name: Check release notes exist
+        run: |
+          NOTES="repo/docs/release-notes/$RELEASE_TAG.md"
+          if [ ! -f "$NOTES" ] || ! grep -q '[^[:space:]]' "$NOTES"; then
+            echo "::error::$NOTES is missing or empty: the release PR must add release notes for $RELEASE_TAG"
+            exit 1
+          fi
+          echo "RELEASE_NOTES=$NOTES" >> $GITHUB_ENV
+
+      # The API finds a published release by its tag, but not a draft, so an
+      # earlier draft is updated below.
+      - name: Check the version is not published already
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")
+          case "$code" in
+            404) echo "$RELEASE_TAG is not published." ;;
+            200)
+              echo "::error::$RELEASE_TAG is already published: nothing was changed. The release PR must raise the version."
+              exit 1 ;;
+            *)
+              echo "::error::could not tell whether $RELEASE_TAG is published (HTTP $code)."
+              exit 1 ;;
+          esac
+
+      - name: Create release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          # Pin the tag to the commit this run built, not whatever master is
+          # when the draft is published.
+          target_commitish: ${{ needs.commit.outputs.sha }}
+          draft: true
+          prerelease: false
+          body_path: ${{ env.RELEASE_NOTES }}
+          files: |
+            eucalypt-x86_64-linux.tgz
+            eucalypt-aarch64-linux.tgz
+            eucalypt-aarch64-osx.tgz
+            eu_windows_amd64.exe
+            SHA256SUMS
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

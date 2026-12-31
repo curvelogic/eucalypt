@@ -1,7 +1,7 @@
 name: Homebrew bump
 
 # When a release is PUBLISHED (the owner publishing the draft staged by the
-# prepare-release job in build-rust.yaml), regenerate Formula/eucalypt.rb from
+# prepare-release job in nightly.yaml), regenerate Formula/eucalypt.rb from
 # the release's SHA256SUMS asset and open a PR against curvelogic/homebrew-tap.
 # A PR, not a direct commit, so the tap change stays human-visible and
 # revertable.

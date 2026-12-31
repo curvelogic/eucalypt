@@ -14,8 +14,8 @@ concurrency:
   group: ${{ github.ref == 'refs/heads/master' && format('{0}-{1}', github.workflow, github.sha) || format('{0}-{1}', github.workflow, github.ref) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
-# Read-only by default. prepare-release declares its own contents: write,
-# which is the only write any job here needs.
+# The memory checks, the byte-dispatch jobs and the release builds are in
+# nightly.yaml.
 permissions:
   contents: read
 
@@ -89,6 +89,12 @@ jobs:
         os: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/integration/')) && fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     env:
+      # Unoptimised, the tests take four to five times as long. Debug
+      # assertions and overflow checks stay on at this level. Leaving out
+      # debug information cuts the build by a quarter; a panic still gives
+      # its file and line.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
       # gate_liveness's `prelude_blob_is_present_when_demanded` turns this into
       # a runtime assertion that `cfg(prelude_blob_ok)` is actually set, so a
       # blob that silently failed to reach the build is a red job rather than
@@ -112,8 +118,9 @@ jobs:
       - name: Run tests
         run: cargo test
       - name: Run lib unit tests under GC stress (eu-swbz)
-        # The other EU_GC_STRESS jobs in this workflow (test-gc-verified,
-        # test-aarch64-sequential, asan) all run `eu test tests/harness` —
+        # The other EU_GC_STRESS jobs (test-gc-verified,
+        # test-aarch64-sequential and asan, in nightly.yaml) all run
+        # `eu test tests/harness` —
         # none of them exercise `cargo test --lib`, so GC-internal unit tests
         # (eval::memory::{collect,heap}::tests::*) were never gated under this
         # flag. `cargo test --lib` alone is cheap (~3s locally), so this is a
@@ -138,6 +145,13 @@ jobs:
     # as eu-gua64 (2^N inlining, linear under a blob) can be seen at all.
     name: Test Suite (source-prelude fallback, no blob)
     runs-on: ubuntu-latest
+    env:
+      # Unoptimised, the tests take four to five times as long. Debug
+      # assertions and overflow checks stay on at this level. Leaving out
+      # debug information cuts the build by a quarter; a panic still gives
+      # its file and line.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -160,7 +174,6 @@ jobs:
       - name: Run tests
         run: cargo test
 
-
   docs-freshness:
     name: Prelude docs freshness
     runs-on: ubuntu-latest
@@ -182,27 +195,6 @@ jobs:
             echo "Prelude docs are stale. Run: eu doc --prelude --output-dir docs/reference/prelude/"
             exit 1
           }
-
-  test-gc-verified:
-    name: GC-verified harness (x86-64)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-      - name: Build release binary
-        run: cargo build --release
-      - name: Run harness under GC verification
-        run: ./target/release/eu test --allow-io tests/harness
-        env:
-          EU_GC_VERIFY: "2"
-          EU_GC_STRESS: "1"
-          EU_GC_POISON: "1"
-          # Also collect at every 7th point where a `Rooted` built-in may be
-          # collected (docs/development/debugging.md). Every one is too slow
-          # for the whole harness: raise this if the job grows by 5 minutes.
-          EU_GC_INTRINSIC_COLLECT: "7"
 
   test-bytecode-blob:
     name: Bytecode + blob harness
@@ -260,6 +252,12 @@ jobs:
     name: Blob-mode cargo tests (all mode-sensitive targets)
     runs-on: ubuntu-latest
     env:
+      # Unoptimised, the tests take four to five times as long. Debug
+      # assertions and overflow checks stay on at this level. Leaving out
+      # debug information cuts the build by a quarter; a panic still gives
+      # its file and line.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
       # gate_liveness's `prelude_blob_is_present_when_demanded` turns this into
       # a runtime assertion that `cfg(prelude_blob_ok)` is actually set. Without
       # it, a `prelude-compile` step that silently failed to take effect (the
@@ -398,6 +396,13 @@ jobs:
   test-pp-parallelism:
     name: Process-parallelism (Linux, both dispatch configs)
     runs-on: ubuntu-latest
+    env:
+      # Unoptimised, the tests take four to five times as long. Debug
+      # assertions and overflow checks stay on at this level. Leaving out
+      # debug information cuts the build by a quarter; a panic still gives
+      # its file and line.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
@@ -436,88 +441,6 @@ jobs:
         env:
           EU_GC_VERIFY: "2"
 
-  test-byte-dispatch-baseline:
-    name: Byte-dispatch harness (soak baseline)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-      - name: Build release binary
-        run: cargo build --release
-      # Pre-decoded dispatch is the default within the bytecode engine as of
-      # Phase 2 (eu-vcr8); the standard `test` job exercises it. The
-      # byte-dispatch path is retained for the soak period ahead of Phase 3
-      # deletion (eu-1hcw), so run the full harness on it too (behind
-      # EU_PREDECODE=0) to keep it from silently rotting before deletion.
-      - name: Run harness on byte-dispatch path
-        run: ./target/release/eu test --allow-io tests/harness
-        env:
-          EU_PREDECODE: "0"
-
-  test-byte-dispatch-blob:
-    # The blob-mode half of the byte-dispatch soak (eu-oaz72.102). The job
-    # above runs with no `lib/prelude.blob` (it is gitignored), so the
-    # byte-dispatch side of a blob-only fix — e.g. LookupLit's Update of a
-    # Global thunk (PR #1184) — was exercised by no CI job. This one builds
-    # the blob first, as released binaries do, and runs the same harness.
-    name: Byte-dispatch + blob harness (soak baseline)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-      - name: Generate prelude blob
-        run: cargo run --package xtask -- prelude-compile
-      - name: Build release binary
-        run: cargo build --release
-      - name: Run harness on byte-dispatch + blob path
-        run: ./target/release/eu test --allow-io tests/harness
-        env:
-          EU_PREDECODE: "0"
-
-  test-aarch64-sequential:
-    name: Sequential harness (aarch64 release)
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: aarch64-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            aarch64-cargo-registry-
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-      - name: Build release binary
-        run: cargo build --release
-      - name: Run sequential harness with release binary (GC stress)
-        run: target/release/eu test --allow-io tests/harness
-        env:
-          EU_GC_STRESS: "1"
-
-  asan:
-    name: AddressSanitizer
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: nightly
-          components: rust-src
-      - name: Build with ASAN
-        run: RUSTFLAGS="-Zsanitizer=address" cargo +nightly build --release --target x86_64-unknown-linux-gnu -Zbuild-std
-      - name: Run harness with ASAN
-        run: ASAN_OPTIONS=detect_leaks=0 ./target/x86_64-unknown-linux-gnu/release/eu test --allow-io tests/harness
-        env:
-          EU_GC_STRESS: "1"
-
   wasm:
     name: WASM Compilation Check
     runs-on: ubuntu-latest
@@ -540,335 +463,3 @@ jobs:
         run: cargo install wasm-bindgen-cli --version 0.2.108 --locked
       - name: Run WASM smoke tests in Node.js
         run: CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner cargo test --target wasm32-unknown-unknown --lib wasm_tests
-
-  release-candidate-linux:
-    needs: [lint, test, audit, wasm]
-    name: Release Linux x86_64
-    runs-on: ubuntu-22.04
-    if: github.ref == 'refs/heads/master'
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-registry-
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-      - name: build and install temporary eu
-        run: cargo install --locked --path . --target-dir /tmp/eu-install
-      - name: prepare build files for new version
-        run: |
-          export EU_TARGET_TRIPLE="x86_64-unknown-linux-gnu"
-          export EU_RUSTC_VERSION="$(rustc --version | awk '{print $2}')"
-
-          eu build.eu -t build-meta > build-meta.yaml.new
-          mv -f build-meta.yaml.new build-meta.yaml
-
-          cargo run --locked --package xtask -- prelude-compile
-
-          echo "TAG_NAME=$(eu build.eu -t version)" >> $GITHUB_ENV
-      - name: Build release
-        run: cargo build --locked --all --release
-      - run: |
-          strip target/release/eu
-          mv target/release/eu target/release/eu_amd64
-      - name: run final test with release binary
-        run: |
-          target/release/eu_amd64 version
-          target/release/eu_amd64 test --allow-io tests/harness
-      - name: Upload binary
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: eu_amd64
-          path: target/release/eu_amd64
-
-
-  release-candidate-macos:
-    needs: [lint, test, audit, wasm]
-    name: Release MacOS
-    runs-on: macos-latest
-    if: github.ref == 'refs/heads/master'
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-registry-
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-      - name: Build and install temporary eu
-        run: cargo install --locked --path . --target-dir /tmp/eu-install
-      - name: Prepare build files for new version
-        run: |
-          export EU_TARGET_TRIPLE="aarch64-apple-darwin"
-          export EU_RUSTC_VERSION="$(rustc --version | awk '{print $2}')"
-
-          eu build.eu -t build-meta > build-meta.yaml.new
-          mv -f build-meta.yaml.new build-meta.yaml
-
-          cargo run --locked --package xtask -- prelude-compile
-
-          echo "TAG_NAME=$(eu build.eu -t version)" >> $GITHUB_ENV
-      - name: Build release
-        run: cargo build --locked --all --release
-      - run: |
-          strip target/release/eu
-          mv target/release/eu target/release/eu_darwin
-      - name: Run final test with release binary
-        run: |
-          target/release/eu_darwin version
-          target/release/eu_darwin test --allow-io tests/harness
-      - name: Upload binary
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: eu_darwin
-          path: target/release/eu_darwin
-
-  release-candidate-linux-arm:
-    needs: [lint, test, audit, wasm]
-    name: Release Linux aarch64
-    runs-on: ubuntu-22.04-arm
-    if: github.ref == 'refs/heads/master'
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-arm-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-arm-cargo-registry-
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-      - name: Build and install temporary eu
-        run: cargo install --locked --path . --target-dir /tmp/eu-install
-      - name: Prepare build files for new version
-        run: |
-          export EU_TARGET_TRIPLE="aarch64-unknown-linux-gnu"
-          export EU_RUSTC_VERSION="$(rustc --version | awk '{print $2}')"
-
-          eu build.eu -t build-meta > build-meta.yaml.new
-          mv -f build-meta.yaml.new build-meta.yaml
-
-          cargo run --locked --package xtask -- prelude-compile
-
-          echo "TAG_NAME=$(eu build.eu -t version)" >> $GITHUB_ENV
-      - name: Build release
-        run: cargo build --locked --all --release
-      - run: |
-          strip target/release/eu
-          mv target/release/eu target/release/eu_aarch64
-      - name: Run final test with release binary
-        run: |
-          target/release/eu_aarch64 version
-          target/release/eu_aarch64 test --allow-io tests/harness
-      - name: Upload binary
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: eu_aarch64
-          path: target/release/eu_aarch64
-
-  release-candidate-windows:
-    needs: [lint, test, audit]
-    name: Release Windows
-    runs-on: windows-latest
-    if: github.ref == 'refs/heads/master'
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-registry-
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-      - name: Build and install temporary eu
-        run: cargo install --locked --path . --target-dir C:\eu-install
-      - name: Prepare build files for new version
-        shell: pwsh
-        run: |
-          $env:EU_TARGET_TRIPLE = "x86_64-pc-windows-msvc"
-          $rustcVersion = (rustc --version) -replace 'rustc (\S+).*', '$1'
-          $env:EU_RUSTC_VERSION = $rustcVersion
-          eu build.eu -t build-meta > build-meta.yaml.new
-          Move-Item -Force build-meta.yaml.new build-meta.yaml
-          cargo run --locked --package xtask -- prelude-compile
-          $tag = eu build.eu -t version
-          echo "TAG_NAME=$tag" >> $env:GITHUB_ENV
-      - name: Build release
-        run: cargo build --locked --all --release
-      - name: Rename binary
-        run: |
-          copy target\release\eu.exe target\release\eu_windows_amd64.exe
-      - name: Run final test with release binary
-        run: |
-          target\release\eu_windows_amd64.exe version
-          target\release\eu_windows_amd64.exe test --allow-io tests/harness
-      - name: Upload binary
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: eu_windows_amd64.exe
-          path: target/release/eu_windows_amd64.exe
-
-  prepare-release:
-    runs-on: ubuntu-latest
-    # Needed by softprops/action-gh-release to create or update the draft
-    # release; job-scoped so no other job gains write access.
-    permissions:
-      contents: write
-    if: github.ref == 'refs/heads/master'
-    needs:
-      - release-candidate-linux
-      - release-candidate-linux-arm
-      - release-candidate-macos
-      - release-candidate-windows
-    steps:
-
-      # Checked out into a subdirectory to source the licence texts that ship
-      # inside each release tarball and the release notes; keeping it out of
-      # the workspace root avoids any collision with the downloaded artefacts
-      # below.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          path: repo
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: eu_darwin
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: eu_amd64
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: eu_aarch64
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: eu_windows_amd64.exe
-
-      # download-artifact does not preserve file modes, so the binaries
-      # arrive as 0644; `install -m 0755` restores the executable bit before
-      # each one is tarred.
-      - name: Prepare release packages
-        run: |
-          mkdir eucalypt-x86_64-linux
-          install -m 0755 eu_amd64 eucalypt-x86_64-linux/eu
-          cp repo/LICENSE repo/LICENSE-MIT repo/LICENSE-APACHE eucalypt-x86_64-linux/
-          tar -cvzf eucalypt-x86_64-linux.tgz eucalypt-x86_64-linux
-
-          mkdir eucalypt-aarch64-linux
-          install -m 0755 eu_aarch64 eucalypt-aarch64-linux/eu
-          cp repo/LICENSE repo/LICENSE-MIT repo/LICENSE-APACHE eucalypt-aarch64-linux/
-          tar -cvzf eucalypt-aarch64-linux.tgz eucalypt-aarch64-linux
-
-          mkdir eucalypt-aarch64-osx
-          install -m 0755 eu_darwin eucalypt-aarch64-osx/eu
-          cp repo/LICENSE repo/LICENSE-MIT repo/LICENSE-APACHE eucalypt-aarch64-osx/
-          tar -cvzf eucalypt-aarch64-osx.tgz eucalypt-aarch64-osx
-
-      - name: Check eu is executable in each tarball
-        run: |
-          # Globbed, so a tarball added to the packaging step is checked too.
-          for tgz in eucalypt-*.tgz; do
-            t="${tgz%.tgz}"
-            mode=$(tar -tvzf "$tgz" "$t/eu" | awk '{print $1}')
-            echo "$t.tgz: $t/eu $mode"
-            if [ "$mode" != "-rwxr-xr-x" ]; then
-              echo "::error::$t/eu in $t.tgz has mode $mode, expected -rwxr-xr-x"
-              exit 1
-            fi
-          done
-
-      - name: Generate SHA256SUMS
-        run: |
-          sha256sum *.tgz eu_windows_amd64.exe > SHA256SUMS
-
-      - name: Query binary for version number
-        run: |
-          chmod +x eu_amd64
-          FULL_VERSION=$(./eu_amd64 -e eu.build.version -x text)
-          # Strip +build metadata for the release tag (semver build metadata
-          # is not suitable for GitHub release tags — '+' breaks download URLs
-          # and build numbers don't distinguish semantic versions).
-          RELEASE_TAG="${FULL_VERSION%%+*}"
-          echo "RELEASE_VERSION=$FULL_VERSION" >> $GITHUB_ENV
-          echo "RELEASE_TAG=$RELEASE_TAG" >> $GITHUB_ENV
-
-      # The draft's body is the short notes the release PR adds as
-      # docs/release-notes/<version>.md. A missing or blank file fails the
-      # job rather than falling back to other text.
-      - name: Check release notes exist
-        run: |
-          NOTES="repo/docs/release-notes/$RELEASE_TAG.md"
-          if [ ! -f "$NOTES" ] || ! grep -q '[^[:space:]]' "$NOTES"; then
-            echo "::error::$NOTES is missing or empty: the release PR must add release notes for $RELEASE_TAG"
-            exit 1
-          fi
-          echo "RELEASE_NOTES=$NOTES" >> $GITHUB_ENV
-
-      - name: Check for existing release
-        id: check_release
-        run: |
-          # Use the GitHub API directly to check release status.
-          # gh release view can fail silently in CI with default GITHUB_TOKEN.
-          HTTP_CODE=$(curl -s -o /tmp/release_response.json -w "%{http_code}" \
-            -H "Authorization: token $GITHUB_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/tags/$RELEASE_TAG")
-          if [ "$HTTP_CODE" = "200" ]; then
-            IS_DRAFT=$(cat /tmp/release_response.json | jq -r '.draft')
-            if [ "$IS_DRAFT" = "false" ]; then
-              echo "skip=true" >> $GITHUB_OUTPUT
-              echo "::warning::Release $RELEASE_TAG is already published — skipping draft creation to avoid overwriting release notes."
-            else
-              echo "skip=false" >> $GITHUB_OUTPUT
-              echo "Draft release for $RELEASE_TAG exists — will update it."
-            fi
-          else
-            echo "skip=false" >> $GITHUB_OUTPUT
-            echo "No existing release for $RELEASE_TAG (HTTP $HTTP_CODE) — will create draft."
-          fi
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Create release
-        if: steps.check_release.outputs.skip != 'true'
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
-        with:
-          tag_name: ${{ env.RELEASE_TAG }}
-          # Pin the tag to the commit this run built, not whatever master is
-          # when the draft is published.
-          target_commitish: ${{ github.sha }}
-          draft: true
-          prerelease: false
-          body_path: ${{ env.RELEASE_NOTES }}
-          files: |
-            eucalypt-x86_64-linux.tgz
-            eucalypt-aarch64-linux.tgz
-            eucalypt-aarch64-osx.tgz
-            eu_windows_amd64.exe
-            SHA256SUMS
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
