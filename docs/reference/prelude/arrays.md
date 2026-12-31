@@ -32,6 +32,8 @@
 | `arr.to-nested(a)` | Convert array `a` to nested lists of numbers, one level of nesting per axis: a matrix becomes a list of rows. A rank-0 array gives its number. A zero-length axis gives empty lists, which lose the lengths of any axes after it. `arr.of` undoes this except for a rank-0 array (it rejects a bare number) and an array with a zero-length axis followed by other axes |
 | `arr.eye(n)` | The `n` × `n` identity matrix: ones on the diagonal, zeros elsewhere |
 | `arr.get(coords, a)` | Get element at coordinate list `coords` in array `a`. An infinite or NaN element is an error naming `arr.get`, not a number. Pipeline: `a arr.get(coords)` |
+| `arr.in-bounds?(coords, a)` | True if coordinate list `coords` names a position inside array `a`: one coordinate for each axis, each at least 0 and less than the length of its axis. A list of the wrong length is not in bounds. Only the range is checked, so a fraction such as 0.5 can be in bounds, though `arr.get` refuses it. Pipeline: `a arr.in-bounds?(coords)` |
+| `arr.get-or(coords, default, a)` | Get element at coordinate list `coords` in array `a`, or `default` if `coords` is not in bounds (see `arr.in-bounds?`). An element that is there is read as `arr.get` reads it, so an infinite or NaN one is an error. Pipeline: `a arr.get-or(coords, default)` |
 | `arr.set(coords, val, a)` | Return new array with element at `coords` set to `val`. Pipeline: `a arr.set(coords, val)` |
 | `arr.shape(a)` | Return shape of array `a` as a list of integers |
 | `arr.dim(axis, a)` | The length of array `a` along `axis` (counting from 0): for a matrix, `a arr.dim(0)` is the number of rows and `a arr.dim(1)` the number of columns. An axis the array does not have is an error. Pipeline: `a arr.dim(axis)` |

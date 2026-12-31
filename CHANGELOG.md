@@ -263,6 +263,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Added
 
+- **`arr.in-bounds?(coords, a)` and `arr.get-or(coords, default, a)`**: test whether a coordinate list is inside an array, and read an element with a default to give when it is not. A list with the wrong number of coordinates is out of bounds, not an error.
 - **Sets and vecs hold booleans and `null`** — `[true, null, 1] vec.of` and `set.of` were errors. In a set's order, `null`, `false` and `true` come before numbers. Lists in a set may hold them too; dict keys may not.
 - **`eu doc --prelude --output-dir` also writes `names.json`**, the names in the prelude. The highlighting of prelude names in VS Code, Emacs and tree-sitter is generated from it, and gains `pair-key-lt`, which was missed.
 - **A datetime can be turned into text** — `t"2024-03-15" str.of`, and a datetime in an interpolated string or formatted with `%s`, were errors. Each now gives `2024-03-15T00:00:00+00:00`, the text that `cal.format` and output write.
