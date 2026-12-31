@@ -1,0 +1,9 @@
+# Error test (eu-oaz72.89): a stream that failed inside `//=!` raises the same
+# error when it is read again, and does not go on past the malformed record.
+# The assertion that fails inside `//=!` is expected, so it is not reported.
+` { import: "s=jsonl-stream@../testdata/malformed_record.jsonl" }
+result: {
+  checked: s //=! "malformed JSON"
+  nested: (1 //= 2) //=! "assertion failed"
+  value: if(checked ∧ nested, s, 0)
+}.value

@@ -28,3 +28,121 @@ test: {
 
   RESULT: [eq-pass, eq-fail, str-pass, bool-pass, true-pass, true-fail] all-true? then(:PASS, :FAIL)
 }
+
+` :suppress
+xs: [1, 2, 3]
+
+` { suppress: true
+    type: "any" }
+bad-pairs: [[3, 1]]
+
+` :suppress
+shared: xs nth(9)
+
+` :suppress
+parts: [xs nth(8), 2]
+
+` { target: :test-expect-error
+    doc: "`//=!` holds when its left side raises an error whose message
+      contains the text on its right, anywhere in the value (eu-oaz72.89)."
+    verify: [:holds] }
+expect-error: {
+  prelude-error: xs nth(9) //=! "out of range"
+  negative-index: xs nth(-1) //=! "start at 0"
+  own-panic: panic("no such card") //=! "panic: no such card"
+  built-in-error: 1 / 0 //=! "division by zero"
+  missing-key: { a: 1 }.b //=! "b"
+  cycle: { loop(n): n + again again: loop(1) }.again //=! "infinite loop"
+  any-error: xs nth(9) //=! ""
+  nested-assertion: (xs nth(9) //= 3) //=! "out of range"
+  rendered: { a: xs nth(9) } render-as(:json) //=! "out of range"
+  merge-of-bad-pair: ({ a: 1 } << block(bad-pairs)) //=! "non-symbolic key"
+  merge-all-of-bad-pair: merge-all([{ a: 1 }, block(bad-pairs)]) //=! ""
+
+  ` "an error in a part of the value counts"
+  in-list: [1, 2, [xs nth(9)]] //=! "out of range"
+  in-tail: cons(1, panic("tail")) //=! "tail"
+  in-block: { a: { b: xs nth(9) } } //=! "out of range"
+  in-dict: dict.of[[:a, 1], [:b, xs nth(9)]] //=! "out of range"
+  in-string: ["a{shared}"] //=! "out of range"
+  in-long-list: (range(0, 200) ++ [panic("last")]) //=! "last"
+
+  ` "a value that failed fails in the same way when read again"
+  shared-once: shared //=! "out of range"
+  shared-twice: shared //=! "out of range"
+  shared-inside: [shared str.of] //=! "out of range"
+  part-once: parts //=! "index 8 out"
+  part-twice: parts head //=! "index 8 out"
+  other-part: (parts second) = 2
+}
+
+` "every value of the block is `true`, and nothing was reported"
+holds(context): {
+  flags: context.result elements map(second)
+  RESULT: [context.exit = 0, context.stderr nil?, (flags count) = 23, flags all-true?] all-true? then(:PASS, :FAIL)
+}.RESULT
+
+` { target: :test-expect-error-fails
+    doc: "`//=!` gives `false` and reports what it found when there is no
+      error, or another one (eu-oaz72.89)."
+    verify: [:reports-found] }
+expect-error-fails: {
+  a-number: 1 + 1 //=! "x"
+  a-string: "a2" //=! ""
+  a-function: (+ 1) //=! ""
+  functions-inside: { f: (+ 1) g: [str.of] } //=! ""
+  other-error: [1] nth(9) //=! "start at 0"
+  prelude-error-is-no-panic: [1] nth(9) //=! "panic"
+  io-action: io.return(1)(null) //=! ""
+  io-action-inside: [io.fail("z")(null)] //=! ""
+}
+
+` "each check is `false`, with one report that says what was found"
+reports-found(context): {
+  expected: [
+    "EXPECT FAILED: expected an error containing {ch.dq}x{ch.dq}, got 2",
+    "EXPECT FAILED: expected an error, got {ch.dq}a2{ch.dq}",
+    "EXPECT FAILED: expected an error, got <function>",
+    "EXPECT FAILED: expected an error, got {{block}}",
+    "EXPECT FAILED: expected an error containing {ch.dq}start at 0{ch.dq}, got the error: index 9 out of range for list of length 1",
+    "EXPECT FAILED: expected an error containing {ch.dq}panic{ch.dq}, got the error: index 9 out of range for list of length 1",
+    "EXPECT FAILED: expected an error, got <io-return>",
+    "EXPECT FAILED: expected an error, got [list]"
+  ]
+  flags: context.result elements map(second)
+  RESULT: [context.exit = 0, context.stderr = expected, (flags count) = 8, flags map(not) all-true?] all-true? then(:PASS, :FAIL)
+}.RESULT
+
+` { target: :test-expect-error-streams
+    import: ["sound=jsonl-stream@testdata/aux_import.jsonl",
+      "malformed=jsonl-stream@testdata/malformed_record.jsonl"]
+    doc: "`//=!` leaves a stream as it found it: a sound one can be read
+      afterwards, and one with a malformed record raises the same error each
+      time, not going on past the record (eu-oaz72.89)."
+    verify: [:streams-kept] }
+expect-error-streams: {
+  no-error: sound //=! ""
+  still-there: sound count
+  first-read: malformed //=! "malformed JSON"
+  second-read: malformed //=! "malformed JSON"
+  counted: (malformed count) //=! "malformed JSON"
+  in-dict: dict.of[[:s, malformed]] //=! "malformed JSON"
+}
+
+streams-kept(context): {
+  r: context.result
+  RESULT: [context.exit = 0, not(r.no-error), r.still-there = 3, r.first-read, r.second-read, r.counted, r.in-dict] all-true? then(:PASS, :FAIL)
+}.RESULT
+
+` { target: :test-expect-error-hides-nothing
+    doc: "An assertion that fails on the left of a `//=!` that holds is still
+      reported in test mode, where it gives `false` and is not the error
+      expected: otherwise the target would pass (eu-oaz72.89)."
+    verify: [:failure-reported] }
+expect-error-hides-nothing: {
+  held: [1 //= 2, panic("end")] //=! "end"
+}
+
+failure-reported(context): {
+  RESULT: [context.exit = 0, context.result.held, context.stderr = ["EXPECT FAILED: expected 2, got 1"]] all-true? then(:PASS, :FAIL)
+}.RESULT

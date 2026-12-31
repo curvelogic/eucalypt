@@ -1,0 +1,9 @@
+# Error test (eu-oaz72.89): a value that failed inside `//=!` and is then used
+# again raises its own error, located where it was raised and not at `//=!`.
+` :suppress
+shared: [1] nth(9)
+
+` :suppress
+checked: [shared str.of] //=! "out of range"
+
+result: if(checked, shared, 0)

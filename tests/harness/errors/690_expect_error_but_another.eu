@@ -1,0 +1,4 @@
+# Error test (eu-oaz72.89): outside test mode, `//=!` stops the run when its
+# left side raises an error other than the one expected.
+xs: [1, 2, 3]
+x: xs nth(9) //=! "start at 0"

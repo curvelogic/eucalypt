@@ -4991,7 +4991,7 @@ target, and any target that names validators with `verify`. Any other
 target is not run. So that its checks are not skipped silently,
 `eu test` fails a file that declares such a target when the target's
 body binds `RESULT` or uses an inline assertion (`//=`, `//=>`, `//!`,
-`//=?`, `//=?>`): name it `test-…` or give it `verify`. The failure
+`//=!`, `//=?`, `//=?>`): name it `test-…` or give it `verify`. The failure
 shows in the console, the exit code and the HTML report. This applies
 to a target nested inside one that runs too: its `RESULT` is rendered
 as part of the outer target's output, but does not decide the outer
@@ -5034,7 +5034,7 @@ sums: {
 Regardless of `RESULT`, `default-expectation` also fails the target if
 `stderr` contains an `EXPECT FAILED` diagnostic (see
 [Inline assertions](#inline-assertions) below) — a target can no longer
-mask a genuinely failing `//=`/`//!`/`//=>`/`//=?`/`//=?>` assertion
+mask a genuinely failing `//=`/`//!`/`//=!`/`//=>`/`//=?`/`//=?>` assertion
 behind a `RESULT` that doesn't account for it, such as a hardcoded
 `RESULT: :PASS`. Tests that deliberately construct assertions expected
 to fail, to verify the assertion mechanism itself reports failure
@@ -5074,6 +5074,47 @@ into the aggregate.
 
 [Operators](operators.md#the-assertion-operators) describes `//=>` beside
 the other assertion operators, `//=` and `//!`.
+
+## Expecting an error
+
+`//=!` holds when the expression on its left raises an error. The string on
+its right must appear in the error message; `""` accepts any error:
+
+```eu
+xs: [1, 2, 3]
+
+` { target: :test-nth }
+nth-errors: {
+  past-end: xs nth(9) //=! "out of range"
+  negative: xs nth(-1) //=! "start at 0"
+  in-range: xs nth(0) //= 1
+}
+```
+
+The error does not stop the target, so one target can check several. When the
+expression has a value, or raises some other error, the check fails as the
+other assertions do: it reports `EXPECT FAILED` with what it found, and gives
+`false` in test mode or stops the run otherwise.
+
+- The expression is evaluated in full, so an error inside a list or block
+  counts: `[1, panic("no")] //=! "no"` holds. An infinite list never
+  finishes.
+- Running out of memory, an interrupt and a fault in `eu` itself are never
+  the error expected: they stop the run.
+- The text is matched against the message as `eu` prints it. It starts with
+  `panic: ` only for a call to `panic` in your own code.
+- `//=!` can be nested about 10,000 deep, as when a function that uses it
+  calls itself on the left of it. Some built-in functions that evaluate their
+  arguments count towards that too. Any deeper is an error that stops the run.
+- Another assertion on the left, such as `(1 //= 2) //=! ""`, raises an error
+  only outside test mode. In test mode it gives `false`, so the check fails,
+  and it is still reported if it fails itself.
+- A mistake found before the program runs, such as an unknown name, still
+  stops the file.
+- An IO action is not performed, so the error it would raise is not seen.
+  To test for that, or for the exit code and the whole of what `eu` prints,
+  use a validator that reads `exit` (see
+  [Custom validators](#custom-validators)).
 
 ## Test files
 
@@ -5159,8 +5200,9 @@ the following keys:
 - `stats` some statistics from the run
 
 A target that stops with an error fails, even if its validator passes
-the evidence, unless the validator reads `exit`. So a test that expects
-or allows an error must say so:
+the evidence, unless the validator reads `exit`. So a test of a whole run
+that expects or allows an error must say so (to expect one from an
+expression, use [`//=!`](#expecting-an-error)):
 
 ```eu,notest
 ` "the run fails with the right message"
@@ -5599,7 +5641,7 @@ error even though that system has a solution, and their product must fit in
 
 ## The Assertion Operators
 
-Three special operators are provided for testing:
+Four of the operators provided for testing are:
 
 ### `//=` (expect equals)
 
@@ -5628,6 +5670,18 @@ Otherwise it does as `//=` does:
 ```eu
 result: (2 > 1) //!   # result: true
 ```
+
+### `//=!` (expect an error)
+
+Expects the expression on its left to raise an error whose message contains
+the string on its right, and returns `true` if it does. `""` accepts any
+error. Otherwise it does as `//=` does:
+
+```eu
+result: [1, 2, 3] nth(9) //=! "out of range"   # result: true
+```
+
+[Testing](testing.md#expecting-an-error) says more about it.
 
 These are useful for embedding tests and sanity checks in code.
 
@@ -11624,10 +11678,10 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Graph Algorithms](graphs.md) -- union-find, topological sort, Kruskal (3 entries)
 - [Bitwise Operations](bits.md) -- bitwise and, or, xor, shifts, bit counts (15 entries)
 - [Process Parallelism](parallel.md) -- experimental par-* combinators (5 entries)
-- [Metadata](metadata.md) -- metadata and assertion functions (13 entries)
+- [Metadata](metadata.md) -- metadata and assertion functions (14 entries)
 - [IO](io.md) -- environment, time, argument access, and monads (23 entries)
 
-*510 entries in total.* The 61 operators among them are also in the
+*511 entries in total.* The 62 operators among them are also in the
 [Operator Precedence Table](operators.md).
 
 ## Standard Libraries
@@ -11725,6 +11779,7 @@ U+2216, not `\`; `∣` is U+2223, not `|`; `‖` is U+2016, not `||`.
 | 5 | `:meta` | `e //= v` | left | Expect `e` evaluates to `v`, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 | 5 | `:meta` | `e //=? f` | left | Expect `e` satisfies predicate `f`, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 | 5 | `:meta` | `e //!` | postfix | Expect `e` is true, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
+| 5 | `:meta` | `e //=! s` | left | Expect evaluating `e` to raise an error whose message contains the string `s`, return boolean. The empty string accepts any error. `e` is evaluated in full, so an error inside a list or block counts. On success: return true. On failure, when `e` has a value or raises another error (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 | 5 | `:meta` | `e //=> v` | left | Assert `e` evaluates to `v`, return `e`. On success: return e (pass-through). On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 | 5 | `:meta` | `e //=?> f` | left | Assert `e` satisfies predicate `f`, return `e`. On success: return e (pass-through). On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 
@@ -13042,6 +13097,7 @@ import declarations, operator definitions, and testing assertions.
 | `e //= v` | Expect `e` evaluates to `v`, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 | `e //=? f` | Expect `e` satisfies predicate `f`, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 | `e //!` | Expect `e` is true, return boolean. On success: return true. On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
+| `e //=! s` | Expect evaluating `e` to raise an error whose message contains the string `s`, return boolean. The empty string accepts any error. `e` is evaluated in full, so an error inside a list or block counts. On success: return true. On failure, when `e` has a value or raises another error (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 | `e //=> v` | Assert `e` evaluates to `v`, return `e`. On success: return e (pass-through). On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 | `e //=?> f` | Assert `e` satisfies predicate `f`, return `e`. On success: return e (pass-through). On failure (normal mode): panic with diagnostic. On failure (test mode): emit diagnostic to stderr, return false |
 
@@ -19011,6 +19067,7 @@ All at precedence 5 (`:meta`).
 | `e //= v` | Expect `e` equals `v`; returns `true` on success |
 | `e //=? f` | Expect `f(e)` is `true`; returns `true` on success |
 | `e //!` | Expect `e` is `true`; returns `true` on success |
+| `e //=! s` | Expect `e` to raise an error whose message contains the string `s` (`""`: any error); returns `true` on success |
 
 **Assertions** (return `e`; panic in normal mode, return `false` in test mode):
 
@@ -19032,8 +19089,12 @@ middle of a pipeline needs parentheses. Without them,
 `data //=?> non-nil? map(process)` tests `data` with `non-nil? map(process)`.
 The last one needs none: it checks the whole pipeline.
 
-All expectation and assertion operators use the same unified
-`__EXPECT` BIF. On failure, they emit a diagnostic showing the
+`//=!` evaluates all of `e`, so `[1, panic("x")] //=! "x"` holds. It does not
+accept running out of memory or an interrupt, and an IO action is not
+performed: test a failing one with a validator that reads `exit`.
+
+The expectation and assertion operators use the same unified
+`__EXPECT` BIF, except `//=!`, which uses `__EXPECT_ERROR`. On failure, they emit a diagnostic showing the
 expected and actual values.
 
 **Metadata operators:**
@@ -19054,6 +19115,7 @@ the values inside `e` stays.
 |-----|-----------|-------------|
 | `__DBG_REPR(v)` | `unk → str` | Render any eucalypt value as a compact human-readable string (e.g. `42`, `"hello"`, `:foo`, `true`, `null`, `[]`, `{block}`) |
 | `__EXPECT(actual, repr, pass, ret)` | `unk × str × bool × unk → unk` | Unified expectation/assertion: returns `ret` on success; on failure emits diagnostic and panics (normal) or returns `false` (test mode) |
+| `__EXPECT_ERROR(actual, text)` | `unk × str → unk` | Returns `true` if evaluating `actual` in full raises an error whose message contains `text`; otherwise fails as `__EXPECT` does |
 | `__DBG(label, v)` | `str × unk → unk` | Print debug output to stderr; return `v` transparently |
 
 ---
@@ -21120,6 +21182,7 @@ either operand is an array. Scalar broadcasting is supported.
 | `e //= v` | Expect `e` equals `v`, return `true`/`false` |
 | `e //=? f` | Expect `f(e)` is `true`, return `true`/`false` |
 | `e //!` | Expect `e` is `true`, return `true`/`false` |
+| `e //=! s` | Expect `e` to raise an error whose message contains `s`, return `true`/`false` |
 
 **Assertions** (return `e`, panic on failure in normal mode):
 
