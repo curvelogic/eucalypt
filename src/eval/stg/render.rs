@@ -155,8 +155,8 @@ impl CustomWrapper for Render {
                             ),
                         ),
                         (
-                            DataConstructor::Block.tag(), // [items index] [tagfn tag]
-                            render_mapping(0, 3),
+                            DataConstructor::Block.tag(), // [items] [tagfn tag]
+                            render_mapping(0, 2),
                         ),
                     ],
                     // [x] [tagfn tag] [x]: any other value. A dict renders
@@ -370,10 +370,10 @@ impl CustomWrapper for Suppresses {
                     local(1), // [:normal] [arg]
                     vec![(
                         DataConstructor::Block.tag(),
-                        // [xs index] [:normal] [arg]
+                        // [xs] [:normal] [arg]
                         unbox_sym(
-                            LookupOrUnboxed.global(sym("export"), lref(2), lref(3)),
-                            // [export_sym] [xs index] [:normal] [arg]
+                            LookupOrUnboxed.global(sym("export"), lref(1), lref(2)),
+                            // [export_sym] [xs] [:normal] [arg]
                             // Suppress if export is :suppress or :internal (M4).
                             let_(
                                 vec![
@@ -409,8 +409,8 @@ impl CustomWrapper for Tag {
                     local(1), // [:""] [arg]
                     vec![(
                         DataConstructor::Block.tag(),
-                        // [xs index] [:""] [arg]
-                        LookupOrUnboxed.global(sym("tag"), lref(2), lref(3)),
+                        // [xs] [:""] [arg]
+                        LookupOrUnboxed.global(sym("tag"), lref(1), lref(2)),
                     )],
                     // [arg] [:""] [arg]
                     local(1),
@@ -695,10 +695,7 @@ pub mod tests {
                     DataConstructor::ListCons.tag(),
                     vec![lref(2), lref(3)],
                 )),
-                value(data(
-                    DataConstructor::Block.tag(),
-                    vec![lref(4), no_index()],
-                )),
+                value(block(lref(4))),
             ],
             Suppresses.global(lref(5)),
         );
@@ -724,10 +721,7 @@ pub mod tests {
                     DataConstructor::ListCons.tag(),
                     vec![lref(2), lref(3)],
                 )),
-                value(data(
-                    DataConstructor::Block.tag(),
-                    vec![lref(4), no_index()],
-                )),
+                value(block(lref(4))),
             ],
             Suppresses.global(lref(5)),
         );
@@ -743,10 +737,7 @@ pub mod tests {
         let syntax = letrec_(
             vec![
                 value(data(DataConstructor::ListNil.tag(), vec![])),
-                value(data(
-                    DataConstructor::Block.tag(),
-                    vec![lref(0), no_index()],
-                )),
+                value(block(lref(0))),
             ],
             Suppresses.global(lref(1)),
         );
@@ -816,10 +807,7 @@ pub mod tests {
                     DataConstructor::ListCons.tag(),
                     vec![lref(2), lref(7)],
                 )),
-                value(data(
-                    DataConstructor::Block.tag(),
-                    vec![lref(8), no_index()],
-                )),
+                value(block(lref(8))),
             ],
             Render.global(lref(9)),
         );
@@ -844,10 +832,7 @@ pub mod tests {
                     DataConstructor::ListCons.tag(),
                     vec![lref(2), lref(3)],
                 )),
-                value(data(
-                    DataConstructor::Block.tag(),
-                    vec![lref(4), no_index()],
-                )),
+                value(block(lref(4))),
             ],
             Render.global(lref(5)),
         );

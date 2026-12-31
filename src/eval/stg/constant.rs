@@ -5,7 +5,7 @@ use crate::eval::machine::intrinsic::{Const, StgIntrinsic};
 
 use super::{
     syntax::{
-        dsl::{data, let_, lref, no_index, value},
+        dsl::{block, data, let_, lref, value},
         LambdaForm,
     },
     tags::DataConstructor,
@@ -31,7 +31,7 @@ impl CustomWrapper for KEmptyBlock {
     fn custom_wrapper(&self) -> LambdaForm {
         value(let_(
             vec![value(data(DataConstructor::ListNil.tag(), vec![]))],
-            data(DataConstructor::Block.tag(), vec![lref(0), no_index()]),
+            block(lref(0)),
         ))
     }
 }

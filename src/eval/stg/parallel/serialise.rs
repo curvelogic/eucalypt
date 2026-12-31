@@ -526,9 +526,7 @@ pub fn deserialise_value<'f>(
                 })?);
             }
             let pairs = cx.list(&pairs)?;
-            // The second field says where the block's index is. Zero says that
-            // it has none.
-            cx.alloc(|nc| nc.data(DataConstructor::Block, &[nc.peek(pairs), nc.num(0.into())]))
+            cx.alloc(|nc| nc.data(DataConstructor::Block, &[nc.peek(pairs)]))
         }),
         // Metadata first, then the body it annotates — rebuilt as a `Meta`
         // value so the reader sees the annotation `map` would have preserved.

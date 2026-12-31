@@ -45,7 +45,7 @@ fn json_array_to_stg(items: &[Value]) -> Rc<StgSyn> {
 /// Convert a JSON object to an STG block.
 fn json_object_to_stg(map: &serde_json::Map<String, Value>) -> Rc<StgSyn> {
     if map.is_empty() {
-        // Empty block: BLOCK(NIL, no-index)
+        // Empty block: BLOCK(NIL)
         let bindings: Vec<LambdaForm> = vec![value(nil()), value(block(lref(0)))];
         return letrec_(bindings, local(1));
     }

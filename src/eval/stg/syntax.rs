@@ -575,14 +575,9 @@ pub mod dsl {
         )
     }
 
-    /// Sentinel for "no block index" (boxed zero)
-    pub fn no_index() -> Ref {
-        num(0)
-    }
-
-    /// Block wrapper (list + no-index sentinel)
+    /// Block wrapper around its list of entries
     pub fn block(inner: Ref) -> Rc<StgSyn> {
-        data(DataConstructor::Block.tag(), vec![inner, no_index()])
+        data(DataConstructor::Block.tag(), vec![inner])
     }
 
     /// Simple let

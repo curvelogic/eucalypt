@@ -1531,7 +1531,7 @@ mod tests {
         assert!(!in_document.message.contains("main.eu"), "{in_document:?}");
         assert_eq!(in_import.range, lsp_types::Range::default());
         assert!(
-            in_import.message.contains("lib.json:3:1: "),
+            in_import.message.contains("lib.json:2:8: "),
             "{}",
             in_import.message
         );

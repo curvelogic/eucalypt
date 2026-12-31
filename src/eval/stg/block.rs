@@ -1,6 +1,6 @@
 //! Block intrinsics
 
-use crate::eval::intrinsics::{CustomWrapper, IntrinsicIndex};
+use crate::eval::intrinsics::CustomWrapper;
 use std::rc::Rc;
 
 use chrono::{DateTime, FixedOffset};
@@ -100,7 +100,7 @@ impl CustomWrapper for Block {
                     )),
                     pack_items(pack_any_pair),
                 ],
-                data(DataConstructor::Block.tag(), vec![lref(1), no_index()]),
+                block(lref(1)),
             ),
         )
     }
@@ -343,8 +343,8 @@ impl CustomWrapper for Elements {
                 case(
                     local(1),
                     vec![(
-                        DataConstructor::Block.tag(), // [list index]  [map_list] [block]
-                        app(lref(2), vec![lref(0), lref(2)]),
+                        DataConstructor::Block.tag(), // [list] [map_list] [block]
+                        app(lref(1), vec![lref(0), lref(1)]),
                     )],
                     // Not a block: the intrinsic itself says what was found.
                     app_bif(self.bif_index(), vec![lref(0)]),
@@ -608,24 +608,11 @@ pub struct LookupOr;
 
 impl CustomWrapper for LookupOr {
     fn custom_wrapper(&self) -> LambdaForm {
-        lookup_or_wrapper(self.bif_index(), NativeVariant::Boxed)
+        lookup_or_wrapper(NativeVariant::Boxed)
     }
 }
 
-impl StgIntrinsic for LookupOr {
-    fn execute(
-        &self,
-        machine: &mut dyn IntrinsicMachine,
-        view: MutatorHeapView<'_>,
-        _emitter: &mut dyn Emitter,
-        _args: &[Ref],
-    ) -> Result<(), ExecutionError> {
-        // args: [sym_key, blocklist, blockindex, block]
-        //
-        // There is no block index, so always signal "use the find loop".
-        machine.return_closure_list(view, vec![])
-    }
-}
+impl StgIntrinsic for LookupOr {}
 
 impl CallGlobal3 for LookupOr {}
 
@@ -634,30 +621,17 @@ pub struct LookupOrUnboxed;
 
 impl CustomWrapper for LookupOrUnboxed {
     fn custom_wrapper(&self) -> LambdaForm {
-        lookup_or_wrapper(self.bif_index(), NativeVariant::Unboxed)
+        lookup_or_wrapper(NativeVariant::Unboxed)
     }
 }
 
-impl StgIntrinsic for LookupOrUnboxed {
-    fn execute(
-        &self,
-        machine: &mut dyn IntrinsicMachine,
-        view: MutatorHeapView<'_>,
-        _emitter: &mut dyn Emitter,
-        _args: &[Ref],
-    ) -> Result<(), ExecutionError> {
-        // args: [sym_key, blocklist, blockindex, block]
-        //
-        // There is no block index, so always signal "use the find loop".
-        machine.return_closure_list(view, vec![])
-    }
-}
+impl StgIntrinsic for LookupOrUnboxed {}
 
 impl CallGlobal3 for LookupOrUnboxed {}
 
 /// The wrapper of [`LookupOr`] and [`LookupOrUnboxed`], whose key comes as
 /// `key` says.
-fn lookup_or_wrapper(bif_index: IntrinsicIndex, key: NativeVariant) -> LambdaForm {
+fn lookup_or_wrapper(key: NativeVariant) -> LambdaForm {
     use dsl::*;
 
     let find = lambda(
@@ -703,58 +677,18 @@ fn lookup_or_wrapper(bif_index: IntrinsicIndex, key: NativeVariant) -> LambdaFor
             local(2),
             vec![(
                 DataConstructor::Block.tag(),
-                // [blocklist blockindex] [k d block]
+                // [entries] [k d block]
                 letrec_(
-                    vec![find], // [find] [blocklist blockindex] [k d block]
+                    vec![find], // [find] [entries] [k d block]
                     match key {
                         NativeVariant::Unboxed => {
-                            // Try index lookup via BIF first
-                            // env: [find] [blocklist blockindex] [k d block]
-                            // BIF args: sym=L(3)=k, blocklist=L(1), blockindex=L(2), block=L(5)
-                            case(
-                                app_bif(bif_index, vec![lref(3), lref(1), lref(2), lref(5)]),
-                                vec![
-                                    (
-                                        DataConstructor::ListCons.tag(),
-                                        // [value _] [find] [blocklist blockindex] [k d block]
-                                        local(0),
-                                    ),
-                                    (
-                                        DataConstructor::ListNil.tag(),
-                                        // [] [find] [blocklist blockindex] [k d block]
-                                        app(lref(0), vec![lref(1), lref(3), lref(4), lref(0)]),
-                                    ),
-                                ],
-                                // fallback (native return — shouldn't happen)
-                                // [native] [find] [blocklist blockindex] [k d block]
-                                app(lref(1), vec![lref(2), lref(4), lref(5), lref(1)]),
-                            )
+                            app(lref(0), vec![lref(1), lref(2), lref(3), lref(0)])
                         }
-                        NativeVariant::Boxed => {
-                            unbox_sym(
-                                local(3),
-                                // [sym] [find] [blocklist blockindex] [k d block]
-                                // BIF args: sym=L(0), blocklist=L(2), blockindex=L(3), block=L(6)
-                                case(
-                                    app_bif(bif_index, vec![lref(0), lref(2), lref(3), lref(6)]),
-                                    vec![
-                                        (
-                                            DataConstructor::ListCons.tag(),
-                                            // [value _] [sym] [find] [blocklist blockindex] [k d block]
-                                            local(0),
-                                        ),
-                                        (
-                                            DataConstructor::ListNil.tag(),
-                                            // [] [sym] [find] [blocklist blockindex] [k d block]
-                                            app(lref(1), vec![lref(2), lref(0), lref(5), lref(1)]),
-                                        ),
-                                    ],
-                                    // fallback (native return — shouldn't happen)
-                                    // [native] [sym] [find] [blocklist blockindex] [k d block]
-                                    app(lref(2), vec![lref(3), lref(1), lref(6), lref(2)]),
-                                ),
-                            )
-                        }
+                        NativeVariant::Boxed => unbox_sym(
+                            local(2),
+                            // [sym] [find] [entries] [k d block]
+                            app(lref(1), vec![lref(2), lref(0), lref(4), lref(1)]),
+                        ),
                     },
                 ),
             )],
@@ -774,8 +708,6 @@ pub struct SafeLookup;
 impl CustomWrapper for SafeLookup {
     fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
-
-        let bif_index = self.bif_index();
 
         // find: [list k find] — linear search with no default arg; returns
         // Unit on miss.
@@ -818,36 +750,13 @@ impl CustomWrapper for SafeLookup {
                 local(0), // scrutinise obj
                 vec![(
                     DataConstructor::Block.tag(),
-                    // Matched Block! env: [blocklist blockindex] [obj k]
-                    // L(0)=blocklist, L(1)=blockindex, L(2)=obj, L(3)=k
+                    // [entries] [obj k]
                     letrec_(
-                        vec![find], // [find] [blocklist blockindex] [obj k]
-                        // L(0)=find, L(1)=blocklist, L(2)=blockindex, L(3)=obj, L(4)=k
-                        // k is a boxed sym at L(4); unbox it first
+                        vec![find], // [find] [entries] [obj k]
                         unbox_sym(
-                            local(4),
-                            // [sym] [find] [blocklist blockindex] [obj k]
-                            // L(0)=sym, L(1)=find, L(2)=blocklist, L(3)=blockindex, L(4)=obj, L(5)=k
-                            // BIF args: sym=L(0), blocklist=L(2), blockindex=L(3), block=L(4)
-                            case(
-                                app_bif(bif_index, vec![lref(0), lref(2), lref(3), lref(4)]),
-                                vec![
-                                    (
-                                        DataConstructor::ListCons.tag(),
-                                        // [value _] [sym] [find] [blocklist blockindex] [obj k]
-                                        local(0),
-                                    ),
-                                    (
-                                        DataConstructor::ListNil.tag(),
-                                        // [] [sym] [find] [blocklist blockindex] [obj k]
-                                        // call find(blocklist, sym, find)
-                                        app(lref(1), vec![lref(2), lref(0), lref(1)]),
-                                    ),
-                                ],
-                                // fallback (native return — shouldn't happen)
-                                // [native] [sym] [find] [blocklist blockindex] [obj k]
-                                app(lref(2), vec![lref(3), lref(1), lref(2)]),
-                            ),
+                            local(3),
+                            // [sym] [find] [entries] [obj k]
+                            app(lref(1), vec![lref(2), lref(0), lref(1)]),
                         ),
                     ),
                 )],
@@ -857,21 +766,7 @@ impl CustomWrapper for SafeLookup {
     }
 }
 
-impl StgIntrinsic for SafeLookup {
-    fn execute(
-        &self,
-        machine: &mut dyn IntrinsicMachine,
-        view: MutatorHeapView<'_>,
-        _emitter: &mut dyn Emitter,
-        _args: &[Ref],
-    ) -> Result<(), ExecutionError> {
-        // args: [sym_key, blocklist, blockindex, block]
-        //
-        // As for LookupOr, always signal "use the find loop". The wrapper
-        // handles the null-propagation for non-block values.
-        machine.return_closure_list(view, vec![])
-    }
-}
+impl StgIntrinsic for SafeLookup {}
 
 impl CallGlobal2 for SafeLookup {}
 
@@ -1067,10 +962,7 @@ fn pair_key_name(
 fn closed_block(list: usize) -> Rc<StgSyn> {
     use dsl::*;
     let_(
-        vec![lambda(
-            1,
-            data(DataConstructor::Block.tag(), vec![lref(0), no_index()]),
-        )],
+        vec![lambda(1, block(lref(0)))],
         app(lref(0), vec![lref(list + 1)]),
     )
 }
@@ -1098,15 +990,15 @@ pub(super) fn combine_metadata(inner: usize, outer: usize) -> Rc<StgSyn> {
     case(
         local(outer),
         vec![(
-            DataConstructor::Block.tag(), // [kvs idx] [...]
+            DataConstructor::Block.tag(), // [kvs] [...]
             case(
-                local(inner + 2),
+                local(inner + 1),
                 vec![(
-                    DataConstructor::Block.tag(), // [kvs' idx'] [kvs idx] [...]
-                    Merge.global(lref(inner + 4), lref(outer + 4)),
+                    DataConstructor::Block.tag(), // [kvs'] [kvs] [...]
+                    Merge.global(lref(inner + 2), lref(outer + 2)),
                 )],
-                // [inner'] [kvs idx] [...]
-                local(outer + 3),
+                // [inner'] [kvs] [...]
+                local(outer + 2),
             ),
         )],
         // [outer'] [...]
@@ -1395,31 +1287,31 @@ impl CustomWrapper for Merge {
             switch(
                 local(0),
                 vec![(
-                    DataConstructor::Block.tag(), // [lcons lindex] [l_blk r_blk]
+                    DataConstructor::Block.tag(), // [lcons] [l_blk r_blk]
                     switch(
-                        local(3),
+                        local(2),
                         vec![(
-                            DataConstructor::Block.tag(), // [rcons rindex] [lcons lindex] [l_blk r_blk]
+                            DataConstructor::Block.tag(), // [rcons] [lcons] [l_blk r_blk]
                             // Try the native fast path first (eu-5ehp6). It
                             // returns the merged entry list when both entry
                             // lists can be read without forcing anything,
                             // and Unit otherwise, when the ordinary path
                             // below runs exactly as it always has.
                             case(
-                                call::bif::merge_fast(lref(2), lref(0)),
+                                call::bif::merge_fast(lref(1), lref(0)),
                                 vec![(
                                     DataConstructor::Unit.tag(),
                                     // Unit binds nothing:
-                                    // [rcons rindex] [lcons lindex] [l_blk r_blk]
+                                    // [rcons] [lcons] [l_blk r_blk]
                                     let_(
                                         vec![pack_items(|kv| PackPair.global(kv))],
-                                        // [pack] [rcons rindex] [lcons lindex]
+                                        // [pack] [rcons] [lcons]
                                         force(
-                                            app(lref(0), vec![lref(3), lref(0)]),
-                                            // [p-l] [pack] [rcons rindex] [lcons lindex]
+                                            app(lref(0), vec![lref(2), lref(0)]),
+                                            // [p-l] [pack] [rcons] [lcons]
                                             force(
                                                 app(lref(1), vec![lref(2), lref(1)]),
-                                                // [p-r] [p-l] [pack] [rcons rindex] [lcons lindex]
+                                                // [p-r] [p-l] [pack] [rcons] [lcons]
                                                 force(
                                                     call::bif::merge(lref(1), lref(0)),
                                                     closed_block(0),
@@ -1428,7 +1320,7 @@ impl CustomWrapper for Merge {
                                         ),
                                     ),
                                 )],
-                                // [merged] [rcons rindex] [lcons lindex] [l_blk r_blk]
+                                // [merged] [rcons] [lcons] [l_blk r_blk]
                                 closed_block(0),
                             ),
                         )],
@@ -1646,22 +1538,22 @@ impl CustomWrapper for MergeWith {
             switch(
                 local(0),
                 vec![(
-                    DataConstructor::Block.tag(), // [lcons lindex] [l r f]
+                    DataConstructor::Block.tag(), // [lcons] [l r f]
                     switch(
-                        local(3),
+                        local(2),
                         vec![(
-                            DataConstructor::Block.tag(), // [rcons rindex] [lcons lindex] [l r f]
+                            DataConstructor::Block.tag(), // [rcons] [lcons] [l r f]
                             let_(
                                 vec![pair_items],
-                                // [pack] [rcons rindex] [lcons lindex] [l r f]
+                                // [pack] [rcons] [lcons] [l r f]
                                 force(
-                                    app(lref(0), vec![lref(3), lref(0)]),
-                                    // [p-l] [pack] [rcons rindex] [lcons lindex] [l r f]
+                                    app(lref(0), vec![lref(2), lref(0)]),
+                                    // [p-l] [pack] [rcons] [lcons] [l r f]
                                     force(
                                         app(lref(1), vec![lref(2), lref(1)]),
-                                        // [p-r] [p-l] [pack] [rcons rindex] [lcons lindex] [l r f]
+                                        // [p-r] [p-l] [pack] [rcons] [lcons] [l r f]
                                         force(
-                                            call::bif::merge_with(lref(1), lref(0), lref(9)),
+                                            call::bif::merge_with(lref(1), lref(0), lref(7)),
                                             closed_block(0),
                                         ),
                                     ),
@@ -1743,12 +1635,12 @@ impl CustomWrapper for DeepMerge {
             case(
                 local(0), // l_blk
                 vec![(
-                    DataConstructor::Block.tag(), // [lcons lindex] [l_blk r_blk]
+                    DataConstructor::Block.tag(), // [lcons] [l_blk r_blk]
                     case(
-                        local(3), // r_blk in [lcons lindex l_blk r_blk]
+                        local(2), // r_blk
                         vec![(
-                            DataConstructor::Block.tag(), // [rcons rindex lcons lindex l_blk r_blk]
-                            MergeWith.global(lref(4), lref(5), self.gref()),
+                            DataConstructor::Block.tag(), // [rcons] [lcons] [l_blk r_blk]
+                            MergeWith.global(lref(2), lref(3), self.gref()),
                         )],
                         // r not block: return r_whnf
                         local(0),
@@ -1933,35 +1825,27 @@ pub mod tests {
 
         // Wrap in Block
         let block_idx = bindings.len();
-        bindings.push(value(data(
-            DataConstructor::Block.tag(),
-            vec![lref(list_idx), no_index()],
-        )));
+        bindings.push(value(block(lref(list_idx))));
 
         (bindings, block_idx)
     }
 
-    #[test]
-    pub fn test_block_lookup_below_threshold() {
-        // 15 keys — below BLOCK_INDEX_THRESHOLD (16)
-        let (mut bindings, block_idx) = build_n_key_block(15);
-
-        // Lookup k0 (first key)
+    /// What `LOOKUPOR` finds for `key` in a block of `n` keys, or "default".
+    fn lookup_in_n_key_block(key: &str, n: usize) -> Option<String> {
+        let (mut bindings, block_idx) = build_n_key_block(n);
         let key_idx = bindings.len();
-        bindings.push(value(box_sym("k0")));
-        let default_idx = bindings.len();
-        bindings.push(value(box_str("fail")));
-        let lookup_idx = bindings.len();
+        bindings.push(value(box_sym(key)));
+        bindings.push(value(box_str("default")));
         bindings.push(value(LookupOr.global(
             lref(key_idx),
-            lref(default_idx),
+            lref(key_idx + 1),
             lref(block_idx),
         )));
 
         let syntax = letrec_(
             bindings,
             case(
-                local(lookup_idx),
+                local(key_idx + 2),
                 vec![(DataConstructor::BoxedString.tag(), local(0))],
                 unit(),
             ),
@@ -1970,133 +1854,24 @@ pub mod tests {
         let rt = runtime();
         let mut m = testing::machine(rt.as_ref(), syntax);
         m.run(Some(5000)).unwrap();
-        assert_eq!(m.string_return(), Some("v0".to_string()));
+        m.string_return()
     }
 
     #[test]
-    pub fn test_block_lookup_at_threshold() {
-        // 16 keys — at BLOCK_INDEX_THRESHOLD, index should be built
-        let (mut bindings, block_idx) = build_n_key_block(16);
-
-        // Lookup k15 (last key)
-        let key_idx = bindings.len();
-        bindings.push(value(box_sym("k15")));
-        let default_idx = bindings.len();
-        bindings.push(value(box_str("fail")));
-        let lookup_idx = bindings.len();
-        bindings.push(value(LookupOr.global(
-            lref(key_idx),
-            lref(default_idx),
-            lref(block_idx),
-        )));
-
-        let syntax = letrec_(
-            bindings,
-            case(
-                local(lookup_idx),
-                vec![(DataConstructor::BoxedString.tag(), local(0))],
-                unit(),
-            ),
-        );
-
-        let rt = runtime();
-        let mut m = testing::machine(rt.as_ref(), syntax);
-        m.run(Some(5000)).unwrap();
-        assert_eq!(m.string_return(), Some("v15".to_string()));
+    pub fn test_block_lookup_finds_each_position() {
+        for (key, expected) in [("k0", "v0"), ("k8", "v8"), ("k16", "v16")] {
+            assert_eq!(lookup_in_n_key_block(key, 17).as_deref(), Some(expected));
+        }
     }
 
     #[test]
-    pub fn test_block_lookup_above_threshold() {
-        // 17 keys — above BLOCK_INDEX_THRESHOLD
-        let (mut bindings, block_idx) = build_n_key_block(17);
-
-        // Lookup k8 (middle key)
-        let key_idx = bindings.len();
-        bindings.push(value(box_sym("k8")));
-        let default_idx = bindings.len();
-        bindings.push(value(box_str("fail")));
-        let lookup_idx = bindings.len();
-        bindings.push(value(LookupOr.global(
-            lref(key_idx),
-            lref(default_idx),
-            lref(block_idx),
-        )));
-
-        let syntax = letrec_(
-            bindings,
-            case(
-                local(lookup_idx),
-                vec![(DataConstructor::BoxedString.tag(), local(0))],
-                unit(),
-            ),
-        );
-
-        let rt = runtime();
-        let mut m = testing::machine(rt.as_ref(), syntax);
-        m.run(Some(5000)).unwrap();
-        assert_eq!(m.string_return(), Some("v8".to_string()));
-    }
-
-    #[test]
-    pub fn test_block_lookup_missing_key_below_threshold() {
-        // 15 keys — missing key should return default
-        let (mut bindings, block_idx) = build_n_key_block(15);
-
-        let key_idx = bindings.len();
-        bindings.push(value(box_sym("missing")));
-        let default_idx = bindings.len();
-        bindings.push(value(box_str("default-value")));
-        let lookup_idx = bindings.len();
-        bindings.push(value(LookupOr.global(
-            lref(key_idx),
-            lref(default_idx),
-            lref(block_idx),
-        )));
-
-        let syntax = letrec_(
-            bindings,
-            case(
-                local(lookup_idx),
-                vec![(DataConstructor::BoxedString.tag(), local(0))],
-                unit(),
-            ),
-        );
-
-        let rt = runtime();
-        let mut m = testing::machine(rt.as_ref(), syntax);
-        m.run(Some(5000)).unwrap();
-        assert_eq!(m.string_return(), Some("default-value".to_string()));
-    }
-
-    #[test]
-    pub fn test_block_lookup_missing_key_above_threshold() {
-        // 17 keys — missing key should return default (exercises index path)
-        let (mut bindings, block_idx) = build_n_key_block(17);
-
-        let key_idx = bindings.len();
-        bindings.push(value(box_sym("missing")));
-        let default_idx = bindings.len();
-        bindings.push(value(box_str("default-value")));
-        let lookup_idx = bindings.len();
-        bindings.push(value(LookupOr.global(
-            lref(key_idx),
-            lref(default_idx),
-            lref(block_idx),
-        )));
-
-        let syntax = letrec_(
-            bindings,
-            case(
-                local(lookup_idx),
-                vec![(DataConstructor::BoxedString.tag(), local(0))],
-                unit(),
-            ),
-        );
-
-        let rt = runtime();
-        let mut m = testing::machine(rt.as_ref(), syntax);
-        m.run(Some(5000)).unwrap();
-        assert_eq!(m.string_return(), Some("default-value".to_string()));
+    pub fn test_block_lookup_missing_key_gives_default() {
+        for n in [1, 17] {
+            assert_eq!(
+                lookup_in_n_key_block("missing", n).as_deref(),
+                Some("default")
+            );
+        }
     }
 
     #[test]
@@ -2123,10 +1898,7 @@ pub mod tests {
                     DataConstructor::ListCons.tag(),
                     vec![lref(2), lref(6)],
                 )),
-                value(data(
-                    DataConstructor::Block.tag(),
-                    vec![lref(7), no_index()],
-                )),
+                value(block(lref(7))),
                 value(box_sym("k1")),
                 value(box_str("fail")),
                 value(LookupOr.global(lref(9), lref(10), lref(8))),

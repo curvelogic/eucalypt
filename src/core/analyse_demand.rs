@@ -104,17 +104,11 @@ pub fn build_intrinsic_signatures() -> HashMap<String, DemandSignature> {
         vec![Demand::strict_once(), Demand::lazy_once()],
     );
 
-    // LOOKUPOR: obj strict+once, key strict+once, fallback lazy+once, (extra arg)
-    if let Some(sig) = sigs.get_mut("LOOKUPOR") {
-        // LOOKUPOR has 4 args: object(0), key(1), fallback(2), extra(3)
-        // object and key are strict; fallback is lazy+once
-        if sig.len() >= 3 {
-            sig[2] = Demand::lazy_once();
-        }
-    }
-    if let Some(sig) = sigs.get_mut("LOOKUPOR#") {
-        if sig.len() >= 3 {
-            sig[2] = Demand::lazy_once();
+    // LOOKUPOR(key, default, block): the default is lazy+once, as it is
+    // wanted only when the block does not have the key
+    for name in ["LOOKUPOR", "LOOKUPOR#"] {
+        if let Some(sig) = sigs.get_mut(name) {
+            sig[1] = Demand::lazy_once();
         }
     }
 

@@ -12,6 +12,7 @@ pub mod error;
 pub mod git;
 pub mod jsonl;
 mod nesting;
+mod stand_ins;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stream;
 pub mod text;
