@@ -578,7 +578,8 @@ fn invalid_element(smid: Smid, collection: &IntrinsicType, found: String) -> Exe
 
 /// Convert a native value to a set/vec element.
 ///
-/// Numbers, strings and symbols are elements; anything else raises
+/// Numbers, strings and symbols are elements (booleans and null have no
+/// native form: see [`closure_to_element`]); anything else raises
 /// [`ExecutionError::InvalidElement`] for `collection` at `smid`. A
 /// string element shares the argument's `HeapString` (no copy).
 pub fn native_to_element(
@@ -608,7 +609,7 @@ pub fn native_to_element(
 /// Convert an evaluated value handle (a list element, say) to a set/vec
 /// element, looking through boxed scalars.
 ///
-/// Anything but a number, string or symbol raises
+/// Anything but a number, string, symbol, boolean or null raises
 /// [`ExecutionError::InvalidElement`] for `collection`, located at the
 /// intrinsic's call site and naming what the element was.
 pub fn closure_to_element(
@@ -617,6 +618,7 @@ pub fn closure_to_element(
     item: &AbiClosure,
     collection: &IntrinsicType,
 ) -> Result<crate::eval::memory::set::Primitive, ExecutionError> {
+    use crate::eval::memory::set::Primitive as SetPrim;
     let smid = machine.annotation();
     let dc: Option<DataConstructor> = machine
         .data_tag(view, item)
@@ -629,6 +631,9 @@ pub fn closure_to_element(
         }
     }
     let found = match dc {
+        Some(DataConstructor::BoolTrue) => return Ok(SetPrim::Bool(true)),
+        Some(DataConstructor::BoolFalse) => return Ok(SetPrim::Bool(false)),
+        Some(DataConstructor::Unit) => return Ok(SetPrim::Null),
         Some(
             DataConstructor::BoxedNumber
             | DataConstructor::BoxedString
@@ -645,8 +650,6 @@ pub fn closure_to_element(
         Some(DataConstructor::BoxedZdt) => with_article(&IntrinsicType::ZonedDateTime),
         Some(DataConstructor::ListNil | DataConstructor::ListCons) => "a list".to_string(),
         Some(DataConstructor::Block) => "a block".to_string(),
-        Some(DataConstructor::BoolTrue | DataConstructor::BoolFalse) => "a boolean".to_string(),
-        Some(DataConstructor::Unit) => "null".to_string(),
         Some(_) => "a structured value".to_string(),
         // No data tag: an unsaturated lambda or partial application. Its
         // own annotation says where it was written, so the diagnostic can
@@ -662,16 +665,45 @@ pub fn closure_to_element(
     Err(invalid_element(smid, collection, found))
 }
 
-/// Convert a set/vec Primitive back to a Native value
-pub fn set_primitive_to_native(prim: &crate::eval::memory::set::Primitive) -> Native {
+/// The value handle a program sees for a boolean.
+pub fn bool_value(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    b: bool,
+) -> Result<AbiClosure, ExecutionError> {
+    let tag = if b {
+        DataConstructor::BoolTrue
+    } else {
+        DataConstructor::BoolFalse
+    };
+    machine.data_value(view, tag.tag(), &[])
+}
+
+/// The value handle a program sees for null.
+pub fn null_value(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+) -> Result<AbiClosure, ExecutionError> {
+    machine.data_value(view, DataConstructor::Unit.tag(), &[])
+}
+
+/// The value handle a program sees for a set/vec element.
+pub fn primitive_value(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    prim: &crate::eval::memory::set::Primitive,
+) -> Result<AbiClosure, ExecutionError> {
     use crate::eval::memory::set::Primitive as SetPrim;
-    match prim {
+    let native = match prim {
+        SetPrim::Null => return null_value(machine, view),
+        SetPrim::Bool(b) => return bool_value(machine, view, *b),
         SetPrim::Num(n) => {
             Native::Num(n.to_number().unwrap_or_else(|| serde_json::Number::from(0)))
         }
         SetPrim::Str(s) => Native::Str(*s),
         SetPrim::Sym(id) => Native::Sym(*id),
-    }
+    };
+    boxed_value(machine, view, native)
 }
 
 /// Helper for intrinsics to access a set arg

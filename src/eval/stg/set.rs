@@ -4,9 +4,9 @@
 //! construction, membership, mutation, and set algebra. A set is a header
 //! over the dict's persistent ordered tree (`memory::set::HeapSet`), so add,
 //! remove and membership are O(log n) and each operation shares the
-//! untouched parts of its input. Elements are numbers, strings, symbols
-//! and lists of elements (dict design note, OPEN 8), keyed exactly as dict
-//! keys are.
+//! untouched parts of its input. Elements are null, booleans, numbers,
+//! strings, symbols and lists of elements (dict design note, OPEN 8), stored
+//! as dict keys are.
 
 use std::collections::HashMap;
 
@@ -36,8 +36,8 @@ use super::{
 /// The deepest nesting accepted in a list element, as for dict keys.
 const MAX_ELEMENT_DEPTH: usize = MAX_KEY_DEPTH;
 
-/// Convert an evaluated (deep-forced) set element to its key: a number,
-/// string or symbol, or a list of elements (design note OPEN 8).
+/// Convert an evaluated (deep-forced) set element to its key: null, a
+/// boolean, number, string or symbol, or a list of elements (design note OPEN 8).
 ///
 /// Anything else raises [`ExecutionError::InvalidElement`] at the
 /// intrinsic's call site. A list holding something else is described as

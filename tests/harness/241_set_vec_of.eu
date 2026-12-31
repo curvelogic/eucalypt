@@ -51,4 +51,39 @@ elems(v): range(0, v vec.len) map(vec-at(v))
 
 t18: elems(ys vec.from-list) = elems(ys vec.of)
 
-RESULT: [t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16, t17, t18] all-true? then(:PASS, :FAIL)
+` "Booleans and null among the other primitives (eu-oaz72.30)."
+mixed: [true, null, 1, "a", false, :s]
+
+# A vec keeps them, in order, as the booleans and null they were
+t19: (mixed vec.of vec.to-list) = mixed
+t20: elems(mixed vec.of) = mixed
+t21: (mixed vec.of vec.nth(0)) then(true, false)
+t22: (mixed vec.of vec.nth(1)) null?
+t23: (mixed vec.of vec.slice(0, 2) vec.to-list) = [true, null]
+t24: ([1, 2, 3] map(> 1) vec.of vec.to-list) = [false, true, true]
+t25: (vec.shuffle-raw([0, 0, 0, 0, 0], mixed vec.of) vec.to-list set.of) = (mixed set.of)
+t26: (vec.sample-raw([0, 0], mixed vec.of) vec.to-list) = [true, null]
+
+# A set holds each once, in the order null, false, true, then the rest
+t27: (set.from-list[true, false, true] set.size) = 2
+t28: (mixed ++ mixed set.of set.to-list) = [null, false, true, 1, "a", :s]
+t29: (set.of[null, null] set.to-list) = [null]
+t30: (∅ set.add(true) set.add(null) set.add(1 = 2) set.to-list) = [null, false, true]
+t31: (mixed set.of set.remove(null) set.remove(true) set.to-list) = [false, 1, "a", :s]
+t32: (null ∈ set.of[null]) ∧ (null ∉ set.of[false, 0, ""]) ∧ (false ∉ set.of[null, 0, true]) ∧ (true ∉ set.of[1, "true", :true])
+t33: (mixed set.of set.min) null?
+t34: (set.of[true, false] set.max) then(true, false)
+t35: (set.of[2, null, true] set.pop-min second set.to-list) = [true, 2]
+t36: (set.of[true, 1] ∪ set.of[true, null] set.to-list) = [null, true, 1]
+t37: ((set.of[true, 1] ∩ set.of[true, null] set.to-list) = [true]) ∧ ((set.of[true, 1] ∖ set.of[true, null] set.to-list) = [1])
+t38: (set.sample-raw([0, 0], mixed set.of) set.to-list) = [null, false]
+
+# So may the lists in a set, compared element by element
+t39: (set.of[[1, true], [1, null], [1, false], [1, true]] set.to-list) = [[1, null], [1, false], [1, true]]
+t40: [1, [null, true]] ∈ set.of[[1, [null, true]]]
+
+# They are written as booleans and null
+t41: (mixed vec.of render-as(:json)) = (mixed render-as(:json))
+t42: ([true, [null]] set.of render-as(:json)) = ([true, [null]] render-as(:json))
+
+RESULT: [t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16, t17, t18, t19, t20, t21, t22, t23, t24, t25, t26, t27, t28, t29, t30, t31, t32, t33, t34, t35, t36, t37, t38, t39, t40, t41, t42] all-true? then(:PASS, :FAIL)

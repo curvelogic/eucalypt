@@ -14,9 +14,8 @@ use crate::eval::{
 };
 
 use super::support::{
-    boxed_value, closure_to_element, collect_num_list, data_list_arg, index_value,
-    machine_return_heap_vec, machine_return_num, machine_return_vec, num_arg,
-    set_primitive_to_native, vec_arg,
+    closure_to_element, collect_num_list, data_list_arg, index_value, machine_return_heap_vec,
+    machine_return_num, machine_return_vec, num_arg, primitive_value, vec_arg,
 };
 
 /// VEC.OF — convert a list of primitives to a vec.
@@ -94,11 +93,11 @@ impl StgIntrinsic for VecNth {
         let prim = v
             .get(n)
             .ok_or_else(|| ExecutionError::VecIndexOutOfRange(smid, index, v.len()))?;
-        let native = set_primitive_to_native(&prim);
-        // Return a boxed value so that the result is comparable via the EQ
-        // wrapper's Cons branches, matching the format of list elements and
-        // the output of other intrinsics.
-        let value = boxed_value(machine, view, native)?;
+        // Return the value as a program sees it (boxed, or a boolean or
+        // null) so that the result is comparable via the EQ wrapper's Cons
+        // branches, matching the format of list elements and the output of
+        // other intrinsics.
+        let value = primitive_value(machine, view, &prim)?;
         machine.set_result(value)
     }
 }
@@ -213,7 +212,8 @@ impl CallGlobal2 for VecShuffle {}
 /// VEC.TO_LIST — convert a vec to a cons-list.
 ///
 /// Elements are wrapped in the appropriate box constructors
-/// (BoxedNumber, BoxedString, BoxedSymbol) matching the list format.
+/// (BoxedNumber, BoxedString, BoxedSymbol) matching the list format;
+/// booleans and null are their own constructors.
 pub struct VecToList;
 
 impl StgIntrinsic for VecToList {
@@ -229,7 +229,7 @@ impl StgIntrinsic for VecToList {
 
         let items = elements
             .iter()
-            .map(|prim| boxed_value(machine, view, set_primitive_to_native(prim)))
+            .map(|prim| primitive_value(machine, view, prim))
             .collect::<Result<_, _>>()?;
         machine.return_closure_list(view, items)
     }

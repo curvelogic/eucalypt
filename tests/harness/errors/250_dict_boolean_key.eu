@@ -1,0 +1,2 @@
+` "A boolean may be a set element but not a dict key, nor in a list that is one (eu-oaz72.30)."
+result: dict.of[[[1, true], 2]] dict.size
