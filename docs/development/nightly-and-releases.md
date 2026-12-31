@@ -27,10 +27,10 @@ or start a run on your branch:
 
 ## A red run
 
-GitHub emails the person who last changed the workflow's schedule, and the badge
-in the README turns red. Treat it as a failure on master: compare the run's
-commit with that of the last green run to find what changed, and fix it before
-the next release.
+GitHub emails the person who last changed the workflow's schedule, and the
+badge in the README turns red (it ignores runs started by hand). Treat it as a
+failure on master: compare the run's commit with that of the last green run to
+find what changed, and fix it before the next release.
 
 ## Making a release
 

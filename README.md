@@ -1,7 +1,7 @@
 # eucalypt
 
 [![eucalypt build](https://github.com/curvelogic/eucalypt/actions/workflows/build-rust.yaml/badge.svg)](https://github.com/curvelogic/eucalypt/actions/workflows/build-rust.yaml)
-[![nightly checks](https://github.com/curvelogic/eucalypt/actions/workflows/nightly.yaml/badge.svg)](https://github.com/curvelogic/eucalypt/actions/workflows/nightly.yaml)
+[![nightly checks](https://github.com/curvelogic/eucalypt/actions/workflows/nightly.yaml/badge.svg?event=schedule)](https://github.com/curvelogic/eucalypt/actions/workflows/nightly.yaml)
 
 [Eucalypt](https://eucalypt.curvelogic.info/) is a tool and a
 small functional language for generating, templating, rendering and
