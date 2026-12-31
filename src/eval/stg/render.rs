@@ -38,115 +38,93 @@ impl CustomWrapper for Render {
     fn custom_wrapper(&self) -> LambdaForm {
         let dict_render_view = DictRenderView.bif_index();
 
-        let suppressed = lambda(
-            1,
-            demeta(
-                local(0),
-                // [meta body] [arg]
-                Suppresses.global(lref(0)),
-                // no meta
-                f(),
-            ),
-        );
-
-        let tagfn = lambda(
-            1,
-            demeta(
-                local(0),
-                // [meta body] [arg]
-                Tag.global(lref(0)),
-                // no meta
-                unit(),
-            ),
-        );
-
         let render = lambda(
             1,
-            letrec_(
-                vec![tagfn, value(app(lref(0), vec![lref(2)]))], // [tagfn tag] [x]
+            let_(
+                vec![value(Tag.global(lref(0)))], // [tag] [x]
                 case(
-                    local(2),
+                    local(1),
                     vec![
                         (DataConstructor::Unit.tag(), call::bif::emit0()),
                         (DataConstructor::BoolTrue.tag(), call::bif::emitt()),
                         (DataConstructor::BoolFalse.tag(), call::bif::emitf()),
                         (
-                            DataConstructor::BoxedNumber.tag(), // [num] [tagfn tag] [boxnum]
+                            DataConstructor::BoxedNumber.tag(), // [num] [tag] [boxnum]
                             case(
-                                local(2),
+                                local(1),
                                 vec![(
-                                    DataConstructor::BoxedString.tag(), // [tag] [num] [tagfn tag] [boxnum]
+                                    DataConstructor::BoxedString.tag(), // [tag] [num] [tag] [boxnum]
                                     force(call::bif::emit_tag_native(lref(0), lref(1)), unit()),
                                 )],
-                                force(EmitNative.global(lref(1)), unit()), // [()] [num] [tagfn tag] [boxnum]
+                                force(EmitNative.global(lref(1)), unit()), // [()] [num] [tag] [boxnum]
                             ),
                         ),
                         (
-                            DataConstructor::BoxedSymbol.tag(), // [sym] [tagfn tag] [boxsym]
+                            DataConstructor::BoxedSymbol.tag(), // [sym] [tag] [boxsym]
                             case(
-                                local(2),
+                                local(1),
                                 vec![(
-                                    DataConstructor::BoxedString.tag(), // [tag] [sym] [tagfn tag] [boxsym]
+                                    DataConstructor::BoxedString.tag(), // [tag] [sym] [tag] [boxsym]
                                     force(call::bif::emit_tag_native(lref(0), lref(1)), unit()),
                                 )],
-                                force(EmitNative.global(lref(1)), unit()), // [()] [sym] [tagfn tag] [boxsym]
+                                force(EmitNative.global(lref(1)), unit()), // [()] [sym] [tag] [boxsym]
                             ),
                         ),
                         (
-                            DataConstructor::BoxedString.tag(), // [str] [tagfn tag] [boxstr]
+                            DataConstructor::BoxedString.tag(), // [str] [tag] [boxstr]
                             case(
-                                local(2),
+                                local(1),
                                 vec![(
-                                    DataConstructor::BoxedString.tag(), // [tagstr] [str] [tagfn tag] [boxstr]
+                                    DataConstructor::BoxedString.tag(), // [tagstr] [str] [tag] [boxstr]
                                     force(call::bif::emit_tag_native(lref(0), lref(1)), unit()),
                                 )],
-                                force(EmitNative.global(lref(1)), unit()), // [()] [str] [boxstr] [tagfn tag]
+                                force(EmitNative.global(lref(1)), unit()), // [()] [str] [boxstr] [tag]
                             ),
                         ),
                         (
-                            DataConstructor::BoxedTypeData.tag(), // [str] [tagfn tag] [boxtd]
+                            DataConstructor::BoxedTypeData.tag(), // [str] [tag] [boxtd]
                             case(
-                                local(2),
+                                local(1),
                                 vec![(
-                                    DataConstructor::BoxedString.tag(), // [tagstr] [str] [tagfn tag] [boxtd]
+                                    DataConstructor::BoxedString.tag(), // [tagstr] [str] [tag] [boxtd]
                                     force(call::bif::emit_tag_native(lref(0), lref(1)), unit()),
                                 )],
-                                force(EmitNative.global(lref(1)), unit()), // [()] [str] [boxtd] [tagfn tag]
+                                force(EmitNative.global(lref(1)), unit()), // [()] [str] [boxtd] [tag]
                             ),
                         ),
                         (
-                            DataConstructor::BoxedZdt.tag(), // [zdt] [tagfn tag] [boxzdt]
+                            DataConstructor::BoxedZdt.tag(), // [zdt] [tag] [boxzdt]
                             case(
-                                local(2),
+                                local(1),
                                 vec![(
-                                    DataConstructor::BoxedString.tag(), // [tag] [zdt] [tagfn tag] [boxzdt]
+                                    DataConstructor::BoxedString.tag(), // [tag] [zdt] [tag] [boxzdt]
                                     force(call::bif::emit_tag_native(lref(0), lref(1)), unit()),
                                 )],
-                                force(EmitNative.global(lref(1)), unit()), // [()] [zdt] [tagfn tag] [boxzdt]
+                                force(EmitNative.global(lref(1)), unit()), // [()] [zdt] [tag] [boxzdt]
                             ),
                         ),
                         (
-                            DataConstructor::ListCons.tag(), // [h t] [tagfn tag],
+                            DataConstructor::ListCons.tag(), // [h t] [tag],
                             force(
-                                // [h t] [tagfn tag]
+                                // [h t] [tag]
                                 case(
-                                    local(3),
+                                    local(2),
                                     vec![(
-                                        DataConstructor::BoxedString.tag(), // [tagstr] [h t] [tagfn tag]
+                                        DataConstructor::BoxedString.tag(), // [tagstr] [h t] [tag]
                                         force(call::bif::emit_tag_seq_start(lref(0)), unit()),
                                     )],
                                     call::bif::emit_seq_start(),
-                                ), // [()] [h t] [tagfn tag] [cons],
-                                force(RenderItems.global(lref(5)), call::bif::emit_seq_end()),
+                                ), // [()] [h t] [tag] [cons],
+                                force(RenderItems.global(lref(4)), call::bif::emit_seq_end()),
                             ),
                         ),
                         (
-                            DataConstructor::ListNil.tag(), // [tagfn tag]
+                            DataConstructor::ListNil.tag(), // [tag]
                             force(
                                 case(
-                                    local(1),
+                                    local(0),
                                     vec![(
-                                        DataConstructor::BoxedString.tag(), // // [tagstr] [] [lcons] [tagfn tag]
+                                        DataConstructor::BoxedString.tag(), // // [tagstr] [] [lcons] [tag]
                                         force(call::bif::emit_tag_seq_start(lref(0)), unit()),
                                     )],
                                     call::bif::emit_seq_start(),
@@ -155,38 +133,38 @@ impl CustomWrapper for Render {
                             ),
                         ),
                         (
-                            DataConstructor::Block.tag(), // [items] [tagfn tag]
-                            render_mapping(0, 2),
+                            DataConstructor::Block.tag(), // [items] [tag]
+                            render_mapping(0, 1),
                         ),
                     ],
-                    // [x] [tagfn tag] [x]: any other value. A dict renders
+                    // [x] [tag] [x]: any other value. A dict renders
                     // as a mapping of its entries in key order (design note
                     // §8). Everything else is emitted as a native, with its
                     // tag: a bare number, as a built-in returns, comes here.
                     force(
                         app_bif(dict_render_view, vec![lref(0)]),
-                        // [view] [x] [tagfn tag] [x]
+                        // [view] [x] [tag] [x]
                         case(
                             local(0),
                             vec![
                                 (
-                                    DataConstructor::ListCons.tag(), // [h t] [view] [x] [tagfn tag] [x]
-                                    render_mapping(2, 5),
+                                    DataConstructor::ListCons.tag(), // [h t] [view] [x] [tag] [x]
+                                    render_mapping(2, 4),
                                 ),
                                 (
-                                    DataConstructor::ListNil.tag(), // [view] [x] [tagfn tag] [x]
-                                    render_mapping(0, 3),
+                                    DataConstructor::ListNil.tag(), // [view] [x] [tag] [x]
+                                    render_mapping(0, 2),
                                 ),
                             ],
-                            // [()] [view] [x] [tagfn tag] [x]
+                            // [()] [view] [x] [tag] [x]
                             case(
-                                local(4),
+                                local(3),
                                 vec![(
-                                    // [tagstr] [()] [view] [x] [tagfn tag] [x]
+                                    // [tagstr] [()] [view] [x] [tag] [x]
                                     DataConstructor::BoxedString.tag(),
                                     call::bif::emit_tag_native(lref(0), lref(3)),
                                 )],
-                                // [()] [()] [view] [x] [tagfn tag] [x]
+                                // [()] [()] [view] [x] [tag] [x]
                                 EmitNative.global(lref(3)),
                             ),
                         ),
@@ -198,13 +176,13 @@ impl CustomWrapper for Render {
         lambda(
             1,
             let_(
-                vec![suppressed, render], // [s r] [arg]
+                vec![render], // [r] [arg]
                 switch(
-                    app(lref(0), vec![lref(2)]),
+                    Suppresses.global(lref(1)),
                     vec![
                         (
-                            DataConstructor::BoolFalse.tag(), // [] [s r] [arg]
-                            app(lref(1), vec![lref(2)]),
+                            DataConstructor::BoolFalse.tag(), // [] [r] [arg]
+                            app(lref(0), vec![lref(1)]),
                         ),
                         (DataConstructor::BoolTrue.tag(), unit()),
                     ],
@@ -357,36 +335,92 @@ impl StgIntrinsic for Saturated {
 
 impl CallGlobal1 for Saturated {}
 
-/// Determine whether the specified metadata suppresses render
+/// Within the handler of `demeta(v)`, `[meta body] [v]`: the value of `key` in
+/// the metadata of `v`, or `none` if it has none. It is what `meta(v)` gives
+/// for the key, found without building the combined metadata.
+///
+/// The outermost layer that has the key decides, and the metadata beneath it
+/// is not evaluated. Metadata that is not a block ends the search, as it hides
+/// the layers beneath it from `meta` (see
+/// [`combine_metadata`](super::block::combine_metadata)).
+fn from_metadata(key: &str, none: Rc<StgSyn>) -> Rc<StgSyn> {
+    // [meta body] ...: the key in this layer, or else `deeper`, evaluated
+    // with the metadata's fields before them: [xs] [meta body] ...
+    let in_layer = |deeper: Rc<StgSyn>| {
+        case(
+            local(0),
+            vec![(
+                DataConstructor::Block.tag(),
+                let_(
+                    // used at most once, so not a thunk
+                    vec![value(deeper)],
+                    // [deeper] [xs] [meta body] ...
+                    LookupOrUnboxed.global(sym(key), lref(0), lref(2)),
+                ),
+            )],
+            // [meta'] [meta body] ...
+            none.clone(),
+        )
+    };
+    // The search from the second layer on, passed itself to recurse
+    let find = lambda(
+        2, // [v find]
+        demeta(
+            local(0),
+            // [meta body] [v find]
+            in_layer(app(lref(4), vec![lref(2), lref(4)])),
+            // no more layers: [v'] [v find]
+            none.clone(),
+        ),
+    );
+    in_layer(
+        // [xs] [meta body] [v]
+        // `body` is a copy of the slot that holds the body, so work done in it
+        // would be done again by the next reader. Evaluating `v` leaves the
+        // results in the slots themselves, at every layer: doing it again at
+        // each would take time in the square of the number of layers.
+        seq(
+            local(3),
+            demeta(
+                local(3),
+                // [meta body'] [xs] [meta body] [v]
+                let_(
+                    vec![find],
+                    // [find] [meta body'] ...
+                    app(lref(0), vec![lref(2), lref(0)]),
+                ),
+                // never taken, as `v` has metadata
+                none.clone(),
+            ),
+        ),
+    )
+}
+
+/// Determine whether a value's metadata suppresses render
 pub struct Suppresses;
 
 impl CustomWrapper for Suppresses {
     fn custom_wrapper(&self) -> LambdaForm {
         lambda(
-            1,
-            let_(
-                vec![value(box_sym("normal"))],
-                case(
-                    local(1), // [:normal] [arg]
-                    vec![(
-                        DataConstructor::Block.tag(),
-                        // [xs] [:normal] [arg]
-                        unbox_sym(
-                            LookupOrUnboxed.global(sym("export"), lref(1), lref(2)),
-                            // [export_sym] [xs] [:normal] [arg]
-                            // Suppress if export is :suppress or :internal (M4).
-                            let_(
-                                vec![
-                                    value(Eq.global(lref(0), sym("suppress"))),
-                                    value(Eq.global(lref(0), sym("internal"))),
-                                ],
-                                // [eq_internal(0) eq_suppress(1) export_sym(2) ...]
-                                Or.global(lref(0), lref(1)),
-                            ),
-                        ),
-                    )],
-                    f(),
+            1, // [v]
+            demeta(
+                local(0),
+                // [meta body] [v]
+                unbox_sym(
+                    from_metadata("export", box_sym("normal")),
+                    // [export_sym] [meta body] [v]
+                    // Suppress if export is :suppress or :internal (M4).
+                    let_(
+                        vec![
+                            value(Eq.global(lref(0), sym("suppress"))),
+                            value(Eq.global(lref(0), sym("internal"))),
+                        ],
+                        // [eq_suppress eq_internal] [export_sym] [meta body] [v]
+                        Or.global(lref(0), lref(1)),
+                    ),
                 ),
+                // no metadata: [v'] [v]
+                f(),
             ),
         )
     }
@@ -396,25 +430,19 @@ impl StgIntrinsic for Suppresses {}
 
 impl CallGlobal1 for Suppresses {}
 
-/// Determine whether the specified metadata suppresses render
+/// The tag that a value's metadata gives it for output, or unit
 pub struct Tag;
 
 impl CustomWrapper for Tag {
     fn custom_wrapper(&self) -> LambdaForm {
         lambda(
-            1,
-            let_(
-                vec![value(box_sym(""))],
-                case(
-                    local(1), // [:""] [arg]
-                    vec![(
-                        DataConstructor::Block.tag(),
-                        // [xs] [:""] [arg]
-                        LookupOrUnboxed.global(sym("tag"), lref(1), lref(2)),
-                    )],
-                    // [arg] [:""] [arg]
-                    local(1),
-                ),
+            1, // [v]
+            demeta(
+                local(0),
+                // [meta body] [v]
+                from_metadata("tag", unit()),
+                // no metadata: [v'] [v]
+                unit(),
             ),
         )
     }
@@ -437,7 +465,7 @@ impl CustomWrapper for RenderKv {
                 // [saturated suppresses unsuppressed] [v]
                 vec![
                     value(Saturated.global(lref(3))),
-                    value(demeta(local(3), Suppresses.global(lref(0)), f())),
+                    value(Suppresses.global(lref(3))),
                     value(Not.global(lref(1))),
                 ],
                 And.global(lref(0), lref(2)),
@@ -507,11 +535,17 @@ impl CustomWrapper for RenderOmit {
                     MaySuppress.global(lref(0)),
                     vec![
                         (DataConstructor::BoolTrue.tag(), unit()),
-                        // The body can have metadata of its own.
+                        // The layers beneath have no say.
                         (
                             DataConstructor::BoolFalse.tag(),
-                            self.global(lref(2), lref(1)),
+                            force(
+                                local(1),
+                                // [body'] [meta body] [kv v]
+                                app_bif(self.bif_index(), vec![lref(3), lref(0)]),
+                            ),
                         ),
+                        // The body can have metadata of its own.
+                        (DataConstructor::Unit.tag(), self.global(lref(2), lref(1))),
                     ],
                 ),
                 // [body] [kv v]
@@ -551,7 +585,8 @@ impl StgIntrinsic for RenderOmit {
 impl CallGlobal2 for RenderOmit {}
 
 /// MAY_SUPPRESS(meta): whether metadata asks for its value to be left out of
-/// the output, or could if it were evaluated. It evaluates only code that
+/// the output, or could if it were evaluated; or unit, if it says nothing and
+/// leaves that to any metadata beneath it. It evaluates only code that
 /// builds a block or a list: the metadata, and its `export` value. It leaves
 /// alone what they hold otherwise, so it cannot fail.
 pub struct MaySuppress;
@@ -576,24 +611,32 @@ fn known_data(
     known.then_some(data)
 }
 
-/// The value of `export` in metadata: `None` if finding it takes evaluation
-/// that could fail or not end, `Some(None)` if there is none, or none that is
-/// a scalar.
+/// What metadata says of `export`.
+enum Export {
+    /// Nothing: any metadata beneath it decides.
+    Absent,
+    /// A value, or `None` for one that is not a scalar and for metadata that
+    /// is not a block, which hides any beneath it.
+    Settled(Option<Native>),
+}
+
+/// What metadata says of `export`: `None` if finding it takes evaluation that
+/// could fail or not end.
 fn known_export(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     meta: &AbiClosure,
-) -> Option<Option<Native>> {
+) -> Option<Export> {
     let meta = known_data(machine, view, meta)?;
     if machine.data_tag(view, &meta) != Some(DataConstructor::Block.tag()) {
         // Metadata that is a list, a scalar or a function exports nothing.
-        return Some(None);
+        return Some(Export::Settled(None));
     }
     let mut entries = machine.named_value(view, &machine.data_field(view, &meta, 0)?);
     for _ in 0..METADATA_ENTRY_LIMIT {
         let tag = machine.data_tag(view, &entries)?;
         if tag == DataConstructor::ListNil.tag() {
-            return Some(None);
+            return Some(Export::Absent);
         }
         if tag != DataConstructor::ListCons.tag() {
             return None;
@@ -606,7 +649,7 @@ fn known_export(
         if matches!(key, Native::Sym(id) if machine.symbol_pool().resolve(id) == "export") {
             let value = machine.data_field(view, &pair, 1)?;
             let value = known_data(machine, view, &value)?;
-            return Some(machine.value_native(view, &value));
+            return Some(Export::Settled(machine.value_native(view, &value)));
         }
         entries = machine.named_value(view, &machine.data_field(view, &entries, 1)?);
     }
@@ -623,10 +666,11 @@ impl StgIntrinsic for MaySuppress {
     ) -> Result<(), ExecutionError> {
         let meta = machine.resolve_closure(view, &args[0])?;
         let may = match known_export(machine, view, &meta) {
-            Some(Some(Native::Sym(id))) => {
+            Some(Export::Absent) => return machine.return_unit(view),
+            Some(Export::Settled(Some(Native::Sym(id)))) => {
                 matches!(machine.symbol_pool().resolve(id), "suppress" | "internal")
             }
-            Some(_) => false,
+            Some(Export::Settled(_)) => false,
             None => true,
         };
         machine_return_bool(machine, view, may)
@@ -696,8 +740,10 @@ pub mod tests {
                     vec![lref(2), lref(3)],
                 )),
                 value(block(lref(4))),
+                value(box_num(1)),
+                value(with_meta(lref(5), lref(6))),
             ],
-            Suppresses.global(lref(5)),
+            Suppresses.global(lref(7)),
         );
 
         let rt = runtime();
@@ -722,8 +768,10 @@ pub mod tests {
                     vec![lref(2), lref(3)],
                 )),
                 value(block(lref(4))),
+                value(box_num(1)),
+                value(with_meta(lref(5), lref(6))),
             ],
-            Suppresses.global(lref(5)),
+            Suppresses.global(lref(7)),
         );
 
         let rt = runtime();
@@ -738,8 +786,10 @@ pub mod tests {
             vec![
                 value(data(DataConstructor::ListNil.tag(), vec![])),
                 value(block(lref(0))),
+                value(box_num(1)),
+                value(with_meta(lref(1), lref(2))),
             ],
-            Suppresses.global(lref(1)),
+            Suppresses.global(lref(3)),
         );
 
         let rt = runtime();

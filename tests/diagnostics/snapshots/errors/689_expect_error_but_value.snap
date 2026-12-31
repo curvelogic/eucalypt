@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/680_expect_error_but_value
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/680_expect_error_but_value.eu
+fixture: errors/689_expect_error_but_value
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/689_expect_error_but_value.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/680_expect_error_but_value.eu:4:14
+primary: user tests/harness/errors/689_expect_error_but_value.eu:4:14
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -20,10 +20,10 @@ rust-panic: no
 --- stderr ---
 EXPECT FAILED: expected an error containing "out of range", got 2
 error: assertion failed: expected an error containing "out of range", got 2
-  ┌─ tests/harness/errors/680_expect_error_but_value.eu:4:14
+  ┌─ tests/harness/errors/689_expect_error_but_value.eu:4:14
   │
 4 │ x: xs nth(1) //=! "out of range"
   │              ^^^^
   │
   = while evaluating (outermost first):
-    - x at 680_expect_error_but_value.eu:4:14
+    - x at 689_expect_error_but_value.eu:4:14

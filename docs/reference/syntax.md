@@ -202,6 +202,30 @@ a list. It is right-associative:
 See [Functions and Combinators](../guide/functions-and-combinators.md)
 for more detail on destructuring.
 
+A list pattern or block pattern can also be the whole head of a declaration,
+which then declares **a name for each part of a value**:
+
+```eu
+[low, high]: [1, 10]
+{ x y: { z } }: { x: 1, y: { z: 2 }, other: 3 }
+[first : rest]: [1, 2, 3]
+sum: low + high + x + z + first
+```
+
+- As in a function's parameters, `[]` is an error, and so is a pattern with a
+  part that is not a name, a list pattern or a block pattern. `{}` and `[_]`
+  are patterns that declare nothing.
+- The names are keys of the block, in the order they are written, and must
+  differ from its other keys. `_` declares nothing.
+- The value is evaluated once at most, when one of the names is first used.
+- Metadata applies to every name, but for `type:`, `type-def:` and
+  `result-def:`, which are about the value, and `import:` and `embedding:`,
+  which say how to read it. `target:`, `precedence:`, `associates:` and
+  `monad:` are errors, and so is a target inside the value.
+- There must be a space, a comma or a new line before the pattern:
+  `f [a, b]: e` is `f` and then a pattern, and `f[a, b]: e` defines the
+  function `f`.
+
 ...and using some brackets and suitable names, you can define
 operators too, either binary:
 
@@ -320,7 +344,7 @@ content.
 
 If no `.return_expr` follows, the block uses **implicit return**: the desugarer
 synthesises `return({ a: a, b: b })` automatically, collecting all bound names
-(except those starting with `_`) into a block.
+(except `_`) into a block.
 
 #### Block metadata forms
 
@@ -353,7 +377,7 @@ id: { bind(m, f): f(m)  return(a): a }
 result: { :id a: 10  b: a + 1 }  # => { a: 10, b: 11 }
 ```
 
-Bound names starting with `_` are excluded from the implicit return block,
+The name `_` is excluded from the implicit return block,
 allowing intermediate computations to be suppressed.
 
 #### Desugaring
@@ -365,10 +389,12 @@ bind(ma, (a): bind(mb, (b): return(return_expr)))
 ```
 
 All declarations are bind steps.  Each bound name is in scope for later actions
-and for the return expression.  With an explicit `.expr`, the return expression
-may be any single element: a name (`.r`), a parenthesised expression
-(`.(x + y)`), a list, or a block.  With implicit return, bound names
-(excluding `_`-prefixed ones) are collected into a return block automatically.
+and for the return expression.  A step may have a list or block pattern in place
+of its name (`[a, b]: action`), which binds a name for each part of the
+result.  With an explicit `.expr`, the return expression may be any single
+element: a name (`.r`), a parenthesised expression (`.(x + y)`), a list, or
+a block.  With implicit return, bound names (excluding `_`) are collected into
+a return block automatically.
 
 **Example — identity monad (bracket pair, explicit return):**
 

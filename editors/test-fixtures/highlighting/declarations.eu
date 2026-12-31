@@ -38,3 +38,10 @@ nested: {
   inner(z): z * 2
   value: inner(21)
 }
+
+` "Names for the items of a list."
+[low, high]: [1, 10]
+
+[one : others]: [1, 2, 3]
+
+{ width size: { depth } }: { width: 2, size: { depth: 3 } }

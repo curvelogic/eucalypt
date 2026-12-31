@@ -54,6 +54,9 @@
           "include": "#bracket-declaration"
         },
         {
+          "include": "#pattern-declaration"
+        },
+        {
           "include": "#function-declaration"
         },
         {
@@ -532,6 +535,78 @@
         },
         {
           "name": "variable.parameter.eucalypt",
+          "match": "[\\p{Alphabetic}_•$?][\\p{Alphabetic}\\p{N}_$?!\\-*]*+|'[^']*'"
+        }
+      ]
+    },
+    "pattern-declaration": {
+      "comment": "A list or block pattern as a declaration head, naming the parts of a value: [a, b]:, [h : t]:, {x y: [z]}:. With no space before it, it is a parameter or an argument.",
+      "match": "(?<![\\p{Alphabetic}\\p{N}_$?!\\-*•'\")\\]}\\p{Pe}\\p{Pf}])(?<pat>\\[(?:[\\p{Alphabetic}_•$?][\\p{Alphabetic}\\p{N}_$?!\\-*]*+|'[^']*'|[\\s,:]|\\g<pat>)*\\]|\\{(?:[\\p{Alphabetic}_•$?][\\p{Alphabetic}\\p{N}_$?!\\-*]*+|'[^']*'|[\\s,:]|\\g<pat>)*\\})(?=\\s*:(?![\\p{Alphabetic}_•$?]|'))",
+      "captures": {
+        "1": {
+          "patterns": [
+            {
+              "include": "#declared-names"
+            }
+          ]
+        }
+      }
+    },
+    "declared-names": {
+      "comment": "In a pattern that heads a declaration: the names it declares, and the fields that it reads under another name.",
+      "patterns": [
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.list.begin.eucalypt"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.list.end.eucalypt"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#declared-names"
+            }
+          ]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.block.begin.eucalypt"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.block.end.eucalypt"
+            }
+          },
+          "patterns": [
+            {
+              "name": "variable.other.eucalypt",
+              "match": "(?:[\\p{Alphabetic}_•$?][\\p{Alphabetic}\\p{N}_$?!\\-*]*+|'[^']*')(?=\\s*:(?![\\p{Alphabetic}_•$?]|'))"
+            },
+            {
+              "include": "#declared-names"
+            }
+          ]
+        },
+        {
+          "name": "punctuation.separator.comma.eucalypt",
+          "match": ","
+        },
+        {
+          "name": "punctuation.separator.cons.eucalypt",
+          "match": ":"
+        },
+        {
+          "name": "variable.other.property.declaration.eucalypt",
           "match": "[\\p{Alphabetic}_•$?][\\p{Alphabetic}\\p{N}_$?!\\-*]*+|'[^']*'"
         }
       ]

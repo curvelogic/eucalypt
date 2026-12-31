@@ -1,0 +1,3 @@
+exit: 1
+stderr: "invalid formal parameter in function definition"
+location: 2:10

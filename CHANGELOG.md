@@ -61,6 +61,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu x.xml` and an import of `x.xml` read XML** (see *Fixed*): without `xml@` the file was read as eucalypt.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
 - **A merge keeps the metadata of both blocks** (see *Changed*): `left right` kept only the left's, and `left << right` and `merge(left, right)` only the right's. Where either block is a `:suppress` declaration, the result is now left out of the output, and where either has a YAML tag, the result is written with it. Declare the result with `{ export: :normal }` to show it. The exception is a right-hand block whose metadata is not a block, such as `{ :draft b: 2 }`: that metadata stands alone, so `base { :draft b: 2 }` is now written out, contents of a `:suppress` `base` included. `<<` combines the metadata of the values that both blocks have too: a field that is `:suppress` on the left stays hidden when the value that replaces it has a doc string.
+- **Output heeds every layer of a value's metadata** (see *Fixed*): a `:suppress` value or a YAML tag beneath a doc string or other metadata was written out, or written with no tag. So a documented copy of a `:suppress` declaration (`` ` "Doc" copy: base ``) is now left out of the output, as one with no doc string was. Declare it with `{ export: :normal }`, or use `without-meta`, to show it. Metadata beneath the outermost layer is now evaluated when the layers over it have no `tag` or no `export`, so an error in it stops the run: `a: 1 // panic("x") // { b: 1 }` and `a: 1 // { export: "suppress" } // { b: 1 }`, whose `export` is not a symbol, were written out as `1`.
 - **A name given twice in one place is an error** (see *Fixed*): a key repeated in one block or file (`{ a: 1 a: 2 }`) was a warning, with the first used; a repeated parameter (`f(x, x)`, in patterns too) and a repeated step of a monadic block (`{ :let a: 1 a: 2 }`) were accepted. Repeated `_` parameters and steps are still accepted.
 - **The last of two values for one key wins** (see *Fixed*): `([[:a, 1], [:a, 2]] block).a` was 1, though the block was written out with 2. So reading any entry of a block made with `block` now calculates all of its keys: `[[:a, 1], [panic("x"), 2]] block` fails when `a` is read, and a key that depends on another entry of the same block is an infinite loop. Making the block still calculates nothing, and values are calculated only when they are used.
 - **`block` turns a string key into a symbol** (see *Fixed*), and so do `kv-block`, `zip-kv`, `with-keys`, `map-keys`, `map-elements`, `tongue` and `group-by`, which are built on it. `keys` and `elements` of such a block now give `:a` where they gave `"a"`, so code that compares those keys with strings, such as `by-key(= "a")` or `dissoc(["a"])`, no longer matches: compare with symbols, or turn each key into a string with `str.of`. A string and a symbol with the same text are one key. EDN output writes such a key as a keyword where it can: `:Rome`, not `"Rome"`. Metadata on the string is not kept. Numbers and other keys stay as they are.
@@ -92,6 +93,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu doc` lists declarations marked `:suppress`**, and `--check` counts them (see *Changed*).
 - **The prelude's own helpers can no longer be called** (see *Changed*): names such as `__take` and `_block`, which were never documented, are now `:internal`.
 - **`eu doc --prelude` and `--output-dir` do not take a file** (see *Changed*): one that was named was ignored, and is now a usage error.
+- **A parameter pattern with a part that is no name, list or block pattern is an error** (see *Fixed*): `f([1], y)` and `g([])` were accepted, without that parameter.
 
 ### Changed
 
@@ -109,6 +111,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Fixed
 
+- **Output heeds every layer of a value's metadata** — it read only the outermost, though `meta` combines them all. So a doc string on a declaration hid the YAML tag of its value (`` ` "Doc" z: { p: 1 } // { tag: "!T" } `` was written with no tag), and `{ p: 1 } // { export: :suppress }` was written out under a declaration with any metadata. The outermost layer that has a `tag`, or an `export`, now decides, as in `meta`.
 - **`lookup-or` evaluates its default only when it is needed** — a recursive function that passed the default along evaluated it first, so a default that was an error, or did not end, stopped the run even when the block had the key.
 - **A loop keeps only its last state** — when the state came from `%`, `&`, `str.of`, `not`, `=` or most other built-ins that give a number, string, symbol, date-time or boolean, every state kept the one before it: about 1 GB for a million steps. The same built-ins now run as soon as their value is needed, so `seq`, `foldl-strict`, `scanl` and `iterate` report an error in one, as their documentation says; it was passed over if nothing used the value.
 - **A YAML tag is written on a calculated number** — on a sum it was dropped, and on the result of `%` and most other built-ins it stopped the run with an error: `(7 % 4) // { tag: "!foo" }` is `!foo 3`. One on a boolean or null is still dropped.
@@ -253,6 +256,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu -S` and `--statistics-file` report a run that fails**: the ticks, allocations and heap use of such a run were all given as 0. The timings now include the type check, and the final verification is called `verify`; it was called `eliminate`.
 - **The browser build compiles a program as `eu` does**: it left out several steps. Some `:for`, `:let` and other monad blocks gave a wrong value or an error, a `main` target was ignored, a type string such as `s"Shape"` did not see the type it names, and `x: x` ran until it failed where `eu` reports it at once.
 - **`eu dump ast` shows files in the order they are read**: with several files, the order was different on each run.
+- **A parameter that cannot be read as a pattern is reported**: `f([1], y): y` and `g([]): 3` left the parameter out, so `f` took one argument and `g` none. Each is now an error at the part that gives no name.
 
 ### Documentation
 
@@ -261,6 +265,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Added
 
+- **Declarations that take a value apart** — `[a, b]: pair`, `[h : t]: list` and `{name age: years}: person` declare a name for each part, in a file, a block or a step of a monadic block, with the patterns that function parameters have. The value is evaluated once at most, and only when one of the names is used. The type checker gives each name its type, and metadata before the pattern goes to every name in it. `eu fmt`, the language server, and the VS Code, Emacs and tree-sitter modes read the new heads. See [Taking a Value Apart](docs/guide/blocks-and-declarations.md#taking-a-value-apart).
 - **Sets and vecs hold booleans and `null`** — `[true, null, 1] vec.of` and `set.of` were errors. In a set's order, `null`, `false` and `true` come before numbers. Lists in a set may hold them too; dict keys may not.
 - **`eu doc --prelude --output-dir` also writes `names.json`**, the names in the prelude. The highlighting of prelude names in VS Code, Emacs and tree-sitter is generated from it, and gains `pair-key-lt`, which was missed.
 - **A datetime can be turned into text** — `t"2024-03-15" str.of`, and a datetime in an interpolated string or formatted with `%s`, were errors. Each now gives `2024-03-15T00:00:00+00:00`, the text that `cal.format` and output write.

@@ -8,12 +8,12 @@
   "web_tree_sitter": "0.22.6",
   "wasm": {
     "file": "tree-sitter-eucalypt.wasm",
-    "sha256": "72a3333aaf09371ab4d79bdb85e9632f37edcf3acfa9b02b038ec00af62aabb3",
-    "bytes": 85870
+    "sha256": "09de67cdf5cc6c61b4b76dc645dac531f26709fddc010d229b6df8f83b2adf02",
+    "bytes": 91485
   },
   "sources": {
-    "src/parser.c": "61a483ac47dc80423ccfb90ac9481dd762c222fa41927c05ed1eafe485aabb36",
-    "src/scanner.c": "0ecfdf538e6b67697c992ed5fffa28f4a3aa5ca0d704a624578463f1fc843956",
+    "src/parser.c": "36d9b674415f199e62112241f400c53ce31d61bd53eb40db648ca012bfd3ff24",
+    "src/scanner.c": "9552ad40ebf2cf500e58c05a022e360e113a9fd3fb071efc8ca1f2ec4c2b3b69",
     "src/tree_sitter/alloc.h": "253b44a7b4313a7afd0c505c2fc6e7ce4b8e78955ebf4be3ea000532ec060673",
     "src/tree_sitter/array.h": "4ff743903dc46f5db6aa54f31c6b4d160a8a9779e5b2ab1ee59ae7ebcd850ea1",
     "src/tree_sitter/parser.h": "a3eb18ef034b3f4255b965a26caa276f9cfe13a79573b402f1a12dc5018052aa"

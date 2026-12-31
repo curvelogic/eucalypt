@@ -762,15 +762,17 @@ TEXT is a bracket expression, perhaps in parentheses and with spaces:
 (defun eucalypt-mode--defun-name (node)
   "Return the name of the declaration NODE, or nil if it has none.
 A property or function declaration is named by its identifier, an
-operator declaration by its operator and a bracket-pair declaration by
-its delimiters, as `⟦⟧'."
+operator declaration by its operator, a bracket-pair declaration by its
+delimiters, as `⟦⟧', and a pattern by its text, as `[a, b]'."
   (when (equal (treesit-node-type node) "declaration")
     (let* ((head (car (treesit-filter-child
                        node (lambda (n) (equal (treesit-node-type n)
                                                "declaration_head")))))
            (name (and head (treesit-node-child head 0 t))))
       (pcase (and name (treesit-node-type name))
-        ((or "identifier" "quoted_identifier") (treesit-node-text name t))
+        ((or "identifier" "quoted_identifier"
+             "block_pattern" "list_pattern" "cons_pattern")
+         (treesit-node-text name t))
         ("operator_declaration"
          (let ((op (car (treesit-filter-child
                          name (lambda (n) (equal (treesit-node-type n)

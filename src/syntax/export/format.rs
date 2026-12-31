@@ -598,6 +598,9 @@ impl Formatter {
     }
 
     fn reformat_decl_head(&self, head: &rowan_ast::DeclarationHead) -> RcDoc<'static, ()> {
+        if let rowan_ast::DeclarationKind::Destructure(pattern) = head.classify_declaration() {
+            return self.reformat_element(&pattern);
+        }
         let docs = head.syntax().children().map(|child| {
             // `(x + y)` and the like. A bracket pair is written as it stands.
             if let Some(pe) = rowan_ast::ParenExpr::cast(child.clone()) {
@@ -1448,6 +1451,26 @@ mod tests {
             "f{k: kk, m}: [kk, m]\n",
             "f({ x, y }): x\n",
             "f({ x y }): x\n",
+        ]);
+    }
+
+    #[test]
+    fn a_pattern_head_is_spaced_as_the_same_parameter_is() {
+        assert_kept(&[
+            "[a, b]: r\n",
+            "[h : t]: r\n",
+            "[a, b : t]: r\n",
+            "{ x y }: r\n",
+            "{ x, y: [a, _] }: r\n",
+            "{y: b, x}: r\n",
+            "[ # why\n  a, b]: r\n",
+            "` :suppress\n[a, b]: r\n",
+            "f[a, b]: r\n",
+        ]);
+        assert_reformats(&[
+            ("[a,b]: r\n", "[a, b]: r\n"),
+            ("{x   y}: r\n", "{ x y }: r\n"),
+            ("c: { [a,b]: r, {x}: s }\n", "c: { [a, b]: r, { x }: s }\n"),
         ]);
     }
 

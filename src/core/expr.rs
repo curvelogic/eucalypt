@@ -3,6 +3,7 @@ use crate::common::environment::SimpleEnvironment;
 use crate::common::sourcemap::HasSmid;
 use crate::common::sourcemap::*;
 use crate::core::binding::{BoundVar, Scope, Var};
+use crate::core::desugar::pattern::is_hidden_name;
 use crate::core::error::CoreError;
 use crate::core::simplify::prune;
 use crate::syntax::input::*;
@@ -944,9 +945,20 @@ impl RcExpr {
     }
 
     /// Instantiate top-level let bindings in body
+    ///
+    /// The bindings are not in scope of each other, except that a name from a
+    /// pattern (`[a, b]: e`) is defined by hidden ones, which are written out.
     pub fn instantiate_lets(self) -> RcExpr {
         if let Some((_, scope, _)) = self.top_let() {
-            let (open_bindings, open_body) = open_let_scope_full(scope);
+            let (mut open_bindings, open_body) = open_let_scope_full(scope);
+            // A hidden binding refers only to those before it.
+            let mut hidden: Vec<(String, RcExpr)> = Vec::new();
+            for (name, value) in &mut open_bindings {
+                *value = value.substs(&hidden);
+                if is_hidden_name(name) {
+                    hidden.push((name.clone(), value.clone()));
+                }
+            }
             // Scope-blind on purpose: see `substs`. The instantiated body is
             // read for literal values and never re-closed.
             open_body.substs(&open_bindings)

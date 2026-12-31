@@ -72,4 +72,60 @@ without: {
   ]
 }
 
-RESULT: (checks.trues ++ without.trues) all-true? then(:PASS, :FAIL)
+` "Output looks for `export` and `tag` in every layer of metadata, as `meta` does (eu-xind0.25)"
+layers: {
+  yaml(b): b render-as(:yaml)
+
+  inner-tag: {
+    ` "a doc string"
+    block: { p: 1 } // { tag: "!T" }
+    number: 3 // { tag: "!T" } // { a: 1 } // { b: 2 }
+    sum: (1 + 2) // { tag: "!T" } // { a: 1 }
+    string: "x" // { tag: "!T" } // { a: 1 }
+    symbol: :x // { tag: "!T" } // { a: 1 }
+    date: t"2024-03-15" // { tag: "!T" } // { a: 1 }
+    list: [[] // { tag: "!T" } // { a: 1 }, [1] // { tag: "!T" } // { a: 1 }]
+    a-set: set.from-list[1] // { tag: "!T" } // { a: 1 }
+  }
+  outer-tag: {
+    block: { p: 1 } // { tag: "!T" }
+    number: 3 // { tag: "!T" }
+    sum: (1 + 2) // { tag: "!T" }
+    string: "x" // { tag: "!T" }
+    symbol: :x // { tag: "!T" }
+    date: t"2024-03-15" // { tag: "!T" }
+    list: [[] // { tag: "!T" }, [1] // { tag: "!T" }]
+    a-set: set.from-list[1] // { tag: "!T" }
+  }
+
+  ` :suppress
+  hidden: { p: 1 }
+  hidden-fields: {
+    ` "a doc string"
+    documented: { p: 1 } // { export: :suppress }
+    ` "a doc string"
+    copy: hidden
+    deep: 1 // { export: :internal } // { a: 1 } // { b: 2 }
+    number: 1 // { export: :suppress } // { a: 1 }
+  }
+
+  trues: [
+    yaml(inner-tag) = yaml(outer-tag),
+    (yaml(outer-tag) str.matches-of("!T") count) = 9,
+    yaml(hidden-fields) = yaml{},
+    yaml{ l: [1, hidden // { a: 1 }] } = yaml{ l: [1] },
+
+    # the outermost layer that has the key wins
+    yaml{ a: 1 // { tag: "!T" } // { tag: "!U" } // { a: 1 } } = yaml{ a: 1 // { tag: "!U" } },
+    yaml{ a: hidden // { export: :normal } // { a: 1 } } = yaml{ a: { p: 1 } },
+    yaml{ a: 1 // { export: :normal } // { export: :suppress } } = yaml{},
+
+    # and what lies beneath it is not evaluated
+    yaml{ a: 1 // panic("evaluated") // { tag: "!T" export: :normal } } = yaml{ a: 1 // { tag: "!T" } },
+
+    # metadata that is not a block stands alone, and hides what is beneath
+    yaml{ a: 1 // { tag: "!T" export: :suppress } // :symbol // { a: 1 } } = yaml{ a: 1 }
+  ]
+}
+
+RESULT: (checks.trues ++ without.trues ++ layers.trues) all-true? then(:PASS, :FAIL)

@@ -287,14 +287,14 @@ intrinsics! {
     "IFIELDS"               (num) -> unk                             [0]           Raw(time::ZdtIFields)              Custom;
     "ZDT.PARSE"             (str_) -> zdt                            [0]           Raw(time::ZdtParse8601)            Default;
     "ZDT.FORMAT"            (zdt) -> str_                            [0]           Raw(time::ZdtFormat8601)           Default;
-    "SUPPRESSES"            (record) -> bool_                        [0]           Raw(render::Suppresses)            Custom;
+    "SUPPRESSES"            (any) -> bool_                           [0]           Raw(render::Suppresses)            Custom;
     "K[]"                   () -> list                               []            Raw(constant::KEmptyList)          Custom;
     "K{}"                   () -> record                             []            Raw(constant::KEmptyBlock)         Custom;
     "DQ"                    () -> str_                               []            Raw(string::Dq)                    Custom;
     "EMITTAGx"              (str_, any) -> unk                       [0, 1]        Raw(emit::EmitTagNative)           Default;
     "EMITTAG["              (str_) -> unk                            [0]           Raw(emit::EmitTagSeqStart)         Default;
     "EMITTAG{"              (str_) -> unk                            [0]           Raw(emit::EmitTagBlockStart)       Default;
-    "TAG"                   (record) -> str_                         [0]           Raw(render::Tag)                   Custom;
+    "TAG"                   (any) -> unk                             [0]           Raw(render::Tag)                   Custom;
     "REQUIRES"              (str_) -> unit                           [0]           Raw(version::Requires)             Default;
     "BASE64_ENCODE"         (str_) -> str_                           [0]           Raw(encoding::Base64Encode)        Default;
     "BASE64_DECODE"         (str_) -> str_                           [0]           Raw(encoding::Base64Decode)        Default;
@@ -501,7 +501,7 @@ intrinsics! {
     // key.
     "DISTINCT_ENTRIES"      (list) -> list                           []            Raw(block::DistinctEntries)        Default;
     "RENDER_OMIT"           (any, any) -> unit                       []            Raw(render::RenderOmit)            Custom;
-    "MAY_SUPPRESS"          (any) -> bool_                           []            Raw(render::MaySuppress)           Default;
+    "MAY_SUPPRESS"          (any) -> unk                             []            Raw(render::MaySuppress)           Default;
     "WITHOUTMETA"           (any) -> any                             [0]           Raw(meta::WithoutMeta)             Custom;
     // EXPECT_ERROR(value, text): the value is evaluated by the body.
     "EXPECT_ERROR"          (unk, str_) -> unk                       [1]           Rooted(expect::ExpectError)        Default;

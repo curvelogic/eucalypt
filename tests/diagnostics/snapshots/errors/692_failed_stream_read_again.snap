@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/683_failed_stream_read_again
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/683_failed_stream_read_again.eu
+fixture: errors/692_failed_stream_read_again
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/692_failed_stream_read_again.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/683_failed_stream_read_again.eu:6:14
+primary: user tests/harness/errors/692_failed_stream_read_again.eu:6:14
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,10 +19,10 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: malformed JSON in stream: key must be a string at line 1 column 2
-  ┌─ tests/harness/errors/683_failed_stream_read_again.eu:6:14
+  ┌─ tests/harness/errors/692_failed_stream_read_again.eu:6:14
   │
 6 │   checked: s //=! "malformed JSON"
   │              ^^^^
   │
   = while evaluating (outermost first):
-    - checked at 683_failed_stream_read_again.eu:6:14
+    - checked at 692_failed_stream_read_again.eu:6:14
