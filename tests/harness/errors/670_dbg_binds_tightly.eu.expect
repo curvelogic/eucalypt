@@ -1,0 +1,4 @@
+exit: 0
+stderr: "(?s)▶ 101\n.*▶ \[201, 202\]\n.*▶ 302\n.*▶ 401\n.*▶ 501\n"
+stderr-absent: "▶ (102|202|604|true|\{)"
+no-location: not an error (exit 0) - asserts what `▶` traces beside other operators (eu-xind0.32)

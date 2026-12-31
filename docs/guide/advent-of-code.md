@@ -759,7 +759,7 @@ is experimental and may change.
 ## Debugging
 
 - **`▶ x`** prints `x` to stderr and returns it, so it can go anywhere in an
-  expression: `(▶ (a + b)) * 2`. `x dbg{label: "dist"}` does the same with
+  expression: `▶(a + b) * 2`. `x dbg{label: "dist"}` does the same with
   a label, and fits at any point in a pipeline.
 - **`` ` :trace ``** on a declaration prints each call and its arguments;
   `` ` { trace: :strict-exit } `` also forces and prints the result. See
