@@ -2313,7 +2313,6 @@ impl Checker {
         match func_type {
             Type::Function(param_type, result_type) => {
                 subst.keep_what_functions_take(&param_type);
-                let narrow = subst.take_narrow();
                 let param_applied = apply_subst(&param_type, subst);
 
                 // When the parameter is a Tuple and the argument is a list
@@ -2385,11 +2384,7 @@ impl Checker {
                     return *result_type;
                 }
 
-                subst.set_narrow(narrow);
                 let unified = unify(&param_type, &arg_type, subst);
-                if unified.is_err() {
-                    subst.take_narrow();
-                }
                 keep_given(&self.given_vars, subst);
                 // Fall back to subtyping (e.g. Lens <: Traversal, or a block
                 // literal whose field types are subtypes of the parameter's,

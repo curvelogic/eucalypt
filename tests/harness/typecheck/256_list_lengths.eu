@@ -208,3 +208,8 @@ directions: [:asc]
 joined-beyond-choice: last-of-three(chosen, directions, [:sideways])
 joined-with-text: last-of(directions, ["x"])
 joined-with-choice: last-of(chosen, directions) order-by
+joined-choice-given: last-given(directions, [:asc], order-by, [:desc])
+joined-then-other: last-of-three(chosen, [:asc], [:sideways]) order-by
+` { type: s"[a] → a → [a]" }
+such-as(xs, x): xs
+joined-one-of-two: such-as([[:asc, :desc], [:asc, :asc]], [:asc, :desc]) head order-by

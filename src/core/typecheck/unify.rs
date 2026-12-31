@@ -167,16 +167,6 @@ impl Substitution {
         self.types.is_empty()
     }
 
-    /// Take the narrower types that variables have, to give them back with
-    /// [`Substitution::set_narrow`] once an argument is known to suit them.
-    pub fn take_narrow(&mut self) -> HashMap<TypeVarId, Type> {
-        std::mem::take(&mut self.narrow)
-    }
-
-    pub fn set_narrow(&mut self, narrow: HashMap<TypeVarId, Type>) {
-        self.narrow = narrow;
-    }
-
     /// `result`, the type of a finished call, with each variable replaced by the
     /// narrowest type known for it. The type of a function is given the types that
     /// variables stand for: it may take more than has been found so far.
@@ -332,7 +322,9 @@ fn unify_types(
         let widened = widen_to_take(id, t2, subst, assumed);
         if let Some(bound) = subst.bound_variable(id).cloned() {
             match narrow {
-                Some(ty) if ty != subst.types[&bound] => subst.narrow.insert(bound, ty),
+                Some(ty) if !is_subtype(&subst.types[&bound], &ty) => {
+                    subst.narrow.insert(bound, ty)
+                }
                 _ => subst.narrow.remove(&bound),
             };
         }
@@ -849,14 +841,14 @@ fn widen_to_take(
     }
     let bound = apply_subst(&subst.types[&id], subst);
     let found = apply_subst(found, subst);
-    // A list of `:asc | :desc` is one of the types that its items may have.
+    // A list declared as `[:asc | :desc]` is not widened for one that it takes.
     let has_choice = as_one_list(&bound)
         .and_then(|list| ListShape::of(&list).map(|shape| shape.item()))
-        .is_some_and(|item| matches!(item, Type::Union(_)));
-    let found = match has_choice {
-        true => widen_to_join(found, &bound),
-        false => widen_bound(found),
-    };
+        .is_some_and(|item| matches!(item, Type::Union(_)) && text_type(&item).is_some());
+    if has_choice && is_subtype(&found, &bound) {
+        return false;
+    }
+    let found = widen_bound(found);
     if bound == found || occurs(&id, &found) {
         return false;
     }
