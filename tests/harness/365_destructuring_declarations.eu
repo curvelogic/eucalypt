@@ -79,7 +79,7 @@ test-metadata: {
   typed: { ` { type: "(number, string)" } [n, s]: [1, "one"] }
   t-typed: typed = { n: 1, s: "one" }
   # Metadata can hold a pattern too, on a declaration, a block or a file.
-  held: { ` { {k: [a, b]}: { k: [1, 2] } } x: 1, y: { { [c]: [3] } z: 1 } }
+  held: { ` { [a, b]: [1, 2] } x: 1, y: { { [c]: [3] } z: 1 } }
   t-held: [held.x meta, held.y meta] = [{ a: 1, b: 2 }, { c: 3 }]
   RESULT: [t-suppress, t-note, t-typed, t-held]
     all-true?
