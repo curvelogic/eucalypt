@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 7ed5f2d5a8f5e332f33b58d4056ed7175e1c20e09daf48dfd54526e2e7baff89 # shrinks to s = Union([Union([Union([App(Con("Dict"), Top), ExecutionError]), Set]), Set]), t = App(Con("Dict"), Never)
+cc 990fe37a21b9fd27d1ace069be76e262bd0d1ce34f2684b5a39fbb8fa122cc72 # shrinks to s = Union([App(Con("block"), Number), App(Con("List"), Union([Set, String]))]), t = App(Con("NonEmpty"), LiteralString("a"))

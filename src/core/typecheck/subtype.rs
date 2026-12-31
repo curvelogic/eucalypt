@@ -11,7 +11,10 @@
 //! - `never <: T <: top` for all `T`
 //! - Primitives are flat — no subtyping between `number`, `string`, etc.
 //! - Lists are covariant: `[A] <: [B]` iff `A <: B`
-//! - Tuples widen to lists and are covariant in each component
+//! - `(A, A) <: [A, A…] <: NonEmpty([A]) <: [A]`: a tuple is a list whose length
+//!   is known, and all four list types are covariant in each item (see
+//!   [`ListShape`]). `[A]` is not a subtype of `(A, A)`: a triple would then be
+//!   one of a pair
 //! - Records: width + depth subtyping (more fields <: fewer fields, covariant values)
 //! - Functions: contravariant input, covariant output
 //! - Unions: `A <: A | B`; `A | B <: C` iff `A <: C` and `B <: C`
@@ -29,12 +32,14 @@
 //! ## Consistency (`~`)
 //!
 //! `is_consistent(S, T)` is the gradual-typing relation.  `any` is consistent
-//! with every type in both directions.  For non-`any` types the relation
-//! falls through to subtyping.
+//! with every type in both directions.  A list whose length is not known is
+//! consistent with a tuple if its items suit (see [`list_fits`]); this does not
+//! chain, so a triple is still not consistent with a pair.  For other types the
+//! relation falls through to subtyping.
 
 use std::collections::HashMap;
 
-use super::types::{unfold_mu, FieldPresence, Type, TypeVarId};
+use super::types::{unfold_mu, FieldPresence, ListShape, Type, TypeVarId};
 use super::unify::beta_reduce;
 
 /// Return `true` if type `s` is a subtype of type `t` (`s <: t`).
@@ -48,7 +53,9 @@ pub fn is_subtype(s: &Type, t: &Type) -> bool {
 /// Subtyping for a call argument against its parameter type, the relation
 /// the checker falls back to when unification of the two fails.
 ///
-/// It is [`is_subtype`] except in one respect: an open record without row
+/// It is [`is_subtype`] except in two respects.  A list whose length is not
+/// known is accepted where a tuple or a longer list is wanted, if its items suit
+/// (see [`list_fits`]).  And an open record without row
 /// variables on the source side — the row a block literal synthesises, which
 /// is open only because the checker cannot rule out members it does not see
 /// — is accepted against a closed record when it has no field the closed
@@ -64,6 +71,7 @@ pub fn is_arg_subtype(s: &Type, t: &Type) -> bool {
         t,
         &mut SubCtx {
             literal_rows: true,
+            trust_length: true,
             ..SubCtx::default()
         },
     )
@@ -83,6 +91,9 @@ struct SubCtx {
     /// Accept a source's open, row-variable-free record against a closed
     /// target with the same or more fields (see [`is_arg_subtype`]).
     literal_rows: bool,
+    /// Take a list whose length is not known to have the length wanted (see
+    /// [`list_fits`]).
+    trust_length: bool,
     /// Whether consistency is asking if the type wanted is a subtype of the type
     /// found, not the type found of the type wanted.
     reversed: bool,
@@ -113,6 +124,24 @@ impl SubCtx {
         }
         self.work += s.size() + t.size();
         self.work > MAX_COMPARISON_WORK
+    }
+
+    /// Add to `members` the types that a value of type `ty` may have: those of a
+    /// union, whether it is written out or is what a recursive type stands for.
+    fn members_of(&mut self, ty: &Type, depth: usize, members: &mut Vec<Type>) {
+        let referred = self.recursive.referred_to(ty);
+        match referred.as_ref().unwrap_or(ty) {
+            Type::Union(types) => {
+                for ty in types {
+                    self.members_of(ty, depth, members);
+                }
+            }
+            mu @ Type::Mu(x, body) if depth > 0 => {
+                let unfolded = self.recursive.unfold(mu, x, body);
+                self.members_of(&unfolded, depth - 1, members);
+            }
+            other => members.push(other.clone()),
+        }
     }
 }
 
@@ -263,87 +292,23 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
         (Type::Vec, Type::Vec) => true,
         (Type::Array, Type::Array) => true,
 
+        // ── Lists: tuples, prefix lists, `NonEmpty` and `[T]` ────────────────
+        _ if both_lists(s, t).is_some() => {
+            let (found, wanted) = both_lists(s, t).unwrap();
+            let trust = if assumed.trust_length {
+                Trust::Length
+            } else {
+                Trust::Nothing
+            };
+            list_fits(found, wanted, trust, is_subtype_co, assumed)
+        }
+
         // ── Constructor application (B1) ─────────────────────────────────────
         //
         // Known built-in constructors are covariant.
         // Abstract constructor heads (Var) require invariance.
         // Lens(A, B) <: Traversal(A, B).
         (Type::App(_, _), Type::App(_, _)) => is_app_subtype(s, t, assumed),
-
-        // ── Tuple ─────────────────────────────────────────────────────────────
-        // Tuples widen to lists.
-        (Type::Tuple(elems), _) if s_is_app_con(t, "List") => {
-            let elem_ty = t.as_list().unwrap();
-            elems.iter().all(|e| is_subtype_co(e, elem_ty, assumed))
-        }
-        // Tuple <: NonEmpty([U])
-        (Type::Tuple(elems), _) if s_is_app_con(t, "NonEmpty") => {
-            let elem_ty = t.as_non_empty().unwrap();
-            !elems.is_empty() && elems.iter().all(|e| is_subtype_co(e, elem_ty, assumed))
-        }
-        // Tuple covariance.
-        (Type::Tuple(as_), Type::Tuple(bs)) => {
-            as_.len() == bs.len()
-                && as_
-                    .iter()
-                    .zip(bs.iter())
-                    .all(|(a, b)| is_subtype_co(a, b, assumed))
-        }
-
-        // ── Prefix-list ───────────────────────────────────────────────────────
-        // A raw empty-prefix PrefixList is only reachable if the smart
-        // constructor was bypassed; treat it as `List(tail)` in both directions
-        // so the `[C…] ≡ List(C)` identity holds structurally (§10.1 Q3).
-        (Type::PrefixList { prefix, tail }, _) if prefix.is_empty() => {
-            is_subtype_co(&Type::list(tail.as_ref().clone()), t, assumed)
-        }
-        (_, Type::PrefixList { prefix, tail }) if prefix.is_empty() => {
-            is_subtype_co(s, &Type::list(tail.as_ref().clone()), assumed)
-        }
-        // Tuple <: PrefixList — the load-bearing rule (§4.2).  A literal markup
-        // element synthesises to a `Tuple`; for it to check against a
-        // `[Symbol, Block, String…]` annotation this must hold, else prefix-lists
-        // would be uninhabitable by ordinary literals.
-        (Type::Tuple(elems), Type::PrefixList { prefix, tail }) => {
-            tuple_matches_prefix_list(elems, prefix, tail, assumed)
-        }
-        // PrefixList <: PrefixList — prefix widening + tail covariance (§4.1).
-        (
-            Type::PrefixList {
-                prefix: p,
-                tail: s2,
-            },
-            Type::PrefixList {
-                prefix: p2,
-                tail: t2,
-            },
-        ) => {
-            p.len() >= p2.len()
-                && p.iter()
-                    .zip(p2.iter())
-                    .all(|(a, b)| is_subtype_co(a, b, assumed))
-                // The source's extra fixed elements are absorbed by the tail.
-                && p[p2.len()..].iter().all(|e| is_subtype_co(e, t2, assumed))
-                && is_subtype_co(s2, t2, assumed)
-        }
-        // PrefixList <: List(U) — homogenise (§4.3).
-        (Type::PrefixList { prefix, tail }, _) if s_is_app_con(t, "List") => {
-            let u = t.as_list().unwrap();
-            prefix.iter().all(|e| is_subtype_co(e, u, assumed)) && is_subtype_co(tail, u, assumed)
-        }
-        // PrefixList <: NonEmpty([U]) — its prefix is never empty.
-        (Type::PrefixList { prefix, tail }, _) if s_is_app_con(t, "NonEmpty") => {
-            let u = t.as_non_empty().unwrap();
-            prefix.iter().all(|e| is_subtype_co(e, u, assumed)) && is_subtype_co(tail, u, assumed)
-        }
-        // NonEmpty([U]) <: PrefixList — sound only when the single guaranteed
-        // element covers a length-1 prefix (§4.3); `len(p) ≥ 2` is unsatisfiable.
-        (_, Type::PrefixList { prefix, tail }) if s_is_app_con(s, "NonEmpty") => {
-            let u = s.as_non_empty().unwrap();
-            prefix.len() == 1
-                && is_subtype_co(u, &prefix[0], assumed)
-                && is_subtype_co(u, tail, assumed)
-        }
 
         // ── Record — width + depth subtyping ──────────────────────────────────
         (
@@ -489,40 +454,86 @@ fn s_is_app_con(ty: &Type, name: &str) -> bool {
     ty.as_applied_single().is_some_and(|(n, _)| n == name)
 }
 
-/// `Tuple(elems) <: PrefixList{prefix, tail}` (§4.2): the tuple must be at least
-/// as long as the fixed prefix, match it pointwise, and every element beyond the
-/// prefix must be absorbed by the homogeneous `tail`.
-fn tuple_matches_prefix_list(
-    elems: &[Type],
-    prefix: &[Type],
-    tail: &Type,
-    assumed: &mut SubCtx,
-) -> bool {
-    elems.len() >= prefix.len()
-        && elems
-            .iter()
-            .zip(prefix.iter())
-            .all(|(e, p)| is_subtype_co(e, p, assumed))
-        && elems[prefix.len()..]
-            .iter()
-            .all(|e| is_subtype_co(e, tail, assumed))
+/// The shapes of `s` and `t`, if both are list types.
+fn both_lists<'a>(s: &'a Type, t: &'a Type) -> Option<(ListShape<'a>, ListShape<'a>)> {
+    Some((ListShape::of(s)?, ListShape::of(t)?))
 }
 
-/// Gradual consistency between a `Tuple` and a `PrefixList` (§4.4).
-/// `is_item_consistent` compares an item of the tuple with its counterpart in
-/// the prefix list, in the order in which the two types are compared.
-fn tuple_consistent_with_prefix_list(
-    elems: &[Type],
-    prefix: &[Type],
-    tail: &Type,
-    mut is_item_consistent: impl FnMut(&Type, &Type) -> bool,
-) -> bool {
-    elems.len() >= prefix.len()
-        && elems
-            .iter()
-            .zip(prefix.iter().chain(std::iter::repeat(tail)))
-            .all(|(e, p)| is_item_consistent(e, p))
+/// What [`list_fits`] may assume of a list whose length is not known.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trust {
+    Nothing,
+    /// That it has the length wanted.
+    Length,
+    /// That it has the length wanted, and that an item which may be of several
+    /// types is of one that suits.
+    LengthAndItems,
 }
+
+/// Whether a list of the shape `found` may be used where one of the shape
+/// `wanted` is, `fits` being the relation between their items.
+///
+/// Each item that `found` names must fit what is wanted in its place, and a
+/// length known to be wrong never fits: a triple is not a pair, and `[]` is not
+/// either.
+///
+/// `[T]` does not say how long the list is, so where a pair is wanted it may or
+/// may not be one. Subtyping, which must hold for every value, refuses it.
+/// With [`Trust::Length`], it is taken to have the length wanted if its items
+/// suit the places that `found` does not name: each place must take one of the
+/// types that an item may have, and each of those types must fit one of the
+/// places. So `[symbol | number]` may be a `(symbol, number)`, but
+/// `[number | string]` is no more a `(number, number)` than `[string]` is.
+///
+/// With [`Trust::LengthAndItems`], only the first of those is asked: consistency
+/// takes `[number | string]` for `[number]`, so it takes it for a
+/// `(number, number)` too. That makes the answer the same either way round.
+fn list_fits(
+    found: ListShape,
+    wanted: ListShape,
+    trust: Trust,
+    fits: fn(&Type, &Type, &mut SubCtx) -> bool,
+    assumed: &mut SubCtx,
+) -> bool {
+    let (known, needed) = (found.prefix.len(), wanted.prefix.len());
+    let is_length_right = match (found.tail, wanted.tail) {
+        (None, None) => known == needed,
+        (None, Some(_)) => known >= needed,
+        (Some(_), None) => trust != Trust::Nothing && known <= needed,
+        (Some(_), Some(_)) => trust != Trust::Nothing || known >= needed,
+    };
+    if !is_length_right {
+        return false;
+    }
+    let mut places = wanted.prefix.iter().chain(wanted.tail.into_iter().cycle());
+    if !found
+        .prefix
+        .iter()
+        .zip(&mut places)
+        .all(|(item, place)| fits(item, place, assumed))
+    {
+        return false;
+    }
+    let Some(rest) = found.tail else {
+        return true;
+    };
+    if known >= needed {
+        return wanted.tail.is_none_or(|place| fits(rest, place, assumed));
+    }
+    let places: Vec<&Type> = wanted.prefix[known..].iter().chain(wanted.tail).collect();
+    let mut members = Vec::new();
+    assumed.members_of(rest, MAX_UNFOLDINGS, &mut members);
+    places
+        .iter()
+        .all(|place| members.iter().any(|m| fits(m, place, assumed)))
+        && (trust == Trust::LengthAndItems
+            || members
+                .iter()
+                .all(|m| places.iter().any(|place| fits(m, place, assumed))))
+}
+
+/// How many recursive types [`SubCtx::members_of`] unfolds, one in another.
+const MAX_UNFOLDINGS: usize = 4;
 
 /// Subtyping for `App` types.
 fn is_app_subtype(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
@@ -547,14 +558,10 @@ fn is_app_subtype(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
         if sn == tn {
             return match sn {
                 // Covariant built-in constructors.
-                "List" | "IO" | "block" | "NonEmpty" => is_subtype_co(si, ti, assumed),
+                "IO" | "block" => is_subtype_co(si, ti, assumed),
                 // Unknown constructor — invariant.
                 _ => is_same(si, ti),
             };
-        }
-        // NonEmpty([A]) <: [B] iff A <: B
-        if sn == "NonEmpty" && tn == "List" {
-            return is_subtype_co(si, ti, assumed);
         }
     }
 
@@ -667,95 +674,20 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
         (Type::App(f, _), _) if matches!(&**f, Type::Var(_, _)) => true,
         // Symmetric: right head is an unresolved HKT variable.
         (_, Type::App(f, _)) if matches!(&**f, Type::Var(_, _)) => true,
+
+        // ── Lists: tuples, prefix lists, `NonEmpty` and `[T]` ────────────────
+        _ if both_lists(s, t).is_some() => {
+            let (found, wanted) = both_lists(s, t).unwrap();
+            list_fits(
+                found,
+                wanted,
+                Trust::LengthAndItems,
+                is_consistent_co,
+                assumed,
+            )
+        }
+
         (Type::App(_, _), Type::App(_, _)) => is_app_consistent_co(s, t, assumed),
-
-        // ── Tuple ─────────────────────────────────────────────────────────────
-        (Type::Tuple(as_), Type::Tuple(bs)) if as_.len() == bs.len() => as_
-            .iter()
-            .zip(bs.iter())
-            .all(|(a, b)| is_consistent_co(a, b, assumed)),
-        (Type::Tuple(elems), _) if s_is_app_con(t, "NonEmpty") => {
-            let b = t.as_non_empty().unwrap();
-            !elems.is_empty() && elems.iter().all(|e| is_consistent_co(e, b, assumed))
-        }
-        (_, Type::Tuple(elems)) if s_is_app_con(s, "NonEmpty") => {
-            let a = s.as_non_empty().unwrap();
-            !elems.is_empty() && elems.iter().all(|e| is_consistent_co(a, e, assumed))
-        }
-        // Tuple ~ List(U) in both directions: element-wise consistency, as
-        // for `NonEmpty`.  Falling through to subtyping instead would demand
-        // each element be a strict subtype of `U`, so a literal block's open
-        // row `{r: number, ..}` in a list literal would fail a list-of-records
-        // annotation `[{r: number}]` that the same block passes on its own
-        // (eu-b15bq).
-        (Type::Tuple(elems), _) if s_is_app_con(t, "List") => {
-            let u = t.as_list().unwrap();
-            elems.iter().all(|e| is_consistent_co(e, u, assumed))
-        }
-        (_, Type::Tuple(elems)) if s_is_app_con(s, "List") => {
-            let u = s.as_list().unwrap();
-            elems.iter().all(|e| is_consistent_co(u, e, assumed))
-        }
-
-        // PrefixList ~ NonEmpty([U]) in both directions, as for `List`.
-        (Type::PrefixList { prefix, tail }, _) if s_is_app_con(t, "NonEmpty") => {
-            let u = t.as_non_empty().unwrap();
-            prefix.iter().all(|e| is_consistent_co(e, u, assumed))
-                && is_consistent_co(tail, u, assumed)
-        }
-        (_, Type::PrefixList { prefix, tail }) if s_is_app_con(s, "NonEmpty") => {
-            let u = s.as_non_empty().unwrap();
-            prefix.iter().all(|e| is_consistent_co(u, e, assumed))
-                && is_consistent_co(u, tail, assumed)
-        }
-
-        // ── Prefix-list (gradual consistency, §4.4) ────────────────────────────
-        // Element-wise up to the shorter prefix length; each side's overflow
-        // prefix must be consistent with the other's tail; and the tails must be
-        // consistent.  (`any` in any position is handled by the escape hatch at
-        // the top of this function.)
-        (
-            Type::PrefixList {
-                prefix: p,
-                tail: s2,
-            },
-            Type::PrefixList {
-                prefix: p2,
-                tail: t2,
-            },
-        ) => {
-            let n = p.len().min(p2.len());
-            p[..n]
-                .iter()
-                .zip(p2[..n].iter())
-                .all(|(a, b)| is_consistent_co(a, b, assumed))
-                && p[n..].iter().all(|e| is_consistent_co(e, t2, assumed))
-                && p2[n..].iter().all(|e| is_consistent_co(s2, e, assumed))
-                && is_consistent_co(s2, t2, assumed)
-        }
-        // Tuple ~ PrefixList in both directions — a literal tuple is consistent
-        // with a prefix-list annotation under the gradual relation.
-        (Type::Tuple(elems), Type::PrefixList { prefix, tail }) => {
-            tuple_consistent_with_prefix_list(elems, prefix, tail, |e, p| {
-                is_consistent_co(e, p, assumed)
-            })
-        }
-        (Type::PrefixList { prefix, tail }, Type::Tuple(elems)) => {
-            tuple_consistent_with_prefix_list(elems, prefix, tail, |e, p| {
-                is_consistent_co(p, e, assumed)
-            })
-        }
-        // PrefixList ~ List(U) in both directions — homogenise.
-        (Type::PrefixList { prefix, tail }, _) if s_is_app_con(t, "List") => {
-            let u = t.as_list().unwrap();
-            prefix.iter().all(|e| is_consistent_co(e, u, assumed))
-                && is_consistent_co(tail, u, assumed)
-        }
-        (_, Type::PrefixList { prefix, tail }) if s_is_app_con(s, "List") => {
-            let u = s.as_list().unwrap();
-            prefix.iter().all(|e| is_consistent_co(u, e, assumed))
-                && is_consistent_co(u, tail, assumed)
-        }
 
         // ── Function ─────────────────────────────────────────────────────────
         (Type::Function(a, b), Type::Function(c, d)) => {
@@ -860,9 +792,6 @@ fn is_app_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
         if sn == tn {
             return is_consistent_co(si, ti, assumed);
         }
-        if (sn == "NonEmpty" && tn == "List") || (sn == "List" && tn == "NonEmpty") {
-            return is_consistent_co(si, ti, assumed);
-        }
     }
 
     // Abstract heads — check both directions to preserve symmetry.
@@ -907,7 +836,160 @@ pub fn is_abstract_hkt_app(t: &Type) -> bool {
 mod tests {
     use super::*;
     use crate::core::typecheck::types::{FieldPresence, Kind, Type, TypeVarId};
+    use crate::core::typecheck::unify::{unify, Substitution};
     use std::collections::BTreeMap;
+
+    /// A list type and the lists of numbers and strings, up to four long, that it
+    /// admits, worked out from its parts and not by the code under test.
+    struct ListModel {
+        ty: Type,
+        admits: Vec<bool>,
+        /// The kinds of value that an item past the prefix may be, if any may.
+        tail: Option<u8>,
+        has_union: bool,
+    }
+
+    const NUMBER: u8 = 1;
+    const STRING: u8 = 2;
+
+    /// Every list type of up to three named items, of numbers, strings and either.
+    fn list_models() -> Vec<ListModel> {
+        let kinds = [NUMBER, STRING, NUMBER | STRING];
+        let ty_of = |kind: u8| match kind {
+            NUMBER => Type::Number,
+            STRING => Type::String,
+            _ => Type::Union(vec![Type::Number, Type::String]),
+        };
+        let mut words: Vec<Vec<u8>> = vec![vec![]];
+        let mut from = 0;
+        for _ in 0..4 {
+            let to = words.len();
+            for i in from..to {
+                for kind in [NUMBER, STRING] {
+                    words.push([words[i].as_slice(), &[kind]].concat());
+                }
+            }
+            from = to;
+        }
+        let mut prefixes: Vec<Vec<u8>> = vec![vec![]];
+        for length in 0..3 {
+            let longer: Vec<Vec<u8>> = prefixes
+                .iter()
+                .filter(|p| p.len() == length)
+                .flat_map(|p| kinds.map(|kind| [p.as_slice(), &[kind]].concat()))
+                .collect();
+            prefixes.extend(longer);
+        }
+        let mut models = Vec::new();
+        for prefix in &prefixes {
+            for tail in [None, Some(NUMBER), Some(STRING), Some(NUMBER | STRING)] {
+                let items: Vec<Type> = prefix.iter().map(|k| ty_of(*k)).collect();
+                let admits: Vec<bool> = words
+                    .iter()
+                    .map(|word| {
+                        word.len() >= prefix.len()
+                            && word.iter().enumerate().all(|(i, kind)| {
+                                prefix.get(i).copied().or(tail).unwrap_or(0) & kind != 0
+                            })
+                    })
+                    .collect();
+                let mut written = vec![match tail {
+                    Some(tail) => Type::prefix_list(items.clone(), ty_of(tail)),
+                    None if items.is_empty() => Type::list(Type::Never),
+                    None => Type::Tuple(items.clone()),
+                }];
+                if prefix.len() == 1 && tail == Some(prefix[0]) {
+                    written.push(Type::non_empty(items[0].clone()));
+                }
+                let has_union = prefix.iter().chain(&tail).any(|k| *k == NUMBER | STRING);
+                models.extend(written.into_iter().map(|ty| ListModel {
+                    ty,
+                    admits: admits.clone(),
+                    tail,
+                    has_union,
+                }));
+            }
+        }
+        models
+    }
+
+    /// One list type is a subtype of another if and only if it admits no list that
+    /// the other does not.
+    #[test]
+    fn list_subtyping_is_inclusion_of_the_lists_admitted() {
+        let models = list_models();
+        assert_eq!(models.len(), 163);
+        for a in &models {
+            for b in &models {
+                let is_included = a.admits.iter().zip(&b.admits).all(|(a, b)| !a || *b);
+                assert_eq!(
+                    is_subtype(&a.ty, &b.ty),
+                    is_included,
+                    "{} <: {}",
+                    a.ty,
+                    b.ty
+                );
+            }
+        }
+    }
+
+    /// Calls and annotations take the same lists, and what they take beyond a
+    /// subtype is only a list whose length is not known.
+    #[test]
+    fn calls_and_annotations_agree_on_lists() {
+        let models = list_models();
+        for found in &models {
+            for wanted in &models {
+                let (s, t) = (&found.ty, &wanted.ty);
+                let in_call = is_arg_subtype(s, t);
+                if is_subtype(s, t) {
+                    assert!(in_call, "{s} is a {t}");
+                } else if in_call {
+                    assert!(found.tail.is_some(), "the length of {s} is not that of {t}");
+                    let mut others = found.admits.iter().zip(&wanted.admits).skip(1);
+                    assert!(
+                        *t == Type::list(Type::Never) || others.any(|(a, b)| *a && *b),
+                        "no {s} is a {t}, except []"
+                    );
+                }
+                // An annotation takes `[number | string]` for `[number]`, as it
+                // takes `number | string` for `number`, and a call does not.
+                let annotated = is_consistent(s, t);
+                assert_eq!(annotated, is_consistent(t, s), "{s} ~ {t}");
+                assert!(annotated || !in_call, "{t} takes {s} in a call only");
+                if !found.has_union {
+                    assert_eq!(annotated, in_call, "{s} for {t}");
+                }
+                // Solving for type variables is no more lenient.
+                let unified = unify(t, s, &mut Substitution::new()).is_ok();
+                assert!(in_call || !unified, "{t} unifies with {s}");
+            }
+        }
+    }
+
+    /// A list accepted for one type is accepted for any that asks less of it, if
+    /// what may follow the items named there suits.
+    #[test]
+    fn a_list_taken_for_a_tuple_is_taken_for_what_asks_less() {
+        let models = list_models();
+        for found in &models {
+            for wanted in models.iter().filter(|w| is_arg_subtype(&found.ty, &w.ty)) {
+                for less in models.iter().filter(|l| is_subtype(&wanted.ty, &l.ty)) {
+                    let suits = match (found.tail, less.tail) {
+                        (Some(a), Some(b)) => a & !b == 0,
+                        _ => true,
+                    };
+                    assert!(
+                        !suits || is_arg_subtype(&found.ty, &less.ty),
+                        "{} for {} but not for {}",
+                        found.ty,
+                        wanted.ty,
+                        less.ty
+                    );
+                }
+            }
+        }
+    }
 
     fn var(name: &str) -> Type {
         Type::var(TypeVarId(name.to_string()))

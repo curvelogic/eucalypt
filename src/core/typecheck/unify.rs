@@ -22,7 +22,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::core::typecheck::subtype::{is_arg_subtype, is_subtype};
 use crate::core::typecheck::types::{
-    kind_of, unfold_mu, Constraint, FieldPresence, Kind, Type, TypeScheme, TypeVarId,
+    kind_of, unfold_mu, variants_of, Constraint, FieldPresence, Kind, ListShape, Type, TypeScheme,
+    TypeVarId,
 };
 
 // ── Beta reduction ────────────────────────────────────────────────────────────
@@ -124,7 +125,122 @@ pub fn structural_subst(pattern: &Type, var: &TypeVarId, concrete: &Type) -> Typ
 }
 
 /// A mapping from type variable identifiers to their concrete types.
-pub type Substitution = HashMap<TypeVarId, Type>;
+#[derive(Debug, Clone, Default)]
+pub struct Substitution {
+    types: HashMap<TypeVarId, Type>,
+    /// The variables that stand only for what has been found so far, such as
+    /// the `a` of an `a → a → a` given its first argument. One may still be
+    /// widened to take in another list (see [`widen_to_take`]). A variable that
+    /// a function argument has to be given as it is, such as the `a` of
+    /// `(a → b) → [a] → [b]`, is not among them: widening it would pass a triple
+    /// to a function of pairs.
+    found: HashSet<TypeVarId>,
+    /// The variables that a function argument has to be given, which never join
+    /// `found`: the function may come before any value is found for one.
+    given: HashSet<TypeVarId>,
+    /// How many types of the argument the types being unified are within.
+    depth: usize,
+    /// The variables left unsolved in the argument being unified, for the items
+    /// of a tuple within it that has a string or symbol (see [`unify_lists`]).
+    left: HashSet<TypeVarId>,
+}
+
+impl Substitution {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn get(&self, id: &TypeVarId) -> Option<&Type> {
+        self.types.get(id)
+    }
+
+    pub fn contains_key(&self, id: &TypeVarId) -> bool {
+        self.types.contains_key(id)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.types.is_empty()
+    }
+
+    /// Bind `id` to `ty` for good.
+    pub fn insert(&mut self, id: TypeVarId, ty: Type) {
+        self.found.remove(&id);
+        if let Type::Var(other, _) = &ty {
+            if self.given.contains(&id) {
+                self.keep_as_bound(other);
+            }
+        }
+        self.types.insert(id, ty);
+    }
+
+    /// Bind `id` to the type `ty` of a value found for it.
+    fn insert_found(&mut self, id: TypeVarId, ty: Type) {
+        self.insert(id.clone(), ty);
+        if !self.given.contains(&id) {
+            self.found.insert(id);
+        }
+    }
+
+    fn remove(&mut self, id: &TypeVarId) {
+        self.found.remove(id);
+        self.types.remove(id);
+    }
+
+    /// The variable, at the end of those bound to one another from `id`, that is
+    /// bound to a type, if there is one.
+    fn bound_variable<'a>(&'a self, id: &'a TypeVarId) -> Option<&'a TypeVarId> {
+        let mut id = id;
+        loop {
+            match self.types.get(id)? {
+                Type::Var(next, _) => id = next,
+                _ => return Some(id),
+            }
+        }
+    }
+
+    /// Never widen `id`, or the variable at the end of those that it stands for.
+    fn keep_as_bound(&mut self, id: &TypeVarId) {
+        let mut id = id;
+        while let Some(Type::Var(next, _)) = self.types.get(id) {
+            id = next;
+        }
+        let id = id.clone();
+        self.found.remove(&id);
+        self.given.insert(id);
+    }
+
+    /// Never widen the variables of a parameter's type `param` that stand for
+    /// what a function in the argument is given, such as the `a` of `a → b`,
+    /// `[a → b]` or `(a → b) | null`.
+    pub fn keep_what_functions_take(&mut self, param: &Type) {
+        fn visit(ty: &Type, is_taken: bool, subst: &mut Substitution) {
+            match ty {
+                Type::Function(taken, result) => {
+                    visit(taken, !is_taken, subst);
+                    visit(result, is_taken, subst);
+                }
+                Type::Var(id, _) if is_taken => subst.keep_as_bound(id),
+                _ => ty.for_each_child(&mut |child| visit(child, is_taken, subst)),
+            }
+        }
+        visit(param, false, self);
+    }
+}
+
+impl FromIterator<(TypeVarId, Type)> for Substitution {
+    fn from_iter<I: IntoIterator<Item = (TypeVarId, Type)>>(bindings: I) -> Self {
+        Substitution {
+            types: bindings.into_iter().collect(),
+            ..Substitution::default()
+        }
+    }
+}
+
+impl<const N: usize> From<[(TypeVarId, Type); N]> for Substitution {
+    fn from(bindings: [(TypeVarId, Type); N]) -> Self {
+        bindings.into_iter().collect()
+    }
+}
 
 /// Errors that can arise during unification.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,9 +267,15 @@ impl std::fmt::Display for UnifyError {
     }
 }
 
-/// Attempt to unify `t1` with `t2`, updating `subst` in place.
+/// Attempt to unify `t1`, the type wanted, with `t2`, the type found, updating
+/// `subst` in place.
+///
+/// The order matters for lists: a list is a tuple if its items suit, whatever its
+/// length, but a tuple is not one of another length.
 pub fn unify(t1: &Type, t2: &Type, subst: &mut Substitution) -> Result<(), UnifyError> {
-    unify_co(t1, t2, subst, &mut Vec::new())
+    let result = unify_co(t1, t2, subst, &mut Vec::new());
+    subst.left.clear();
+    result
 }
 
 /// [`unify`], given the pairs with a recursive type that are assumed to unify
@@ -164,8 +286,26 @@ fn unify_co(
     subst: &mut Substitution,
     assumed: &mut Vec<(Type, Type)>,
 ) -> Result<(), UnifyError> {
-    let t1 = apply_subst(t1, subst);
-    let t2 = apply_subst(t2, subst);
+    subst.depth += 1;
+    let result = unify_types(t1, t2, subst, assumed);
+    subst.depth -= 1;
+    result
+}
+
+/// [`unify_co`], once [`Substitution::depth`] counts these types.
+fn unify_types(
+    t1: &Type,
+    t2: &Type,
+    subst: &mut Substitution,
+    assumed: &mut Vec<(Type, Type)>,
+) -> Result<(), UnifyError> {
+    if let Type::Var(id, _) = t1 {
+        if widen_to_take(id, t2, subst, assumed) {
+            return Ok(());
+        }
+    }
+    let t1 = resolve(t1, subst);
+    let t2 = resolve(t2, subst);
 
     match (&t1, &t2) {
         // Gradual boundary: `any` unifies with everything.
@@ -198,7 +338,7 @@ fn unify_co(
                 (Type::Var(m, _), Type::Var(x, _)) => (m.clone(), x.clone()),
                 _ => unreachable!(),
             };
-            let rhs = rhs.clone();
+            let rhs = apply_subst(rhs, subst);
             if occurs(&m, &rhs) {
                 return Err(UnifyError::OccursCheck(m, rhs));
             }
@@ -217,7 +357,7 @@ fn unify_co(
                 (Type::Var(m, _), Type::Var(x, _)) => (m.clone(), x.clone()),
                 _ => unreachable!(),
             };
-            let lhs = lhs.clone();
+            let lhs = apply_subst(lhs, subst);
             if occurs(&m, &lhs) {
                 return Err(UnifyError::OccursCheck(m, lhs));
             }
@@ -235,19 +375,25 @@ fn unify_co(
         }
         (lhs, Type::Var(id, _)) if id.is_for_alias() && !matches!(lhs, Type::Var(..)) => Ok(()),
 
+        (Type::Var(id, _), _) if subst.left.contains(id) => Ok(()),
+
         // Type variable on the left — bind it (kind-aware).
         (Type::Var(id, kind), rhs) if !id.is_for_alias() => {
             let id = id.clone();
             let kind = kind.clone();
-            let rhs = rhs.clone();
-            bind_var(id, kind, rhs, subst)
+            let rhs = apply_subst(rhs, subst);
+            bind_var(id.clone(), kind, rhs, subst)?;
+            if let Some(ty) = subst.get(&id).cloned() {
+                subst.insert_found(id, ty);
+            }
+            Ok(())
         }
 
         // Type variable on the right — bind it (kind-aware).
         (lhs, Type::Var(id, kind)) => {
             let id = id.clone();
             let kind = kind.clone();
-            let lhs = lhs.clone();
+            let lhs = apply_subst(lhs, subst);
             bind_var(id, kind, lhs, subst)
         }
 
@@ -259,32 +405,24 @@ fn unify_co(
         // different names are a mismatch).
         (Type::Con(a), Type::Con(b)) if a != b => Err(UnifyError::Mismatch(t1.clone(), t2.clone())),
 
-        // Constructor application — decompose.
-        //
-        // Special case: `NonEmpty` ↔ `List` widening.  `NonEmpty` refines `List`
-        // (i.e. `NonEmpty(a) <: List(a)`), so unification between the two
-        // succeeds by unifying their element types.  This mirrors the rule in
-        // the old dedicated-variant unifier and is needed to avoid spurious
-        // warnings when a non-empty result is passed where a list is expected
-        // (or vice-versa) in polymorphic contexts.
-        (Type::App(_, _), Type::App(_, _))
-            if matches!(
-                (t1.as_applied_single(), t2.as_applied_single()),
-                (Some(("NonEmpty", _)), Some(("List", _)))
-                    | (Some(("List", _)), Some(("NonEmpty", _)))
-            ) =>
-        {
-            let e1 = t1.as_applied_single().unwrap().1.clone();
-            let e2 = t2.as_applied_single().unwrap().1.clone();
-            unify_co(&e1, &e2, subst, assumed)
+        // Lists: tuples, prefix lists, `NonEmpty` and `[T]`.
+        _ if ListShape::of(&t1).is_some() && ListShape::of(&t2).is_some() => {
+            let (wanted, found) = (ListShape::of(&t1).unwrap(), ListShape::of(&t2).unwrap());
+            let mut trial = subst.clone();
+            if !unify_lists(wanted, found, &mut trial, assumed)? {
+                return Err(UnifyError::Mismatch(
+                    apply_subst(&t1, subst),
+                    apply_subst(&t2, subst),
+                ));
+            }
+            *subst = trial;
+            Ok(())
         }
 
-        // Constructor application — generic decomposition.
+        // Constructor application — decompose.
         (Type::App(f1, x1), Type::App(f2, x2)) => {
             let (f1, x1, f2, x2) = (f1.clone(), x1.clone(), f2.clone(), x2.clone());
             unify_co(&f1, &f2, subst, assumed)?;
-            let x1 = apply_subst(&x1, subst);
-            let x2 = apply_subst(&x2, subst);
             unify_co(&x1, &x2, subst, assumed)
         }
 
@@ -305,63 +443,7 @@ fn unify_co(
             // (which fires only for a union on the right, the argument side)
             // sees the callback's expected parameter on the right.
             unify_co(&a2, &a1, subst, assumed)?;
-            let b1 = apply_subst(&b1, subst);
-            let b2 = apply_subst(&b2, subst);
             unify_co(&b1, &b2, subst, assumed)
-        }
-
-        // Structural: tuple types.
-        (Type::Tuple(elems1), Type::Tuple(elems2)) if elems1.len() == elems2.len() => {
-            let pairs: Vec<_> = elems1
-                .iter()
-                .zip(elems2.iter())
-                .map(|(a, b)| (a.clone(), b.clone()))
-                .collect();
-            for (a, b) in pairs {
-                unify_co(&a, &b, subst, assumed)?;
-            }
-            Ok(())
-        }
-
-        // A list where a tuple is wanted: nothing says how long the list is, so
-        // it may be the tuple if its items suit.  An empty one, a list of
-        // `never`, is not.  Deliberately one-sided: a tuple where a list is
-        // wanted is widened by the caller, or is a subtype of it.
-        (Type::Tuple(elems), Type::App(_, _)) if matches!(item_type(&t2), Some(item) if *item != Type::Never) =>
-        {
-            let item = item_type(&t2).unwrap();
-            let trial = unify_items(elems, item, subst, assumed)?;
-            *subst = trial;
-            Ok(())
-        }
-
-        // A prefix list where a list is wanted is a list of all its items.
-        (Type::App(_, _), Type::PrefixList { .. }) if item_type(&t1).is_some() => {
-            unify_co(&t1, &t2.clone().prefix_as_non_empty(), subst, assumed)
-        }
-
-        // Structural: prefix-list types — unify prefixes pointwise (same length)
-        // and the tails.
-        (
-            Type::PrefixList {
-                prefix: p1,
-                tail: t1,
-            },
-            Type::PrefixList {
-                prefix: p2,
-                tail: t2,
-            },
-        ) if p1.len() == p2.len() => {
-            let pairs: Vec<_> = p1
-                .iter()
-                .zip(p2.iter())
-                .map(|(a, b)| (a.clone(), b.clone()))
-                .collect();
-            for (a, b) in pairs {
-                unify_co(&a, &b, subst, assumed)?;
-            }
-            let (t1, t2) = (t1.as_ref().clone(), t2.as_ref().clone());
-            unify_co(&t1, &t2, subst, assumed)
         }
 
         // Structural: record types.
@@ -384,9 +466,7 @@ fn unify_co(
             let common_keys: Vec<String> =
                 f1.keys().filter(|k| f2.contains_key(*k)).cloned().collect();
             for k in &common_keys {
-                let v1 = apply_subst(f1.get(k).unwrap().ty(), subst);
-                let v2 = apply_subst(f2.get(k).unwrap().ty(), subst);
-                unify_co(&v1, &v2, subst, assumed)?;
+                unify_co(f1[k].ty(), f2[k].ty(), subst, assumed)?;
             }
 
             let f1_only: Vec<&String> = f1.keys().filter(|k| !f2.contains_key(*k)).collect();
@@ -513,7 +593,7 @@ fn unify_co(
         ) if matches!(block_head.as_ref(), Type::Con(n) if n == "block") && rows.is_empty() => {
             let t = t.clone();
             let fields = fields.clone();
-            let value_union = Type::union(fields.values().map(|fp| fp.ty().clone()));
+            let value_union = Type::union(fields.values().map(|fp| apply_subst(fp.ty(), subst)));
             unify_co(&t, &value_union, subst, assumed)
         }
         (
@@ -526,7 +606,7 @@ fn unify_co(
         ) if matches!(block_head.as_ref(), Type::Con(n) if n == "block") && rows.is_empty() => {
             let t = t.clone();
             let fields = fields.clone();
-            let value_union = Type::union(fields.values().map(|fp| fp.ty().clone()));
+            let value_union = Type::union(fields.values().map(|fp| apply_subst(fp.ty(), subst)));
             unify_co(&value_union, &t, subst, assumed)
         }
         // block unified with an open/row-variable record: bind to `any`.
@@ -560,7 +640,8 @@ fn unify_co(
         // Recursive type (Mu): unfold once and unify, assuming that this pair
         // unifies. Two recursive types unfold for ever, so a pair met again
         // holds. A pair that fails takes back what was assumed beneath it.
-        (Type::Mu(x, body), other) | (other, Type::Mu(x, body)) => {
+        (Type::Mu(..), _) | (_, Type::Mu(..)) => {
+            let (t1, t2) = (apply_subst(&t1, subst), apply_subst(&t2, subst));
             let pair = (t1.clone(), t2.clone());
             if assumed.contains(&pair) {
                 return Ok(());
@@ -572,11 +653,11 @@ fn unify_co(
             }
             let mark = assumed.len();
             assumed.push(pair);
-            let (x, body) = (x.clone(), body.clone());
-            let mu = Type::Mu(x.clone(), body.clone());
-            let unfolded = unfold_mu(&x, &body, &mu);
-            let other = other.clone();
-            let result = unify_co(&unfolded, &other, subst, assumed);
+            let result = match (&t1, &t2) {
+                (Type::Mu(x, body), _) => unify_co(&unfold_mu(x, body, &t1), &t2, subst, assumed),
+                (_, Type::Mu(x, body)) => unify_co(&t1, &unfold_mu(x, body, &t2), subst, assumed),
+                _ => unreachable!(),
+            };
             if result.is_err() {
                 assumed.truncate(mark);
             }
@@ -607,64 +688,271 @@ pub fn keep_given(given: &[TypeVarId], subst: &mut Substitution) {
     }
 }
 
-/// The type of the items of a list, `[a]` or `NonEmpty([a])`.
-fn item_type(list: &Type) -> Option<&Type> {
-    list.as_list().or_else(|| list.as_non_empty())
-}
-
-/// Unify each of the types `elems` of a tuple with the type `item` of the items
-/// of a list, and give the substitution that does it.
-///
-/// Items may be of several types.  Each element must then take one of them, as a
-/// call argument, and each of them must suit an element, so `[symbol | number]` may be a
-/// `(symbol, number)`, but `[number | string]` is no more a `(number, number)`
-/// than it is a `[number]`.
-fn unify_items(
-    elems: &[Type],
-    item: &Type,
-    subst: &Substitution,
-    assumed: &mut Vec<(Type, Type)>,
-) -> Result<Substitution, UnifyError> {
-    let only = std::slice::from_ref(item);
-    let members = match item {
-        Type::Union(members) => members.as_slice(),
-        _ => only,
-    };
-    let mut trial = subst.clone();
-    for elem in elems {
-        let before = trial.clone();
-        if let Err(mismatch) = unify_co(elem, item, &mut trial, assumed) {
-            trial = before;
-            let elem = apply_subst(elem, &trial);
-            if !members.iter().any(|m| suits(&elem, m, &trial, assumed)) {
-                return Err(mismatch);
-            }
+/// `ty` with what its head stands for in place of a variable, and with the
+/// variables beneath left as they are where [`unify_co`] goes on to its parts, so
+/// that it sees which part is a variable.
+fn resolve(ty: &Type, subst: &Substitution) -> Type {
+    fn has_known_constructor(ty: &Type) -> bool {
+        match ty {
+            Type::App(head, _) => has_known_constructor(head),
+            _ => matches!(ty, Type::Con(_)),
         }
     }
-    let elems: Vec<Type> = elems.iter().map(|elem| apply_subst(elem, &trial)).collect();
-    match members.iter().find(|member| {
-        !elems
-            .iter()
-            .any(|elem| suits(elem, member, &trial, assumed))
-    }) {
-        Some(member) => Err(UnifyError::Mismatch(Type::Tuple(elems), member.clone())),
-        None => Ok(trial),
+    match ty {
+        Type::Var(id, _) => match subst.get(id) {
+            Some(bound) => resolve(bound, subst),
+            None => ty.clone(),
+        },
+        Type::Function(..) | Type::Tuple(_) | Type::PrefixList { .. } => ty.clone(),
+        Type::App(..) if has_known_constructor(ty) => ty.clone(),
+        Type::Record { rows, .. } if rows.is_empty() => ty.clone(),
+        _ => apply_subst(ty, subst),
     }
 }
 
-/// Whether a call takes an item of type `member` for an element of type `elem` of
-/// a tuple: the two unify, as when each is a list and a tuple in turn, or it is a
-/// subtype.
-fn suits(
-    elem: &Type,
-    member: &Type,
-    subst: &Substitution,
+/// Unify a list wanted with a list found, or say that the one found does not suit:
+/// the rule is that of [`is_arg_subtype`], with variables to solve.
+fn unify_lists(
+    wanted: ListShape,
+    found: ListShape,
+    subst: &mut Substitution,
+    assumed: &mut Vec<(Type, Type)>,
+) -> Result<bool, UnifyError> {
+    let (known, needed) = (found.prefix.len(), wanted.prefix.len());
+    let is_length_wrong = match (found.tail, wanted.tail) {
+        (None, None) => known != needed,
+        (None, Some(_)) => known < needed,
+        (Some(_), None) => known > needed,
+        (Some(_), Some(_)) => false,
+    };
+    if is_length_wrong {
+        return Ok(false);
+    }
+    for (place, item) in wanted.prefix.iter().zip(found.prefix) {
+        unify_co(place, item, subst, assumed)?;
+    }
+    if known >= needed {
+        let Some(place) = wanted.tail else {
+            return Ok(true);
+        };
+        let unsolved = match resolve(place, subst) {
+            Type::Var(id, _) => Some(id),
+            _ => None,
+        };
+        let named = &found.prefix[needed..];
+        let rest = named.iter().chain(found.tail);
+        let rest = Type::union(rest.map(|item| apply_subst(item, subst)));
+        // Any items will do in a list that has no more.
+        if rest == Type::Never && unsolved.is_none() {
+            return Ok(true);
+        }
+        // The items of `[[:asc]] concat` may be wanted as `:asc | :desc` or as
+        // `symbol`, so the variable for them is left unsolved. A tuple that a
+        // variable stands for has lost its literals, so `symbol` is no surer.
+        if let Some(id) = unsolved {
+            if subst.depth > 1 && !named.is_empty() && has_text(&rest) {
+                subst.left.insert(id);
+                return Ok(true);
+            }
+        }
+        return unify_co(place, &rest, subst, assumed).map(|()| true);
+    }
+    let Some(rest) = found.tail else {
+        return Ok(true);
+    };
+
+    // The list found does not say whether it is long enough. It is taken to be
+    // if each place left takes a type that its items may have, and each of those
+    // suits a place.
+    let rest = apply_subst(rest, subst);
+    let mut members = Vec::new();
+    variants_of(&rest, MAX_UNFOLDINGS, &mut members);
+    let places: Vec<&Type> = wanted.prefix[known..].iter().chain(wanted.tail).collect();
+    for place in &places {
+        let is_taken = std::iter::once(&rest).chain(&members).any(|item| {
+            let mut trial = subst.clone();
+            let unified = unify_co(place, item, &mut trial, assumed).is_ok();
+            if unified {
+                *subst = trial;
+            }
+            unified || is_arg_subtype(item, &apply_subst(place, subst))
+        });
+        if !is_taken {
+            return Ok(false);
+        }
+    }
+    let places: Vec<Type> = places.iter().map(|p| apply_subst(p, subst)).collect();
+    Ok(members
+        .iter()
+        .all(|m| places.iter().any(|place| is_arg_subtype(m, place))))
+}
+
+/// How many recursive types [`unify_lists`] unfolds, one in another, to find the
+/// types that an item may have.
+const MAX_UNFOLDINGS: usize = 4;
+
+/// Widen what the variable `id` stands for so that it takes in `found` too, if
+/// both are lists and nothing needs the variable as it is. Says whether it did.
+///
+/// `same([1, 2], [1, 2, 3])`, where `same` is an `a → a → a`, is correct, and
+/// gives a list of two numbers and maybe more: an `a` of `(number, number)`
+/// becomes `[number, number, number…]`.
+fn widen_to_take(
+    id: &TypeVarId,
+    found: &Type,
+    subst: &mut Substitution,
     assumed: &mut Vec<(Type, Type)>,
 ) -> bool {
-    let mark = assumed.len();
-    let is_unified = unify_co(elem, member, &mut subst.clone(), assumed).is_ok();
-    assumed.truncate(mark);
-    is_unified || is_arg_subtype(member, elem)
+    let Some(id) = subst.bound_variable(id).cloned() else {
+        return false;
+    };
+    if !subst.found.contains(&id)
+        || matches!(found, Type::Var(other, _) if subst.bound_variable(other) == Some(&id))
+    {
+        return false;
+    }
+    let bound = apply_subst(&subst.types[&id], subst);
+    let found = widen_bound(apply_subst(found, subst));
+    if bound == found || occurs(&id, &found) {
+        return false;
+    }
+    let mut trial = subst.clone();
+    let joined = match join_lists(&bound, &found, &mut trial, assumed) {
+        Some(joined) => {
+            *subst = trial;
+            joined
+        }
+        None => match join_items_in_any_order(&bound, &found) {
+            Some(joined) => joined,
+            None => return false,
+        },
+    };
+    subst.insert_found(id, joined);
+    true
+}
+
+/// Whether a string or symbol, or the type of a literal one, is part of `ty`.
+fn has_text(ty: &Type) -> bool {
+    let mut found = matches!(
+        ty,
+        Type::String | Type::Symbol | Type::LiteralString(_) | Type::LiteralSymbol(_)
+    );
+    ty.for_each_child(&mut |child| found |= has_text(child));
+    found
+}
+
+/// The narrowest list type that takes in the lists `a` and `b`, which is the
+/// items they both name and then a tail, if the types of their items agree. An
+/// item that one names and the other does not is a new one, of any type.
+fn join_lists(
+    a: &Type,
+    b: &Type,
+    subst: &mut Substitution,
+    assumed: &mut Vec<(Type, Type)>,
+) -> Option<Type> {
+    match (a, b) {
+        // The items of `[]`.
+        (Type::Never, ty) | (ty, Type::Never) => return Some(ty.clone()),
+        _ => {}
+    }
+    let (a, b) = (as_one_list(a)?, as_one_list(b)?);
+    let (a, b) = (ListShape::of(&a)?, ListShape::of(&b)?);
+    let mut join_items = |a: &Type, b: &Type| {
+        if let Some(joined) = join_lists(a, b, subst, assumed) {
+            return Some(joined);
+        }
+        if is_arg_subtype(b, a) {
+            let _ = unify_co(a, b, subst, assumed);
+            return Some(a.clone());
+        }
+        // `:asc` and `symbol` agree, but only as a `symbol`.
+        unify_co(a, b, subst, assumed).ok()?;
+        Some(if is_arg_subtype(a, b) { b } else { a }.clone())
+    };
+    let shared = a.prefix.len().min(b.prefix.len());
+    let mut prefix = Vec::with_capacity(shared);
+    for (x, y) in a.prefix.iter().zip(b.prefix) {
+        prefix.push(join_items(x, y)?);
+    }
+    let mut rest = Vec::new();
+    for item in &a.prefix[shared..] {
+        rest.push(match b.tail {
+            Some(tail) => join_items(item, tail)?,
+            None => item.clone(),
+        });
+    }
+    for item in &b.prefix[shared..] {
+        rest.push(match a.tail {
+            Some(tail) => join_items(tail, item)?,
+            None => item.clone(),
+        });
+    }
+    match (a.tail, b.tail) {
+        (Some(x), Some(y)) => rest.push(join_items(x, y)?),
+        (x, y) => rest.extend(x.or(y).cloned()),
+    }
+    Some(list_of(prefix, Type::union(rest)))
+}
+
+/// The list type that takes in the lists `a` and `b` if their items are of the
+/// same types, though not in the same places: `["s", 1]` and `[1, "s"]` are both
+/// lists of numbers and strings.
+fn join_items_in_any_order(a: &Type, b: &Type) -> Option<Type> {
+    let (a, b) = (as_one_list(a)?, as_one_list(b)?);
+    let (a, b) = (ListShape::of(&a)?, ListShape::of(&b)?);
+    let (x, y) = (a.item(), b.item());
+    let is_same = is_subtype(&x, &y) && is_subtype(&y, &x);
+    let is_empty = a.prefix.is_empty() || b.prefix.is_empty();
+    is_same.then(|| match is_empty {
+        true => Type::list(x),
+        false => Type::non_empty(x),
+    })
+}
+
+/// The list type of `prefix` and then any number of `tail`.
+fn list_of(prefix: Vec<Type>, tail: Type) -> Type {
+    match prefix.as_slice() {
+        _ if tail == Type::Never && !prefix.is_empty() => Type::Tuple(prefix),
+        [first] if *first == tail => Type::non_empty(tail),
+        _ => Type::prefix_list(prefix, tail),
+    }
+}
+
+/// `ty` as one list type: itself, or the list type that takes in every variant of
+/// a union of them.
+fn as_one_list(ty: &Type) -> Option<Type> {
+    let Type::Union(variants) = ty else {
+        return ListShape::of(ty).map(|_| ty.clone());
+    };
+    let shapes: Vec<ListShape> = variants.iter().map(ListShape::of).collect::<Option<_>>()?;
+    let shared = shapes.iter().map(|s| s.prefix.len()).min()?;
+    let place = |i: usize| Type::union(shapes.iter().map(|s| s.prefix[i].clone()));
+    let rest = shapes
+        .iter()
+        .flat_map(|s| s.prefix[shared..].iter().chain(s.tail))
+        .cloned();
+    Some(list_of((0..shared).map(place).collect(), Type::union(rest)))
+}
+
+/// Widen literal types to their base type before binding a type variable.
+/// This prevents false positives for polymorphic functions applied to two
+/// different literal values of the same base type — e.g. `min("a", "b")`
+/// would otherwise bind the type variable to `"a"` and then fail to
+/// unify the second argument `"b"` against it.
+/// Tuples are widened component-wise, so `cons([2, :d], [[3, :c]])` does
+/// not bind the variable to `(number, :d)` (eu-oaz72.127).
+fn widen_bound(t: Type) -> Type {
+    match t {
+        Type::LiteralString(_) => Type::String,
+        Type::LiteralSymbol(_) => Type::Symbol,
+        Type::Tuple(ts) => Type::Tuple(ts.into_iter().map(widen_bound).collect()),
+        // Two long lists need not have the same first items to be of one type.
+        Type::PrefixList { .. } => match ListShape::of(&t) {
+            Some(list) => Type::non_empty(widen_bound(list.item())),
+            None => t,
+        },
+        other => other,
+    }
 }
 
 /// Bind `id` (with expected kind `kind`) to `rhs`, after an occurs check and
@@ -677,23 +965,6 @@ fn bind_var(
 ) -> Result<(), UnifyError> {
     if occurs(&id, &rhs) {
         return Err(UnifyError::OccursCheck(id, rhs));
-    }
-    // Widen literal types to their base type before binding a type variable.
-    // This prevents false positives for polymorphic functions applied to two
-    // different literal values of the same base type — e.g. `min("a", "b")`
-    // would otherwise bind the type variable to `"a"` and then fail to
-    // unify the second argument `"b"` against it.
-    // Tuples are widened component-wise, so `cons([2, :d], [[3, :c]])` does
-    // not bind the variable to `(number, :d)` (eu-oaz72.127).
-    fn widen_bound(t: Type) -> Type {
-        match t {
-            Type::LiteralString(_) => Type::String,
-            Type::LiteralSymbol(_) => Type::Symbol,
-            Type::Tuple(ts) => Type::Tuple(ts.into_iter().map(widen_bound).collect()),
-            // Two long lists need not have the same first items to be of one type.
-            Type::PrefixList { .. } => widen_bound(t.prefix_as_non_empty()),
-            other => other,
-        }
     }
     let rhs = widen_bound(rhs);
     // Kind check: the rhs must have the same kind as the variable.
@@ -826,7 +1097,7 @@ pub fn freshen(scheme: &TypeScheme, counter: &mut u32) -> Type {
         return scheme.body.clone();
     }
 
-    let mut rename: Substitution = HashMap::new();
+    let mut rename = Substitution::new();
     for var in &scheme.vars {
         let kind = var_kind_in_type(var, &scheme.body);
         let fresh = fresh_var_id(counter);
@@ -859,7 +1130,7 @@ pub fn freshen_with_constraints(scheme: &TypeScheme, counter: &mut u32) -> (Type
         return (body, constraints);
     }
 
-    let mut rename: Substitution = HashMap::new();
+    let mut rename = Substitution::new();
     for var in &scheme.vars {
         let kind = var_kind_in_type(var, &scheme.body);
         let fresh = fresh_var_id(counter);
@@ -884,7 +1155,7 @@ pub fn freshen_with_constraints(scheme: &TypeScheme, counter: &mut u32) -> (Type
 /// The fresh variables inherit the kind from the binder.  `counter` is used to
 /// generate unique names.
 pub fn freshen_forall(binders: &[(TypeVarId, Kind)], body: &Type, counter: &mut u32) -> Type {
-    let mut rename: Substitution = HashMap::new();
+    let mut rename = Substitution::new();
     for (id, kind) in binders {
         let fresh = fresh_var_id(counter);
         rename.insert(id.clone(), Type::hk_var(fresh, kind.clone()));
