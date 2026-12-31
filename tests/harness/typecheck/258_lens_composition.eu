@@ -16,6 +16,9 @@ point: at(:p)
 ` { type: s"Lens({x: number, ..}, number)" }
 abscissa: at(:x)
 
+` { doc: "What this focuses on may be null, which has no field." type: s"Lens({p: {x: number}?}, {x: number}?)" }
+perhaps-point: at(:p)
+
 wrong: [
   number-at-a ∘ first-number,
   first-number ∘ number-at-a,
@@ -24,7 +27,8 @@ wrong: [
   numbers ∘ number-at-a,
   point ∘ ix(0),
   point ∘ abscissa ∘ at(:z),
-  each ∘ first-number ∘ each
+  each ∘ first-number ∘ each,
+  perhaps-point ∘ at(:x)
 ]
 
 accepted: [

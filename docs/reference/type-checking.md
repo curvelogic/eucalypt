@@ -1111,7 +1111,9 @@ warning: type mismatch calling '∘': no matching overload
 ```
 
 `at(key)` does not say what it focuses on, so give a lens a type to have what
-follows it checked.
+follows it checked. After a lens that may focus on null, such as a
+`Lens(a, {x: number}?)`, a plain `at(:x)` warns, as `view(at(:x))` does on such a
+value.
 
 ---
 

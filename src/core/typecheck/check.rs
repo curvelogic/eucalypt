@@ -5329,13 +5329,18 @@ fn any_block() -> Type {
 }
 
 /// Whether some value of type `ty` may be a block, as far as `ty` says.
+///
+/// A block may be used as a function from block to block, so a value of such a
+/// type may be one.  The failure in a `T!` is no block: it is `T` that says.
 fn may_be_block(ty: &Type) -> bool {
     match ty {
-        Type::Union(variants) => variants.iter().any(may_be_block),
+        Type::Union(variants) => variants
+            .iter()
+            .any(|v| *v != Type::ExecutionError && may_be_block(v)),
         Type::Forall(_, body) | Type::Mu(_, body) => may_be_block(body),
         // Unknown, or no value at all.
         Type::Any | Type::Top | Type::Never | Type::ExecutionError => true,
-        _ => takes_argument(&any_block(), ty),
+        _ => takes_argument(&any_block(), ty) || takes_argument(ty, &any_block()),
     }
 }
 
