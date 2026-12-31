@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 1
+warnings: 2
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/660_elements_then_a_lookup.eu:2:4
 help-lines: 0
@@ -23,6 +23,12 @@ warning: type mismatch calling 'elements'
   │
 2 │ r: elements(42).foo
   │             ^^ expected {..}, found number
+
+warning: field 'foo' read from a value that is not a block
+  ┌─ tests/harness/errors/660_elements_then_a_lookup.eu:2:4
+  │
+2 │ r: elements(42).foo
+  │    ^^^^^^^^^^^^ expected {..}, found [(symbol, any)]
 
 error[EU-EVAL-TYPE]: type mismatch: expected block, found number 42
   ┌─ tests/harness/errors/660_elements_then_a_lookup.eu:2:4

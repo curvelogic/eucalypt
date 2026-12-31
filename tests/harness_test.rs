@@ -10650,6 +10650,16 @@ pub fn test_typecheck_256_list_lengths() {
     run_typecheck_test("256_list_lengths.eu");
 }
 
+#[test]
+pub fn test_typecheck_257_dot_lookup_on_non_block() {
+    run_typecheck_test("257_dot_lookup_on_non_block.eu");
+}
+
+#[test]
+pub fn test_typecheck_258_lens_composition() {
+    run_typecheck_test("258_lens_composition.eu");
+}
+
 /// A number where a string function takes a string: an error that says so, with a code and a place.
 #[test]
 pub fn test_error_601_wrong_argument_string() {

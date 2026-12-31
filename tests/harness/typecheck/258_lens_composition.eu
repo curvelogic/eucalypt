@@ -1,0 +1,38 @@
+{ import: "lens.eu"
+  doc: "The focus of one lens must suit the source of the next where two are composed, whichever is a traversal (eu-xind0.30)." }
+
+` { type: s"Lens({a: number}, number)" }
+number-at-a: at(:a)
+
+` { type: s"Lens([number], number)" }
+first-number: ix(0)
+
+` { type: s"Traversal([number], number)" }
+numbers: each
+
+` { type: s"Lens({p: {x: number, y: string}}, {x: number, y: string})" }
+point: at(:p)
+
+` { type: s"Lens({x: number, ..}, number)" }
+abscissa: at(:x)
+
+wrong: [
+  number-at-a ∘ first-number,
+  first-number ∘ number-at-a,
+  number-at-a ; first-number,
+  number-at-a ∘ numbers,
+  numbers ∘ number-at-a,
+  point ∘ ix(0),
+  point ∘ abscissa ∘ at(:z),
+  each ∘ first-number ∘ each
+]
+
+accepted: [
+  point ∘ abscissa,
+  abscissa ; point,
+  at(:p) ∘ abscissa,
+  at(:items) ∘ each ∘ at(:x),
+  each ∘ first-number,
+  numbers ; each,
+  ‹:items 0 :x›
+]

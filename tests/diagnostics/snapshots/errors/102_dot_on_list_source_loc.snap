@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/102_dot_on_list_source_loc.eu:3:9
 help-lines: 0
@@ -18,6 +18,12 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: field 'first' read from a value that is not a block
+  ┌─ tests/harness/errors/102_dot_on_list_source_loc.eu:3:9
+  │
+3 │ result: xs.first
+  │         ^^ expected {..}, found (number, number, number)
+
 error[EU-EVAL-TYPE]: type mismatch: expected block, found list
   ┌─ tests/harness/errors/102_dot_on_list_source_loc.eu:3:9
   │

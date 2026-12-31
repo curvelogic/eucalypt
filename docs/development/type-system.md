@@ -203,8 +203,7 @@ on work and on unfolding, and past them the types are accepted.
 - **An unannotated parameter** is `any`, unless it is used as a block.
 - **A field that may not be there**, read from an open record. The literal
   `{ a: 1 }` is one, so `{ a: 1 }.b` gives no warning, where a value annotated
-  `{a: number}` does. Nor is there a warning for a field read from a value that
-  is not a block, such as a number.
+  `{a: number}` does.
 - **Type variables in a body.** A function annotated `a -> b -> a` may return its
   second argument without a warning.
 - **An optional field** read as if it were always there (eu-j8pyr).
@@ -212,9 +211,6 @@ on work and on unfolding, and past them the types are accepted.
 - **The elements** of a `set`, a `vec` or an `array`.
 - **Data that comes from outside.** Nothing checks at run time that a value has
   the type it was given. `validate` and `ensure` do that where they are called.
-- **An action where its result is wanted**, when a field is read from it
-  (eu-xind0.29).
-- **Lenses that do not fit** when they are composed (eu-xind0.30).
 - **Metadata**, which no type describes.
 
 These are not in the language:

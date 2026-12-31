@@ -53,7 +53,7 @@ pub fn is_subtype(s: &Type, t: &Type) -> bool {
 /// Subtyping for a call argument against its parameter type, the relation
 /// the checker falls back to when unification of the two fails.
 ///
-/// It is [`is_subtype`] except in two respects.  A list whose length is not
+/// It is [`is_subtype`] except in three respects.  A list whose length is not
 /// known is accepted where a tuple or a longer list is wanted, if its items suit
 /// (see [`list_fits`]).  And an open record without row
 /// variables on the source side — the row a block literal synthesises, which
@@ -65,6 +65,11 @@ pub fn is_subtype(s: &Type, t: &Type) -> bool {
 /// unification would demand `S = T` (eu-lrybm).  The leniency applies in
 /// covariant positions (record fields, tuple and list elements, union
 /// variants) and not in a function type's parameters.
+///
+/// Last, the source `A` of a `Lens(A, B)` or `Traversal(A, B)` may be a subtype or
+/// a supertype of the one wanted.  A lens both takes its source and gives it
+/// back, so neither direction is safer, and a lens into `{x: number, ..}` works
+/// on the `{x: number, y: number}` that another lens focuses on.
 pub fn is_arg_subtype(s: &Type, t: &Type) -> bool {
     is_subtype_co(
         s,
@@ -72,6 +77,7 @@ pub fn is_arg_subtype(s: &Type, t: &Type) -> bool {
         &mut SubCtx {
             literal_rows: true,
             trust_length: true,
+            either_source: true,
             ..SubCtx::default()
         },
     )
@@ -94,6 +100,9 @@ struct SubCtx {
     /// Take a list whose length is not known to have the length wanted (see
     /// [`list_fits`]).
     trust_length: bool,
+    /// Compare the sources of lenses and traversals either way round (see
+    /// [`is_arg_subtype`]).
+    either_source: bool,
     /// Whether consistency is asking if the type wanted is a subtype of the type
     /// found, not the type found of the type wanted.
     reversed: bool,
@@ -540,14 +549,16 @@ fn is_app_subtype(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
     // Two-arg: Lens/Traversal
     if let (Some((sn, sa, sb)), Some((tn, ta, tb))) = (s.as_applied_two(), t.as_applied_two()) {
         match (sn, tn) {
-            // Lens(A, B) <: Lens(A', B') — covariant in both; so is the
-            // persistent dict(K, V), which has no mutation hazard.
-            ("Lens", "Lens") | ("Traversal", "Traversal") | ("dict", "dict") => {
+            // dict(K, V) is covariant in both: it is
+            // persistent, so has no mutation hazard.
+            ("dict", "dict") => {
                 return is_subtype_co(sa, ta, assumed) && is_subtype_co(sb, tb, assumed);
             }
-            // Lens(A, B) <: Traversal(A', B')
-            ("Lens", "Traversal") => {
-                return is_subtype_co(sa, ta, assumed) && is_subtype_co(sb, tb, assumed);
+            // As well as Lens(A, B) <: Traversal(A', B')
+            ("Lens", "Lens") | ("Traversal", "Traversal") | ("Lens", "Traversal") => {
+                let is_source_right = is_subtype_co(sa, ta, assumed)
+                    || (assumed.either_source && is_subtype_co(ta, sa, assumed));
+                return is_source_right && is_subtype_co(sb, tb, assumed);
             }
             _ => {}
         }

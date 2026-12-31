@@ -371,9 +371,9 @@ symbols to `at()` and numbers to `ix()`.
 ## Type Checker Integration
 
 The type checker understands `Lens(a, b)` and `Traversal(a, b)` as
-opaque types. Passing a traversal to `view` triggers a type warning —
-use `to-list-of` instead. The checker does not yet check that the two sides
-of a `∘` fit together.
+opaque types. Composing two lenses that do not fit together triggers a type
+warning, where their types say enough to tell. So does passing a traversal to
+`view`: use `to-list-of` instead.
 
 ```eu,fails
 { import: "lens.eu" }
