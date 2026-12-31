@@ -39,7 +39,10 @@ use crate::{
             parse,
             resolve_typedata::ResolvedTypeData,
             subtype::{is_abstract_hkt_app, is_arg_subtype, is_consistent, is_subtype},
-            types::{unfold_mu, Constraint, FieldPresence, Kind, Type, TypeScheme, TypeVarId},
+            types::{
+                unfold_mu, variants_of, Constraint, FieldPresence, Kind, ListShape, Type,
+                TypeScheme, TypeVarId,
+            },
             unify::{
                 apply_subst, free_higher_kinded_vars, fresh_var_id, freshen, freshen_forall,
                 freshen_with_constraints, infer_scheme, keep_given, unify, Substitution,
@@ -266,6 +269,10 @@ pub struct Checker {
     /// be solved.
     given_vars: Vec<TypeVarId>,
 
+    /// The type of the call synthesised last, if it is a function still to be
+    /// applied, with the variables in it and what they stand for so far.
+    partial_call: Option<(Type, Substitution)>,
+
     /// Accumulated warnings.
     warnings: Vec<TypeWarning>,
 
@@ -397,6 +404,7 @@ impl Checker {
             scope_stack: VecDeque::new(),
             var_counter: 0,
             given_vars: Vec::new(),
+            partial_call: None,
             warnings: Vec::new(),
             aliases: AliasScopes::default(),
             let_scopes: HashMap::new(),
@@ -1739,22 +1747,7 @@ impl Checker {
                 // wrapper's list type [a].  Convert homogeneous tuples to
                 // lists; heterogeneous tuples fall back to the wrapper type.
                 if is_informative(&inner_type) {
-                    match &inner_type {
-                        Type::Tuple(elems) if !elems.is_empty() => {
-                            let first = &elems[0];
-                            if elems.iter().all(|e| e == first) {
-                                // Homogeneous tuple → list of element type
-                                Type::list(first.clone())
-                            } else {
-                                // Heterogeneous tuple → list of union
-                                // Type::union deduplicates and normalises
-                                // (absorbs LiteralString into String, etc.)
-                                let elem_type = Type::union(elems.iter().cloned());
-                                Type::list(elem_type)
-                            }
-                        }
-                        _ => inner_type.prefix_as_non_empty(),
-                    }
+                    normalise_tuple_to_list(inner_type)
                 } else {
                     working_type
                 }
@@ -1957,7 +1950,7 @@ impl Checker {
         // When `head` or `tail` is applied to a `Tuple` argument, override the
         // annotation result with precise element-type information:
         //   head(Tuple([T₀,…,Tₙ])) → T₀
-        //   tail(Tuple([T₀,T₁,…])) → Tuple([T₁,…])   (1-elem → List(any))
+        //   tail(Tuple([T₀,T₁,…])) → Tuple([T₁,…])   (1-elem → List(never))
         //
         // Also: head/tail on `List(Never)` (the empty literal `[]`) returns
         // `Never`, ensuring the annotation check warns (AC2).
@@ -1976,6 +1969,11 @@ impl Checker {
                 // the call site annotation is `any`.  Return `Any` so that
                 // downstream checks can continue without cascading errors.
                 if arg_type.as_list().is_some_and(|e| matches!(e, Type::Never)) {
+                    // A `nil?` test narrows only a name, so the `xs tail` here
+                    // may well be under one.
+                    if self.is_rest_of_list(spine_args[0]) {
+                        return Type::Any;
+                    }
                     let proj_name = match proj {
                         SpecialFn::Tail => "tail",
                         _ => "head",
@@ -2007,13 +2005,7 @@ impl Checker {
                 .prelude_predicate(pred)
                 .filter(|test| !matches!(test, PredicateKind::Nil | PredicateKind::NonNil));
             if let Some(test) = test {
-                let elem = match self.synthesise_once(target) {
-                    Type::Tuple(elems) => Some(Type::union(elems)),
-                    ty => {
-                        let ty = ty.prefix_as_non_empty();
-                        ty.as_list().or_else(|| ty.as_non_empty()).cloned()
-                    }
-                };
+                let elem = ListShape::of(&self.synthesise_once(target)).map(|list| list.item());
                 if let Some(elem) = elem.filter(is_informative) {
                     return Type::list(narrow_by_test(&elem, &test).0);
                 }
@@ -2039,7 +2031,7 @@ impl Checker {
         // `drop(n)` with a literal count, applied to a `Tuple`, keeps the
         // positional shape of the suffix rather than widening to the list of
         // the union of every element (which would include the dropped ones):
-        //   drop(n, Tuple([T₀,…,Tₖ])) → Tuple([Tₙ,…,Tₖ])   (n > k → List(any))
+        //   drop(n, Tuple([T₀,…,Tₖ])) → Tuple([Tₙ,…,Tₖ])   (n > k → List(never))
         // Covers both a direct call (`xs drop(2)`) and a binding classified
         // as a dropper (`content: drop(2)`, then `xs content`).
         if let Some((count, target)) = self.recognise_tuple_drop(head, &spine_args) {
@@ -2174,6 +2166,7 @@ impl Checker {
         //
         // When the head has no constraints (the common case), fall back to the
         // ordinary `synthesise(func)` path.
+        self.partial_call = None;
         let (func_type, pending_constraints): (Type, Vec<Constraint>) = {
             let head_scheme = self.lookup_scheme_for_expr(head);
             if let Some(ref scheme) = head_scheme {
@@ -2205,8 +2198,12 @@ impl Checker {
             }
         };
 
-        let mut subst = Substitution::new();
-        let mut current_type = func_type;
+        // `x same(y)` is `same(y)` applied to `x`: go on from what `y` left, where
+        // variables may yet be widened, not from the type of `same(y)`.
+        let (mut current_type, mut subst) = match self.partial_call.take() {
+            Some((ty, subst)) if apply_subst(&ty, &subst) == func_type => (ty, subst),
+            _ => (func_type, Substitution::new()),
+        };
 
         for arg in args {
             // Use the argument's own Smid so warnings point at the offending
@@ -2233,7 +2230,10 @@ impl Checker {
         }
 
         // Apply the accumulated substitution to resolve any remaining vars.
-        apply_subst(&current_type, &subst)
+        let ty = apply_subst(&current_type, &subst);
+        self.partial_call =
+            matches!(current_type, Type::Function(..)).then_some((current_type, subst));
+        ty
     }
 
     /// Infer the element type of a monadic container from its hint string and
@@ -2303,24 +2303,29 @@ impl Checker {
         func_name: Option<&str>,
         call_site: CallSite,
     ) -> Type {
-        // Apply any substitutions accumulated so far.
-        let func_type = apply_subst(&func_type, subst);
+        // The variables in the function's type are left in it, so that one which
+        // meets two lists of different lengths can still be widened.
+        let func_type = match func_type {
+            Type::Function(..) => func_type,
+            _ => apply_subst(&func_type, subst),
+        };
 
         match func_type {
             Type::Function(param_type, result_type) => {
+                subst.keep_what_functions_take(&param_type);
                 let param_applied = apply_subst(&param_type, subst);
 
                 // When the parameter is a Tuple and the argument is a list
                 // literal with matching arity, use checking mode (element-wise)
                 // rather than synthesis (which loses tuple structure).
-                if let Type::Tuple(elem_types) = &param_applied {
+                if let (Type::Tuple(_), Type::Tuple(elem_types)) = (&*param_type, &param_applied) {
                     if let Expr::List(_, items) = &*arg.inner {
                         if items.len() == elem_types.len() {
                             for (item, expected_elem) in items.iter().zip(elem_types.iter()) {
                                 let item_smid = item.smid();
                                 self.check_against(item, expected_elem, item_smid);
                             }
-                            return apply_subst(&result_type, subst);
+                            return *result_type;
                         }
                     }
                 }
@@ -2338,24 +2343,28 @@ impl Checker {
                             .is_some()
                         {
                             self.record_lambda_params(*lam_smid, scope, &param_applied, subst);
-                            return apply_subst(&result_type, subst);
+                            return *result_type;
                         }
                         self.check_against(arg, &param_applied, smid);
                         // Keyed by the lambda's Smid (source location) to
                         // avoid name collisions between different monadic
                         // blocks using the same binding name.
                         self.record_lambda_params(*lam_smid, scope, &param_applied, subst);
-                        return apply_subst(&result_type, subst);
+                        return *result_type;
                     }
                 }
 
                 let arg_type = self.synthesise(arg);
 
-                let arg_type = widen_tuple_for(&param_applied, arg_type);
+                let arg_type = widen_tuple_for(&param_type, arg_type);
 
                 if !is_informative(&arg_type) || !is_informative(&param_applied) {
-                    // Gradual boundary — no warning.
-                    return apply_subst(&result_type, subst);
+                    // Gradual boundary — no warning.  A variable that stood for
+                    // the items of `[]` may now have a type.
+                    if param_applied == Type::Never {
+                        let _ = unify(&param_type, &arg_type, subst);
+                    }
+                    return *result_type;
                 }
 
                 // B5.3 — Partial argument in total parameter position.
@@ -2372,10 +2381,10 @@ impl Checker {
                         &arg_type,
                         (func_name, &message),
                     );
-                    return apply_subst(&result_type, subst);
+                    return *result_type;
                 }
 
-                let unified = unify(&param_applied, &arg_type, subst);
+                let unified = unify(&param_type, &arg_type, subst);
                 keep_given(&self.given_vars, subst);
                 // Fall back to subtyping (e.g. Lens <: Traversal, or a block
                 // literal whose field types are subtypes of the parameter's,
@@ -2391,7 +2400,7 @@ impl Checker {
                         (func_name, &message),
                     );
                 }
-                apply_subst(&result_type, subst)
+                *result_type
             }
 
             // Union-typed function — try each overload variant.
@@ -2932,10 +2941,14 @@ impl Checker {
         let mut positive = NarrowFrame::new();
         let mut negative = NarrowFrame::new();
 
-        if is_informative(&positive_ty) && !matches!(positive_ty, Type::Any) {
+        // A list known to be empty is `never` where it is not `nil?`.
+        let is_nil_test = matches!(pred, PredicateKind::Nil | PredicateKind::NonNil);
+        let narrows = |ty: &Type| is_informative(ty) || (is_nil_test && *ty == Type::Never);
+
+        if narrows(&positive_ty) {
             positive.entries.insert(key.clone(), positive_ty);
         }
-        if is_informative(&negative_ty) && !matches!(negative_ty, Type::Any) {
+        if narrows(&negative_ty) {
             negative.entries.insert(key, negative_ty);
         }
 
@@ -3053,11 +3066,7 @@ impl Checker {
             fallible.insert(var.clone(), Type::union([ty.clone(), Type::ExecutionError]));
             total.insert(var.clone(), ty);
         }
-        let takes = |given| {
-            let (param, arg) = (apply_subst(param, given), apply_subst(arg, given));
-            // Unifying takes a list for a tuple, which comparing does not.
-            unify(&param, &arg, &mut Substitution::new()).is_ok() || takes_argument(&param, &arg)
-        };
+        let takes = |given| takes_argument(&apply_subst(param, given), &apply_subst(arg, given));
         !total.is_empty() && takes(&fallible) && !takes(&total)
     }
 
@@ -3453,6 +3462,16 @@ impl Checker {
     fn special_fn(&self, expr: &RcExpr) -> Option<SpecialFn> {
         let len = self.scope_stack.len();
         self.special_fn_at(expr, len, len)
+    }
+
+    /// Whether `expr` is a call of `tail` or `drop`.
+    fn is_rest_of_list(&self, expr: &RcExpr) -> bool {
+        let (func, args) = flatten_app_spine(peel_meta(expr));
+        match self.special_fn(func) {
+            Some(SpecialFn::Tail) => args.len() == 1,
+            Some(SpecialFn::Drop) => args.len() == 2,
+            _ => false,
+        }
     }
 
     /// [`Self::special_fn`] for an expression inside a definition being
@@ -4447,12 +4466,13 @@ fn classify_predicate(func: &RcExpr) -> Option<PredicateKind> {
 /// Narrow a list type to its non-empty refinement (§A6.4).
 ///
 /// `List(a)` → `NonEmpty(a)`.  Any other type (including `NonEmpty`, `Tuple`,
-/// and `any`) is returned unchanged — the gradual boundary is preserved.
+/// and `any`) is returned unchanged — the gradual boundary is preserved.  The
+/// type of `[]` has no such refinement: code that would see one never runs.
 fn narrow_to_nonempty(ty: &Type) -> Type {
-    if let Some(elem) = ty.as_list() {
-        Type::non_empty(elem.clone())
-    } else {
-        ty.clone()
+    match ty.as_list() {
+        Some(Type::Never) => Type::Never,
+        Some(elem) => Type::non_empty(elem.clone()),
+        None => ty.clone(),
     }
 }
 
@@ -4481,7 +4501,7 @@ enum SpecialFn {
 /// Tuple (§A6.8):
 /// - `head(Tuple([T₀, …])) → T₀`
 /// - `tail(Tuple([T₀, T₁, …])) → Tuple([T₁, …])`
-/// - `tail(Tuple([T₀])) → List(Any)` (tail of a 1-element list is the empty list)
+/// - `tail(Tuple([T₀])) → List(Never)` (tail of a 1-element list is the empty list)
 ///
 /// Prefix-list (§5.1) — the prefix is never empty (constructor invariant):
 /// - `head(PrefixList{p, t}) → p[0]` (precise, guaranteed present)
@@ -4526,8 +4546,8 @@ fn literal_count(expr: &RcExpr) -> Option<usize> {
 
 /// Apply `drop(count)` to a known `Tuple` or `PrefixList` type (§A6.8).
 ///
-/// - `drop(n, Tuple([T₀, …, Tₖ])) → Tuple([Tₙ, …, Tₖ])`, or `List(Any)` when
-///   nothing is left (as for `tail` of a singleton);
+/// - `drop(n, Tuple([T₀, …, Tₖ])) → Tuple([Tₙ, …, Tₖ])`, or `List(Never)`, the
+///   type of `[]`, when nothing is left (as for `tail` of a singleton);
 /// - `drop(n, PrefixList{p, t}) → PrefixList{p[n..], t}` when `n` lies within
 ///   the prefix (past it, how much of the tail remains is unknown).
 ///
@@ -4539,7 +4559,7 @@ fn apply_drop_to_tuple(count: usize, arg_type: &Type) -> Option<Type> {
         return apply_drop_to_tuple(count, &unfolded);
     }
     match arg_type {
-        Type::Tuple(elems) if count >= elems.len() => Some(Type::list(Type::Any)),
+        Type::Tuple(elems) if count >= elems.len() => Some(Type::list(Type::Never)),
         Type::Tuple(elems) => Some(Type::Tuple(elems[count..].to_vec())),
         Type::PrefixList { prefix, tail } if count <= prefix.len() => Some(Type::prefix_list(
             prefix[count..].to_vec(),
@@ -4576,23 +4596,6 @@ fn passes_test(ty: &Type, pred: &PredicateKind) -> Option<bool> {
             PredicateKind::Block => is_block(ty),
             PredicateKind::Nil | PredicateKind::NonNil => return None,
         }),
-    }
-}
-
-/// Add to `variants` the alternatives of `ty`: those of a union, and of a
-/// recursive type that stands for a union or for a type with a shape of its
-/// own. `depth` bounds the unfolding, which a type such as `μX. X` never ends.
-fn variants_of(ty: &Type, depth: usize, variants: &mut Vec<Type>) {
-    match ty {
-        Type::Union(types) => {
-            for ty in types {
-                variants_of(ty, depth, variants);
-            }
-        }
-        Type::Mu(x, body) if depth > 0 => {
-            variants_of(&unfold_mu(x, body, ty), depth - 1, variants);
-        }
-        _ => variants.push(ty.clone()),
     }
 }
 
@@ -4779,8 +4782,6 @@ fn synthesise_list_literal(mut elem_types: Vec<Type>) -> Type {
         // Precise tuple: preserves arity and per-position types.
         Type::Tuple(elem_types)
     } else {
-        // Beyond the cap: keep the first types, so that the list is known to be
-        // longer than any tuple that they rule out.
         let rest = Type::union(elem_types.split_off(LIST_TUPLE_CAP));
         Type::prefix_list(elem_types, rest)
     }
@@ -5059,24 +5060,15 @@ fn extract_monad_hint_inner(expr: &RcExpr) -> Option<(String, &RcExpr)> {
     None
 }
 
-/// Normalise a homogeneous `Tuple` to a `List` of the common element type.
+/// A tuple or a prefix list as a `List` of the union of its item types, which is
+/// what a type constructor `m a` can be; any other type unchanged.
 ///
-/// Replicates the logic in `synthesise_meta`'s `is_hint` branch so that
-/// `[1, 2, 3]`, which synthesises as `Tuple([number, number, number])`, is
-/// treated as `List(number)` when matching against a monad wrapper type `[a]`.
-///
-/// Heterogeneous tuples become `List(union(elems))`.  Non-tuple types are
-/// returned unchanged.
+/// `[1, 2, 3]`, which synthesises as `(number, number, number)`, is a `[number]`
+/// when matched against a monad wrapper type `[a]`.
 fn normalise_tuple_to_list(ty: Type) -> Type {
     match &ty {
-        Type::Tuple(elems) if !elems.is_empty() => {
-            let first = &elems[0];
-            if elems.iter().all(|e| e == first) {
-                Type::list(first.clone())
-            } else {
-                let elem_type = Type::union(elems.iter().cloned());
-                Type::list(elem_type)
-            }
+        Type::Tuple(_) | Type::PrefixList { .. } => {
+            ListShape::of(&ty).map_or_else(|| ty.clone(), |list| Type::list(list.item()))
         }
         _ => ty,
     }
@@ -5116,16 +5108,8 @@ fn accepts_function(ty: &Type, params: usize) -> bool {
 /// spurious type mismatch, and a heterogeneous one to `List(union)`, so as not
 /// to mask head/tail precision elsewhere.
 fn widen_tuple_for(param: &Type, arg: Type) -> Type {
-    match (&arg, param) {
-        (Type::Tuple(elems), Type::App(_, _)) if !elems.is_empty() => {
-            let first = &elems[0];
-            if elems.iter().all(|e| e == first) {
-                Type::list(first.clone())
-            } else {
-                Type::list(Type::union(elems.iter().cloned()))
-            }
-        }
-        (Type::PrefixList { .. }, Type::App(_, _)) => arg.prefix_as_non_empty(),
+    match param {
+        Type::App(_, _) => normalise_tuple_to_list(arg),
         _ => arg,
     }
 }
