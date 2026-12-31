@@ -2672,7 +2672,7 @@ cal: {
 ##
 
 ` { export: :suppress
-    doc: "Functions for working with sets of primitive values (numbers, strings, symbols) and lists of them." }
+    doc: "Functions for working with sets of primitive values (numbers, strings, symbols, booleans, null) and lists of them." }
 set: {
 
   ` { doc: "`set.of(xs)` - create a set from list `xs` of primitive values or lists of them, in one pass (duplicates removed; of `1` and `1.0`, which are equal, the integer form is kept)."
@@ -2683,7 +2683,7 @@ set: {
       type: s"[a] → any" }
   from-list: of
 
-  ` { doc: "`set.to-list(s)` - return sorted list of elements in set `s`: numbers, then strings, then symbols, then lists."
+  ` { doc: "`set.to-list(s)` - return sorted list of elements in set `s`: `null`, then `false`, `true`, numbers, strings, symbols and lists."
       type: s"any → [a]" }
   to-list: '__SET.TO_LIST'
 
@@ -2916,7 +2916,7 @@ dict: {
 ##
 
 ` { export: :suppress
-    doc: "Functions for working with vecs — flat primitive sequences with O(1) indexed access." }
+    doc: "Functions for working with vecs — flat sequences of primitive values (numbers, strings, symbols, booleans, null) with O(1) indexed access." }
 vec: {
 
   ` { doc: "`vec.of(xs)` - convert list `xs` of primitive values to a vec for O(1) indexed access."

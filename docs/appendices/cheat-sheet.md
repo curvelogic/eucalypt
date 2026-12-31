@@ -622,7 +622,7 @@ either operand is an array. Scalar broadcasting is supported.
 | `a ∪ b` / `a ∩ b` / `a ∖ b` | Union / intersection / difference (`a` minus `b`; `∖` is U+2216) |
 | `a ⊆ b` / `a ⊇ b` | Subset / superset; `a set.subset?(b)` is `a ⊆ b` |
 | `∅` | The empty set |
-| `xs vec.of` / `xs vec.from-list` | Vec of primitives with O(1) indexed access (aliases) |
+| `xs vec.of` / `xs vec.from-list` | Vec of primitives (numbers, strings, symbols, booleans, `null`) with O(1) indexed access (aliases) |
 | `v vec.nth(n)` / `vec.len(v)` | Element at index `n` (0-based; a negative or non-integer `n` is an error) / length |
 
 ### IO

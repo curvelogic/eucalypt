@@ -4,7 +4,7 @@
 
 ## Vecs
 
-> Functions for working with vecs — flat primitive sequences with O(1) indexed access.
+> Functions for working with vecs — flat sequences of primitive values (numbers, strings, symbols, booleans, null) with O(1) indexed access.
 
 | Function | Description |
 |----------|-------------|

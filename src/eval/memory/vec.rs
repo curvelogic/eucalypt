@@ -1,7 +1,7 @@
 //! Native vec type for the eucalypt VM.
 //!
-//! Vecs contain only primitive values (numbers, strings, symbols) and
-//! provide O(1) indexed access, slicing, and random sampling.
+//! Vecs contain only primitive values (numbers, strings, symbols, booleans
+//! and null) and provide O(1) indexed access, slicing, and random sampling.
 //!
 //! All storage lives in the GC heap (eu-oaz72.5): elements are a heap
 //! [`Array`] of [`Primitive`]s whose string elements are
@@ -18,7 +18,7 @@ use crate::eval::error::ExecutionError;
 /// A vector of primitive values, stored entirely in the GC heap.
 pub struct HeapVec {
     elements: Array<Primitive>,
-    /// Whether any element is a string. Numeric and symbol elements hold
+    /// Whether any element is a string. Elements of every other kind hold
     /// no heap pointer, so a vec without strings needs no per-element
     /// tracing or updating at GC (eu-oaz72.52).
     has_strings: bool,
