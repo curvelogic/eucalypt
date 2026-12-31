@@ -47,13 +47,18 @@ const DELTA: u64 = 3;
 /// is less than Γ times the outer one, otherwise a double rotation.
 const RATIO: u64 = 2;
 
-/// A dictionary key: a deep-forced primitive or list of primitives.
+/// A dictionary key: a deep-forced primitive or list of primitives. Sets
+/// store their elements as keys too.
 ///
 /// `Copy` and free of Rust-owned storage: a string key points at an
 /// immutable `HeapString` and a list key at an immutable [`DictKeyList`],
 /// both in the GC heap and traced through the node that holds the key.
 #[derive(Clone, Copy, Debug)]
 pub enum DictKey {
+    /// Null, as a set element only: the dict intrinsics refuse it as a key.
+    Null,
+    /// A boolean, as a set element only, as for null.
+    Bool(bool),
     /// A number key, kept exact.
     Num(ExactNum),
     /// A string key.
@@ -83,6 +88,8 @@ impl DictKey {
     pub fn to_primitive(&self) -> Option<super::set::Primitive> {
         use super::set::Primitive;
         match self {
+            DictKey::Null => Some(Primitive::Null),
+            DictKey::Bool(b) => Some(Primitive::Bool(*b)),
             DictKey::Num(n) => Some(Primitive::Num(*n)),
             DictKey::Str(p) => Some(Primitive::Str(*p)),
             DictKey::Sym(id) => Some(Primitive::Sym(*id)),
@@ -93,10 +100,12 @@ impl DictKey {
     /// Rank of the key's type in the cross-type order.
     fn type_rank(&self) -> u8 {
         match self {
-            DictKey::Num(_) => 0,
-            DictKey::Str(_) => 1,
-            DictKey::Sym(_) => 2,
-            DictKey::List(_) => 3,
+            DictKey::Null => 0,
+            DictKey::Bool(_) => 1,
+            DictKey::Num(_) => 2,
+            DictKey::Str(_) => 3,
+            DictKey::Sym(_) => 4,
+            DictKey::List(_) => 5,
         }
     }
 
@@ -147,7 +156,7 @@ impl DictKey {
                 }
             }
             // No heap pointer.
-            DictKey::Num(_) | DictKey::Sym(_) => {}
+            DictKey::Null | DictKey::Bool(_) | DictKey::Num(_) | DictKey::Sym(_) => {}
         }
     }
 
@@ -166,7 +175,7 @@ impl DictKey {
                 }
             }
             // No heap pointer.
-            DictKey::Num(_) | DictKey::Sym(_) => {}
+            DictKey::Null | DictKey::Bool(_) | DictKey::Num(_) | DictKey::Sym(_) => {}
         }
     }
 }
@@ -396,12 +405,14 @@ impl<'a> Dict<'a> {
         t.map_or(0, |p| self.node(p).size)
     }
 
-    /// The total key order: numbers (exactly, integers and floats compared
-    /// by value, `-0.0` = `0.0`, NaN greatest) < strings (by UTF-8 bytes) <
-    /// symbols (by name) < lists (lexicographically, a prefix first).
+    /// The total key order: null < false < true < numbers (exactly, integers
+    /// and floats compared by value, `-0.0` = `0.0`, NaN greatest) < strings
+    /// (by UTF-8 bytes) < symbols (by name) < lists (lexicographically, a
+    /// prefix first).
     pub fn cmp_keys(&self, a: &DictKey, b: &DictKey) -> Ordering {
         use DictKey::*;
         match (a, b) {
+            (Bool(x), Bool(y)) => x.cmp(y),
             (Num(x), Num(y)) => x.cmp(y),
             (Str(x), Str(y)) => {
                 if x == y {
@@ -953,7 +964,7 @@ impl<'a> Dict<'a> {
     /// Whether two equal keys are also stored alike, so that either could
     /// stand for the other: numbers of the same kind and value (`1` and
     /// `1.0` are equal keys but render differently), and lists whose
-    /// elements are stored alike. Equal strings and symbols always are.
+    /// elements are stored alike. Equal keys of any other kind always are.
     fn same_stored_key(&self, x: &DictKey, y: &DictKey) -> bool {
         match (x, y) {
             (DictKey::Num(p), DictKey::Num(q)) => match (p, q) {

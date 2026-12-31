@@ -10,7 +10,7 @@
 |----------|-------------|
 | `set.of(xs)` | Create a set from list `xs` of primitive values or lists of them, in one pass (duplicates removed; of `1` and `1.0`, which are equal, the integer form is kept) |
 | `set.from-list(xs)` | Alias of `set.of`: create a set from list `xs` of primitive values or lists of them |
-| `set.to-list(s)` | Return sorted list of elements in set `s`: numbers, then strings, then symbols, then lists |
+| `set.to-list(s)` | Return sorted list of elements in set `s`: `null`, then `false`, `true`, numbers, strings, symbols and lists |
 | `set.add(e, s)` | Add element `e` to set `s`. If `s` holds an equal element, the integer form of the two is kept (`1` over `1.0`) |
 | `set.remove(e, s)` | Remove element `e` from set `s` |
 | `set.contains?(e, s)` | True if set `s` contains element `e` |

@@ -154,7 +154,7 @@ impl CallGlobal1 for SeqNumList {}
 /// to WHNF (and boxed inner values too).
 ///
 /// Unlike `SeqNumList` / `SeqStrList`, this accepts all primitive
-/// types (numbers, strings, symbols).  Used by `VecOf` and
+/// types (numbers, strings, symbols, booleans, null).  Used by `VecOf` and
 /// `SetOf` which need fully-evaluated elements before their
 /// `execute()` methods navigate heap closures.
 ///
