@@ -18997,6 +18997,8 @@ navigation and `match?`.
 
 # Stability Policy
 
+<!-- description: What will not change without warning, what may, and what a version number promises -->
+
 This document defines eucalypt's stability tiers and the meaning of
 each semver field. The enumerated Stable surface is frozen at 1.0. Until then a
 MINOR release may change stable behaviour, as 0.16 did, and its
