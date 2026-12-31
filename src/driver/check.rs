@@ -1047,6 +1047,7 @@ fn declaration_name(decl: &Declaration) -> String {
     match head.classify_declaration() {
         ast::DeclarationKind::Property(id) => id.value().to_string(),
         ast::DeclarationKind::Function(name, _) => name.value().to_string(),
+        ast::DeclarationKind::Destructure(pattern) => pattern.syntax().text().to_string(),
         _ => "<unknown>".to_string(),
     }
 }
@@ -1054,6 +1055,15 @@ fn declaration_name(decl: &Declaration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pattern_names_its_declaration() {
+        let source = "` { type: \"number\" }\n[a, b]: r\n";
+        let unit = crate::syntax::rowan::parse_unit(source).tree();
+        let annotations = collect_annotations_from_unit(&unit, source);
+        let names: Vec<_> = annotations.iter().map(|a| a.decl_name.as_str()).collect();
+        assert_eq!(names, ["[a, b]"]);
+    }
 
     /// A checker pipeline that fails (here, on a file that is not there) is
     /// noted in the form `--error-format` asks for.

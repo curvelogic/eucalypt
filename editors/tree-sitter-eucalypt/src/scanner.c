@@ -767,11 +767,54 @@ static bool at_head_after_name(TSLexer *lexer) {
     return at_declaration_colon(lexer);
 }
 
+// At `[` or `{`: is this a pattern and then a declaration's colon, as in
+// `[a, b]:`, `[h : t]:` or `{x y: [z]}:`? A pattern holds names, commas,
+// colons, comments and other patterns; anything else rules it out.
+static bool at_pattern_head(TSLexer *lexer) {
+    int depth = 0;
+    do {
+        skip_whitespace(lexer);
+        if (lexer->lookahead == '[' || lexer->lookahead == '{') {
+            depth++;
+            lexer->advance(lexer, true);
+        } else if (lexer->lookahead == ']' || lexer->lookahead == '}') {
+            depth--;
+            lexer->advance(lexer, true);
+        } else if (lexer->lookahead == ',' || lexer->lookahead == ':') {
+            lexer->advance(lexer, true);
+        } else if (lexer->lookahead == '#') {
+            while (lexer->lookahead != '\n' && lexer->lookahead != '\r' && !lexer->eof(lexer)) {
+                lexer->advance(lexer, true);
+            }
+        } else if (lexer->lookahead == '\'') {
+            lexer->advance(lexer, true);
+            while (lexer->lookahead != '\'' && !lexer->eof(lexer)) {
+                lexer->advance(lexer, true);
+            }
+            if (lexer->eof(lexer)) return false;
+            lexer->advance(lexer, true);
+        } else if (is_identifier_start(lexer->lookahead)) {
+            skip_identifier(lexer);
+        } else {
+            return false;
+        }
+    } while (depth > 0);
+    skip_whitespace(lexer);
+    return at_declaration_colon(lexer);
+}
+
 // Check if we're at the start of a declaration
-// Patterns: `identifier:`, `'quoted':`, `identifier(...):`, `(op_pattern):`
+// Patterns: `identifier:`, `'quoted':`, `identifier(...):`, `(op_pattern):`,
+// `[pattern]:`, `{pattern}:`
 static bool at_declaration_start(TSLexer *lexer) {
     // Skip leading whitespace
-    skip_whitespace(lexer);
+    bool had_space = skip_whitespace(lexer);
+
+    // A list or block against what comes before it is an argument or a
+    // parameter of that, not a head of its own.
+    if (lexer->lookahead == '[' || lexer->lookahead == '{') {
+        return had_space && at_pattern_head(lexer);
+    }
 
     // Check for metadata (backtick)
     if (lexer->lookahead == '`') {

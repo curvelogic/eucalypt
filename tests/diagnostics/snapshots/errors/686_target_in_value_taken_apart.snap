@@ -1,0 +1,27 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/686_target_in_value_taken_apart
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/686_target_in_value_taken_apart.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/686_target_in_value_taken_apart.eu:2:10
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: a target cannot be inside a value that its declaration takes apart
+  ┌─ tests/harness/errors/686_target_in_value_taken_apart.eu:2:10
+  │
+2 │ {x}: { ` :main x: 1 }
+  │          ^^^^^
+  │
+  = a target is run by the names that lead to it; declare the whole value under a name, and take that apart: `pair: …  [a, b]: pair`

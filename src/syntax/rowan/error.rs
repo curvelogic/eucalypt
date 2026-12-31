@@ -51,6 +51,11 @@ pub enum ParseError {
         head_range: TextRange,
         range: TextRange,
     },
+    /// Part of a pattern that a value is to be taken apart with, as in
+    /// `[1, x]: e`, is not a name or a pattern
+    InvalidPattern {
+        range: TextRange,
+    },
     InvalidOperatorName {
         head_range: TextRange,
         range: TextRange,
@@ -173,6 +178,10 @@ impl fmt::Display for ParseError {
             ParseError::InvalidFormalParameter { .. } => {
                 write!(f, "invalid formal parameter in function definition")
             }
+            ParseError::InvalidPattern { .. } => write!(
+                f,
+                "invalid pattern in declaration head: expected a name, a list pattern or a block pattern"
+            ),
             ParseError::InvalidOperatorName { .. } => write!(f, "invalid operator name"),
             ParseError::InvalidPropertyName { .. } => write!(f, "invalid property name"),
             ParseError::SurplusContent { .. } => write!(f, "unexpected content after expression"),

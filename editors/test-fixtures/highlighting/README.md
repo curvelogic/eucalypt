@@ -8,7 +8,8 @@ syntax, shared by the editor grammars:
   (`{{`/`}}`, `"{{{x}}}"`, `"{x}}}"`, c-string `\{`/`\}`); multi-line strings
 - `declarations.eu`: property, function, juxtaposed (`f[a, b]:`,
   `f{x y}:`) and destructuring (`([a, b])`, `({x y})`, `([h : t])`)
-  heads; quoted names; operator heads (binary, prefix, postfix, nullary);
+  heads; patterns as heads (`[a, b]:`); quoted names; operator heads
+  (binary, prefix, postfix, nullary);
   backtick metadata (doc strings, metadata blocks); nested declarations
 - `calls-and-anaphora.eu`: `f(...)`, `f[...]`, `f{...}` calls,
   pipelines, sections, expression and block anaphora, generalised and

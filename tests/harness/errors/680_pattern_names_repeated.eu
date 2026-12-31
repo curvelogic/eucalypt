@@ -1,0 +1,2 @@
+"A pattern declares its names in the block, so each must differ."
+point: { {x y: [_, x]}: { x: 1, y: [2, 3] } }

@@ -1,0 +1,3 @@
+"A monad needs one name to be called by."
+` { monad: true }
+{bind return}: { bind(m, f): f(m), return(a): a }

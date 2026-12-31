@@ -978,6 +978,7 @@ fn parse_error_range(error: &rowan::ParseError) -> Option<::rowan::TextRange> {
         PE::MissingDeclarationColon { head_range } => Some(*head_range),
         PE::MalformedDeclarationHead { range } => Some(*range),
         PE::InvalidFormalParameter { range, .. } => Some(*range),
+        PE::InvalidPattern { range } => Some(*range),
         PE::InvalidOperatorName { range, .. } => Some(*range),
         PE::InvalidPropertyName { range, .. } => Some(*range),
         PE::SurplusContent { range } => Some(*range),

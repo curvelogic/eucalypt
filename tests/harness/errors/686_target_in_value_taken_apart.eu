@@ -1,0 +1,2 @@
+"No name leads to a target in a value that is taken apart."
+{x}: { ` :main x: 1 }

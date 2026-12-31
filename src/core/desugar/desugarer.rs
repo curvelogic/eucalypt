@@ -146,6 +146,8 @@ pub struct Desugarer<'smap> {
     warnings: Vec<TypeWarning>,
     /// Stack of names
     stack: Vec<String>,
+    /// How many declarations that take a value apart surround this one
+    values_taken_apart: usize,
     /// All parsed content for translation
     contents: &'smap HashMap<Input, Content<'smap>>,
     /// What each import, as written in each file, names in `contents`. One
@@ -208,6 +210,7 @@ impl<'smap> Desugarer<'smap> {
             blame: HashMap::new(),
             warnings: Vec::new(),
             stack: vec![],
+            values_taken_apart: 0,
             contents,
             resolved_imports: None,
             source_map,
@@ -388,6 +391,8 @@ impl<'smap> Desugarer<'smap> {
         imports: Vec<Input>,
     ) -> Result<Vec<RcExpr>, CoreError> {
         let outer = std::mem::take(&mut self.import_scope);
+        // A target in the file is out of reach only of a pattern in the file.
+        let values_taken_apart = std::mem::take(&mut self.values_taken_apart);
         self.open_imports.push(OpenImport {
             file: None,
             smid,
@@ -397,6 +402,7 @@ impl<'smap> Desugarer<'smap> {
         let exprs = self.translate_unit_imports(smid, imports);
         self.open_imports.pop();
         self.import_scope = outer;
+        self.values_taken_apart = values_taken_apart;
         exprs
     }
 
@@ -780,6 +786,24 @@ impl<'smap> Desugarer<'smap> {
     /// Pop a name component
     pub fn pop(&mut self) {
         self.stack.pop();
+    }
+
+    /// Push the pattern of a declaration that takes a value apart, on entering
+    /// that value. It locates errors, but is no name to reach a target by.
+    pub fn push_pattern(&mut self, pattern: &str) {
+        self.values_taken_apart += 1;
+        self.push(pattern);
+    }
+
+    /// Pop a pattern
+    pub fn pop_pattern(&mut self) {
+        self.values_taken_apart -= 1;
+        self.pop();
+    }
+
+    /// Whether this is inside a value that a declaration takes apart
+    pub fn in_value_taken_apart(&self) -> bool {
+        self.values_taken_apart > 0
     }
 
     /// Record a target discovered in the desugaring process

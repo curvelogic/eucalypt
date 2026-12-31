@@ -317,12 +317,12 @@ With LEVEL, fontify it at that level instead."
 (defconst eucalypt-check--imenu-source
   "f(x): x\ny: 2\n(a ++ b): a\n(! x): x\n` \"d\"\nz: 3\n\u27e6 x \u27e7: x\n\
 (\u27e8 x \u27e9): x\n( \u27ea x \u27eb ): x\n'quoted name': 1\n\
-ns: { inner: 1 }\n"
+ns: { inner: 1 }\n[a, b]: ns\n{c: d}: ns\n[h : t]: ns\n"
   "Source whose declarations `eucalypt-check--imenu' names.")
 
 (defconst eucalypt-check--imenu-names
   '("f" "y" "++" "!" "z" "\u27e6\u27e7" "\u27e8\u27e9" "\u27ea\u27eb"
-    "'quoted name'" "ns" "inner")
+    "'quoted name'" "ns" "inner" "[a, b]" "{c: d}" "[h : t]")
   "The names imenu must list for `eucalypt-check--imenu-source', in order.")
 
 (defun eucalypt-check--imenu-flatten (index)

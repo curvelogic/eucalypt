@@ -300,16 +300,16 @@ impl<'a> Resolver<'a> {
         }
         if let Some(binder) = scope::binder(token) {
             let names = match &binder {
-                Binder::Declared { scope } => match self.binding(scope) {
+                Binder::Declared { scope, .. } => match self.binding(scope) {
                     Binding::Together => self.declared(scope),
                     Binding::InTurn => return here(token, true),
                     Binding::Unknown => {
                         let first = self.declared(scope).get(name) == Some(token);
-                        let only = first && bound_after(token).is_none();
+                        let only = first && bound_after(scope, token).is_none();
                         return here(token, only);
                     }
                 },
-                Binder::Parameter { scope } | Binder::Shorthand { scope } => {
+                Binder::Parameter { scope, .. } => {
                     self.parameters(&scope.parent().expect("a body is in a declaration"))
                 }
             };
@@ -431,7 +431,7 @@ impl<'a> Resolver<'a> {
             let mut names: Vec<SyntaxToken> = scope
                 .children()
                 .filter_map(Declaration::cast)
-                .filter_map(|d| scope::declared_name(&d.head()?))
+                .flat_map(|d| scope::declared_names(&d))
                 .collect();
             if self.binding(scope) == Binding::InTurn {
                 names.reverse();
@@ -446,12 +446,7 @@ impl<'a> Resolver<'a> {
             let head = Declaration::cast(declaration.clone()).and_then(|d| d.head());
             head.into_iter()
                 .flat_map(|h| scope::all_names(h.syntax()))
-                .filter(|t| {
-                    matches!(
-                        scope::binder(t),
-                        Some(Binder::Parameter { .. } | Binder::Shorthand { .. })
-                    )
-                })
+                .filter(|t| matches!(scope::binder(t), Some(Binder::Parameter { .. })))
                 .collect()
         })
     }
@@ -583,7 +578,7 @@ impl<'a> Resolver<'a> {
     /// The block that is the whole value of the property that `token`
     /// names, if its fields are those that it declares.
     fn value_block(&self, token: &SyntaxToken) -> Option<SyntaxNode> {
-        let Binder::Declared { scope } = scope::binder(token)? else {
+        let Binder::Declared { scope, .. } = scope::binder(token)? else {
             return None;
         };
         // A monadic block's names are given what the action returns, not
@@ -591,7 +586,7 @@ impl<'a> Resolver<'a> {
         if self.binding(&scope) != Binding::Together {
             return None;
         }
-        let declaration = token.parent_ancestors().find_map(Declaration::cast)?;
+        let declaration = scope::declaration_in(&scope, token)?;
         if !matches!(
             declaration.head()?.classify_declaration(),
             DeclarationKind::Property(_)
@@ -953,16 +948,17 @@ fn names_of_pairs(root: &SyntaxNode) -> Vec<(String, String)> {
 fn bound_before(declaration: &SyntaxNode, name: &str) -> Option<SyntaxToken> {
     std::iter::successors(declaration.prev_sibling(), |n| n.prev_sibling())
         .filter_map(Declaration::cast)
-        .filter_map(|d| scope::declared_name(&d.head()?))
+        .flat_map(|d| scope::declared_names(&d))
         .find(|token| scope::name_text(token) == Some(name))
 }
 
-/// The next declaration of the name `token` in the same block as its own.
-fn bound_after(token: &SyntaxToken) -> Option<SyntaxToken> {
-    let declaration = token.parent_ancestors().find_map(Declaration::cast)?;
+/// The next declaration in the block `scope` of the name `token`, which is
+/// declared there too.
+fn bound_after(scope: &SyntaxNode, token: &SyntaxToken) -> Option<SyntaxToken> {
+    let declaration = scope::declaration_in(scope, token)?;
     std::iter::successors(declaration.syntax().next_sibling(), |n| n.next_sibling())
         .filter_map(Declaration::cast)
-        .filter_map(|d| scope::declared_name(&d.head()?))
+        .flat_map(|d| scope::declared_names(&d))
         .find(|other| scope::name_text(other) == scope::name_text(token))
 }
 

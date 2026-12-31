@@ -1,0 +1,4 @@
+` { target: :imported-pair-target }
+imported-pair-check: 1
+
+imported-pair: [1, 2]

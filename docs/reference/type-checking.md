@@ -1052,7 +1052,8 @@ from the monad's known type signature and the RHS expression type.
 
 When using an LSP-enabled editor, inlay hints display the inferred
 element type next to each bound variable name, e.g. `x: number` inside
-a `{ :for x: [...] }` block.
+a `{ :for x: [...] }` block. In a pattern, as in `{ :for [x, y]: [...] }.(x)`,
+a name that nothing uses (here `y`) has no hint.
 
 ---
 
