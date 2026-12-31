@@ -11,8 +11,10 @@ user sees them, and this page does not repeat them.
 - **Never required.** Unannotated code runs, and is checked as far as types can
   be inferred. `any` is accepted everywhere, and accepts everything.
 - **Warnings only.** The check never changes the output, and types are erased
-  before execution. Nothing in the compiler relies on them. Only `--strict`
-  stops a run.
+  before execution. Nothing in the compiler relies on them. A mismatch stops a
+  run only with `--strict`. An `s"…"` string that is not a type always does,
+  since it is a value that cannot be made; a plain string that is not one gives a
+  warning.
 - **Structural.** Records are compared field by field. An alias is a name for a
   type, not a new type.
 - **The prelude does most of the work.** Its annotations are what give types to
@@ -96,15 +98,16 @@ primary     ::= 'number' | 'string' | 'symbol' | 'bool' | 'null' | 'datetime'
               | '(' type ')'
               | '(' type ',' ')'
               | '(' type ( ',' type )+ ','? ')'
-              | '{' record? '}'
+              | '{' ( fields ','? | ( fields ',' )? rows )? '}'
               | 'block' ( '(' type ')' )?
               | 'dict' ( '(' type ',' type ')' )?
               | 'NonEmpty' '(' '[' type ']' ')'
               | 'IO' '(' type ')'
               | ( 'Lens' | 'Traversal' ) '(' type ',' type ')'
               | IDENT
-record      ::= part ( ',' part )*
-part        ::= name '?'? ':' type | '..' IDENT?
+fields      ::= field ( ',' field )*
+field       ::= name '?'? ':' type
+rows        ::= '..' | '..' IDENT ( ',' '..' IDENT )* ( ',' '..' )?
 ```
 
 - `→` is the same as `->`, and `...` the same as `…`.

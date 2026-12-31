@@ -47,6 +47,7 @@ sections of older specs. `git show 0.7.0.1851:docs/development/NAME` shows one:
 | A3 | `recursive-types-spec.md` |
 | A4, A5, A6 | `literal-types-and-narrowing-spec.md` |
 | A7 | `alias-reference-tooling-spec.md` |
+| A10 | `monad-type-checking-spec.md` |
 | B1 | `higher-kinded-types-spec.md` |
 | B2, B8 | `operator-constraints-and-monad-types-spec.md` |
 | B5, B6 | `partiality-and-indexed-access-spec.md` |

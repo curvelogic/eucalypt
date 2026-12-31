@@ -19001,9 +19001,11 @@ navigation and `match?`.
 
 This document defines eucalypt's stability tiers and the meaning of
 each semver field. The enumerated Stable surface is frozen at 1.0. Until then a
-MINOR release may change stable behaviour, as 0.16 did, and its
-[release notes](https://github.com/curvelogic/eucalypt/releases) list each
-change that an existing file can notice. A PATCH release does not.
+MINOR release may change stable behaviour, as 0.16 did, and a PATCH release may
+where a fix needs it. The
+[change log](https://github.com/curvelogic/eucalypt/blob/master/CHANGELOG.md)
+lists each such change under *Upgrade-visible changes*. The table says what
+holds from 1.0.
 
 ## Semver field meanings
 
@@ -19024,6 +19026,8 @@ unit metadata to pin against a minimum version.
 | **Stable** | Core syntax and semantics; prelude API (all exported names and their signatures); block-merge and lookup semantics; the commands `eu`, `run`, `test`, `check`, `fmt`, `list-targets`, `error`, `version` and `dump`, and the options `-t`, `-x`, `-j`, `-o`, `-e`, `-L`/`--lib-path`, `--strict`, `--allow-io`, `--help` and `--version`; all import formats (YAML, JSON, JSON Lines, TOML, EDN, CSV, XML, text) and export formats (YAML, JSON, TOML, EDN, HTML, text, eucalypt); error codes and source-location accuracy; exit codes | Will not break in a MINOR or PATCH. Breaking changes require a MAJOR with a deprecation path. |
 | **Experimental** | The type language in annotations, and which warnings the type checker gives; the commands `explain`, `doc` and `lsp`; anything whose documentation says it is experimental, such as `linalg` and process parallelism | May change in a MINOR. The type checker runs on every evaluation, but it only advises: unless `--strict` is given, its warnings change neither the output nor the exit code. |
 | **Not covered** | Internal IR (Core, STG); GC internals and `EU_GC_*` env variables; `eu dump` output format; the exact layout that `eu fmt` gives; exact prose of error messages; names with `` ` :internal `` metadata | No promise. These may change in any release. |
+
+A command or option that no row names is Experimental.
 
 ## `requires:` pinning convention
 
