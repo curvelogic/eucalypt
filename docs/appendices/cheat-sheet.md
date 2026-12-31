@@ -454,7 +454,8 @@ float such as `2.0` is accepted.
 | `render-as(fmt, value)` | Serialise to string in named format |
 | `parse-as(fmt, str)` | Parse string as structured data (inverse of `render-as`) |
 
-Formats for `render-as`: `:yaml`, `:json`, `:toml`, `:text`, `:edn`, `:html`.
+Formats for `render-as`: any of the [output formats](../reference/export-formats.md),
+as a symbol: `:json`, for example.
 Formats for `parse-as`: `:json`, `:yaml`, `:toml`, `:csv`, `:xml`, `:edn`, `:jsonl`.
 
 `parse-as` is safe for untrusted input — YAML `!eu` tags are never evaluated.

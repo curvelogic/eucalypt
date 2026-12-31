@@ -783,9 +783,10 @@ eu dump stg file.eu          # Dump compiled STG syntax
 eu list-targets file.eu      # List available targets
 ```
 
-[Dump Commands](../development/debugging.md#dump-commands) lists every phase,
-and [Environment Variables](../development/debugging.md#environment-variables)
-the variables that turn on further checks and traces.
+`eu dump --help` lists every phase, as does
+[Dump Commands](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#dump-commands).
+[Environment Variables](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#environment-variables)
+lists the variables that turn on further checks and traces.
 
 Use `eu --help` and `eu <subcommand> --help` for complete option lists.
 

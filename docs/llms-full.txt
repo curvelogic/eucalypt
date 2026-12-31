@@ -8968,7 +8968,7 @@ par-sum: 12 elements — sequential (below threshold)
 below which `par-*` stays sequential (default 2, i.e. every call with two or
 more elements forks) — a tuning/testing escape hatch for forcing one path or
 the other while investigating, not something ordinary use needs to touch.
-See [Debugging](../development/debugging.md) for the full list.
+See [Debugging](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md) for the full list.
 
 ---
 
@@ -10081,7 +10081,7 @@ eu dump desugared file.eu   # core expression
 eu dump stg file.eu         # compiled STG
 ```
 
-[Dump Commands](../development/debugging.md#dump-commands) lists every phase.
+`eu dump --help` lists every phase, as does [Dump Commands](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#dump-commands).
 
 ### Explaining Execution
 
@@ -15223,9 +15223,10 @@ eu dump stg file.eu          # Dump compiled STG syntax
 eu list-targets file.eu      # List available targets
 ```
 
-[Dump Commands](../development/debugging.md#dump-commands) lists every phase,
-and [Environment Variables](../development/debugging.md#environment-variables)
-the variables that turn on further checks and traces.
+`eu dump --help` lists every phase, as does
+[Dump Commands](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#dump-commands).
+[Environment Variables](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#environment-variables)
+lists the variables that turn on further checks and traces.
 
 Use `eu --help` and `eu <subcommand> --help` for complete option lists.
 
@@ -19275,7 +19276,8 @@ The language server, `eu check`, `eu fmt`, `eu doc` and the browser build each
 use part of the same pipeline: see [Other ways in](#other-ways-in).
 
 `eu dump` prints the program after a step: see
-[Dump Commands](development/debugging.md#dump-commands) for its phases.
+[Dump Commands](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#dump-commands)
+for its phases, or run `eu dump --help`.
 
 ### Where things are
 
@@ -20653,7 +20655,8 @@ float such as `2.0` is accepted.
 | `render-as(fmt, value)` | Serialise to string in named format |
 | `parse-as(fmt, str)` | Parse string as structured data (inverse of `render-as`) |
 
-Formats for `render-as`: `:yaml`, `:json`, `:toml`, `:text`, `:edn`, `:html`.
+Formats for `render-as`: any of the [output formats](../reference/export-formats.md),
+as a symbol: `:json`, for example.
 Formats for `parse-as`: `:json`, `:yaml`, `:toml`, `:csv`, `:xml`, `:edn`, `:jsonl`.
 
 `parse-as` is safe for untrusted input — YAML `!eu` tags are never evaluated.

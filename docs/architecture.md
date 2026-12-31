@@ -51,7 +51,8 @@ The language server, `eu check`, `eu fmt`, `eu doc` and the browser build each
 use part of the same pipeline: see [Other ways in](#other-ways-in).
 
 `eu dump` prints the program after a step: see
-[Dump Commands](development/debugging.md#dump-commands) for its phases.
+[Dump Commands](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#dump-commands)
+for its phases, or run `eu dump --help`.
 
 ### Where things are
 

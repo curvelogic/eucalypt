@@ -337,7 +337,7 @@ eu dump desugared file.eu   # core expression
 eu dump stg file.eu         # compiled STG
 ```
 
-[Dump Commands](../development/debugging.md#dump-commands) lists every phase.
+`eu dump --help` lists every phase, as does [Dump Commands](https://github.com/curvelogic/eucalypt/blob/master/docs/development/debugging.md#dump-commands).
 
 ### Explaining Execution
 
