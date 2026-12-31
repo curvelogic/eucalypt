@@ -10,6 +10,7 @@ name: Nightly checks and release builds
 on:
   schedule:
     - cron: '43 1 * * *'
+  pull_request: # TEMPORARY: test this workflow before it is on master
   workflow_dispatch:
     inputs:
       commit:
