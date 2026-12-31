@@ -1,5 +1,9 @@
 //! Native flat-bytecode execution engine (BV1), the sole execution engine
-//! (eu-oufc). See docs/superpowers/specs/2026-07-01-bv1-bytecode-vm-design.md.
+//! (eu-oufc).
+//!
+//! "Spec §n" in this module and in `eval::machine` cites the BV1 design, which
+//! was deleted once built. Read it with
+//! `git show 0.16.4:docs/superpowers/specs/2026-07-01-bv1-bytecode-vm-design.md`.
 
 /// A code reference: a byte offset into a `BytecodeProgram.code` buffer.
 /// Unlike a heap pointer, a `CodeRef` never moves, so it carries zero GC
@@ -54,7 +58,7 @@ mod differential;
 /// byte-dispatch path is retained, soaked, and CI-tested
 /// (`test-byte-dispatch-baseline`) through this release; Phase 3 deletes it
 /// after the soak period, per the design's Step D
-/// (`docs/superpowers/specs/2026-07-13-predecoded-execution-ir-design.md`).
+/// (`git show 0.16.4:docs/superpowers/specs/2026-07-13-predecoded-execution-ir-design.md`).
 pub fn predecode_enabled() -> bool {
     std::env::var("EU_PREDECODE").as_deref() != Ok("0")
 }

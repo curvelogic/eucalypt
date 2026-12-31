@@ -18,7 +18,7 @@ description: Working on eucalypt's error diagnostics and test infrastructure —
 
 - `CLAUDE.md` — "Writing harness tests that gate", "Panics Are Critical",
   `--debug-trace` and `EU_ERROR_TRACE_DUMP`
-- `docs/superpowers/diagnostics/PROTOCOL.md` — the five diagnostics
+- `internal/diagnostics/PROTOCOL.md` — the five diagnostics
   invariants, the corpus and its `xfail` ratchet
 - `docs/guide/testing.md` — how `lib/test.eu` computes a verdict
 - `docs/reference/cli.md` — "Error Traces"
@@ -52,6 +52,6 @@ description: Working on eucalypt's error diagnostics and test infrastructure —
 - Run the `CLAUDE.md` pre-commit checklist (`cargo fmt --all`, `cargo clippy
   --workspace --all-targets -- -D warnings`, `cargo test`) before every PR.
 - The bead (`bd show <id>`) and any spec it references in
-  `docs/superpowers/specs/` must be met in full — every phase and success
+  `internal/specs/` must be met in full — every phase and success
   criterion — before the work is called complete.
 - Review and merge: a fresh `rig-review` against `REVIEW.md` on `master`.

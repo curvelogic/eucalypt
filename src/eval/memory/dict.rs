@@ -20,7 +20,7 @@
 //! formulation (Blelloch, Ferizovic and Sun, "Just join for parallel ordered
 //! sets", SPAA 2016), in `Data.Map`'s `link`/`merge` form.
 //!
-//! See `docs/superpowers/plans/2026-11-12-dict-design.md`.
+//! See `git show 0.16.4:docs/superpowers/plans/2026-11-12-dict-design.md`.
 
 use std::cmp::Ordering;
 use std::mem::{align_of, size_of};

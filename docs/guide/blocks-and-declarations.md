@@ -251,6 +251,10 @@ Some metadata keys activate special behaviour:
 - `:main` -- marks the default target
 - Any other bare symbol -- marks a named target
 
+Nothing can be shown in the output and yet hidden from importers. What is
+rendered is a field of the file's block, and `import: "m=file.eu"` reaches
+every field, as `m.name`.
+
 ```eu
 ` :suppress
 helper(x): x + 1

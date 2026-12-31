@@ -2,7 +2,7 @@
 # Rowan parser (src/syntax/rowan/) accepts them as valid eucalypt.
 #
 # Catalogued by the eu-wrf7 parser-equivalence audit:
-#   docs/superpowers/reports/2026-07-13-parser-equivalence-audit.md
+#   internal/reports/2026-07-13-parser-equivalence-audit.md
 #
 # Checked by: python3 scripts/check-tree-sitter-corpus.py
 # Re-seed (after deliberately confirming new entries) with:

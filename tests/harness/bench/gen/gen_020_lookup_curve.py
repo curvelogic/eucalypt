@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate tests/harness/bench/020_lookup_curve.eu.
 
-Freezes the W3 lookup-evidence spike (docs/superpowers/reports/
+Freezes the W3 lookup-evidence spike (internal/reports/
 2026-07-12-w3-lookup-evidence-spike.md, section 2a) as a committed bench:
 static-literal blocks of N=40 and N=250 keys hit by saturated dynamic
 `lookup` (16 keys/iteration x M iterations). The bytecode engine takes the

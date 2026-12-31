@@ -6,7 +6,7 @@
 //! wherever a value of type `T` is expected.  The relation is reflexive and
 //! transitive.
 //!
-//! Key rules (from spec section 3):
+//! Key rules:
 //!
 //! - `never <: T <: top` for all `T`
 //! - Primitives are flat — no subtyping between `number`, `string`, etc.

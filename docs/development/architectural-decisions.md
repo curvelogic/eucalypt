@@ -135,5 +135,5 @@ table nor one restricted to a few types.
 
 ### Related
 
-- Plan: `docs/superpowers/plans/2026-11-12-aoc-2026-preparation.md`
+- Plan: `git show 0.16.4:docs/superpowers/plans/2026-11-12-aoc-2026-preparation.md`
 - Beads: eu-oaz72.5, eu-oaz72.21, eu-iv2j.1, eu-oaz72.33

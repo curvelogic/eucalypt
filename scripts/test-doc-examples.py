@@ -41,8 +41,8 @@ PROJECT = Path(__file__).resolve().parent.parent
 CONVENTIONS = "docs/development/doc-examples.md"
 PENDING_HEADING = "## Pages not yet converted"
 
-# Reports and plans, and text that `eu doc` copies into the prelude pages.
-EXCLUDED = ("docs/superpowers/", "docs/reference/prelude/supplements/")
+# Text that `eu doc` copies into the prelude pages, where it is tested.
+EXCLUDED = ("docs/reference/prelude/supplements/",)
 
 # Data formats: a block of one is an example's output, or a file, and never
 # goes unexplained. The value is the `-x` format that writes it.

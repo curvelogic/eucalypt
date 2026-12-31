@@ -5,9 +5,10 @@ concatenation), and every line is forced by a fold. Template rendering
 (host-and-port string building) is a real product workload that had
 only sub-50ms smoke tests before eu-2sa6.6.
 
-NOTE ON SIZE: review C specified 50k iterations. Traversing/forcing a
-lazy list of that length hits the shared O(n^2) fold/env-walk ceiling
-(ROADMAP; review C class H), which runs into minutes. N is tuned to
+NOTE ON SIZE: the workload review
+(internal/reports/2026-07-12-transition-review-C-workloads.md) specified
+50k iterations. Traversing/forcing a lazy list of that length hits the
+shared O(n^2) fold/env-walk ceiling (its class H), which runs into minutes. N is tuned to
 7000 to land in the >1.5s band while still exercising interpolation and
 concatenation under that traversal."
 

@@ -1,6 +1,6 @@
 "Higher-order / env-walk benchmark (workload class C). Freezes the
-ad-hoc env-walk fold `range(0,N) foldl((_+_),0)` that ROADMAP section 7
-and the A/B reports used as the env-walk case, so it stops being an
+ad-hoc env-walk fold `range(0,N) foldl((_+_),0)` that the roadmap
+and the A/B reports once used as the env-walk case, so it stops being an
 uncommitted spike. sum 0..399999 == 79999800000.
 
 SIZE HISTORY: originally N=10000, chosen when there was an O(n^2)

@@ -164,6 +164,8 @@ without evaluating.
 
 [Type Checking](guide/type-checking.md) is the guide, and the
 [reference](reference/type-checking.md) lists the types and rules.
+`docs/development/type-system.md` in the repository says how the checker works and
+what it does not check.
 
 ## Compiling to STG
 

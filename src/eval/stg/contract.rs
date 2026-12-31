@@ -4,7 +4,9 @@
 //! `__CONTRACT_FAIL(headline, lines)`.
 //!
 //! The marshalling boundary between the eucalypt report and the Rust error
-//! variant is deliberately **strings** (SV3 design §7.3): the report's
+//! variant is deliberately **strings** (SV3 design §7.3, which `git show
+//! 0.16.4:docs/superpowers/specs/2026-07-26-sv3-structural-contracts-design.md`
+//! shows): the report's
 //! *presentation* then lives in eucalypt, where it is readable, testable by
 //! harness test, and changeable without touching Rust, and the Rust side
 //! stays a dumb carrier. Nothing structured is lost — the structured report

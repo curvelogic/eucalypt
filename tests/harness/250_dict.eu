@@ -3,8 +3,9 @@
   doc: "Dict construction, lookup, persistent update, key equality and order,
         ordered operations (min, max, pops, range), update, merge, block
         conversion, rendering,
-        laziness and memoisation of values (eu-oaz72.21; design in
-        docs/superpowers/plans/2026-11-12-dict-design.md). Each target
+        laziness and memoisation of values (eu-oaz72.21). The design is
+        in the history: `git show
+        0.16.4:docs/superpowers/plans/2026-11-12-dict-design.md`. Each target
         computes `ok` from its checks. The tick and peak-heap gates in
         `tests/harness_test.rs` run the `fold`, `*-shared`, `merged-*`,
         `assoc-chain`, `assoc-chain-lists`, `assoc-chain-dag`, `update-*`,

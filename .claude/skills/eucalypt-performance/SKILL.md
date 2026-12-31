@@ -37,7 +37,7 @@ reviews (`REVIEW.md`); a directed task is reviewed normally.
 - Run the `CLAUDE.md` pre-commit checklist (`cargo fmt --all`, `cargo clippy
   --workspace --all-targets -- -D warnings`, `cargo test`) before every PR.
 - The bead (`bd show <id>`) and any spec it references in
-  `docs/superpowers/specs/` must be met in full — every phase and success
+  `internal/specs/` must be met in full — every phase and success
   criterion — before the work is called complete.
 - Review and merge: a fresh `rig-review` against `REVIEW.md` on `master`.
 
@@ -46,14 +46,14 @@ reviews (`REVIEW.md`); a directed task is reviewed normally.
 `CLAUDE.md` "Engine Performance Claims — Mandatory Protocol" is binding.
 In short:
 
-- Measure under `docs/superpowers/engine-ab/PROTOCOL.md` or a protocol
+- Measure under `internal/engine-ab/PROTOCOL.md` or a protocol
   like it: interleaved pairs on a quiet machine, ticks first, wall
   median-of-N with spread, one binary and one blob for both
   configurations, nothing under ~200 ms in ratio analysis.
 - Label every figure measured-verified, measured-single or projected.
 - A number comparing execution configurations that enters CHANGELOG,
   ROADMAP, a release gate, a bead or a report cites a dated report or a
-  ledger row (`docs/superpowers/engine-ab/results.jsonl`).
+  ledger row (`internal/engine-ab/results.jsonl`).
 - The canonical suite is `tests/harness/bench/{015..022}`.
 - Benchmark numbers reported by an agent are verified independently before
   they are accepted, from a clean build

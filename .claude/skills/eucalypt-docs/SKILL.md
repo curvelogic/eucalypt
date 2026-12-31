@@ -39,13 +39,13 @@ description: Writing or changing eucalypt's user documentation — the guide, re
   pages are added, removed or reordered in `docs/SUMMARY.md`.
 - Use UK English.
 - Analysis, measurements and investigation narrative belong in
-  `docs/superpowers/reports/` or `docs/superpowers/plans/`, linked from the
+  `internal/reports/` or `internal/plans/`, linked from the
   PR, not in user documentation or the PR body.
 - A PR from an open-ended "find things to improve" dispatch is one the
   owner reviews (`REVIEW.md`); directed work is reviewed normally.
 - Run the `CLAUDE.md` pre-commit checklist (`cargo fmt --all`, `cargo clippy
   --workspace --all-targets -- -D warnings`, `cargo test`) before every PR.
 - The bead (`bd show <id>`) and any spec it references in
-  `docs/superpowers/specs/` must be met in full — every phase and success
+  `internal/specs/` must be met in full — every phase and success
   criterion — before the work is called complete.
 - Review and merge: a fresh `rig-review` against `REVIEW.md` on `master`.

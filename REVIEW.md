@@ -87,7 +87,7 @@ warning instead.
 **Engine performance claims.** A performance number comparing execution
 configurations, in the PR or anything it adds (CHANGELOG, ROADMAP, a
 release gate, a bead, a report), cites a dated report or a ledger row
-produced under `docs/superpowers/engine-ab/PROTOCOL.md` or a protocol like
+produced under `internal/engine-ab/PROTOCOL.md` or a protocol like
 it, and carries a confidence label (measured-verified, measured-single or
 projected). Benchmark numbers an agent reports are verified independently
 from a clean build (`cargo clean && cargo build --release`) before they are
@@ -95,10 +95,10 @@ accepted. See `CLAUDE.md` "Engine Performance Claims — Mandatory Protocol".
 
 **PR bodies under 50 lines.** State what changed, why, how it was verified
 and what is open. Analysis, measurements and narrative belong in
-`docs/superpowers/reports/` or `docs/superpowers/plans/`, linked.
+`internal/reports/` or `internal/plans/`, linked.
 
 **Specs and beads.** If the bead references a spec in
-`docs/superpowers/specs/`, every phase, deliverable and success criterion
+`internal/specs/`, every phase, deliverable and success criterion
 it lists is implemented, verified against the code. A PR that skips a
 phase is incomplete: send it back.
 
@@ -213,7 +213,7 @@ The owner reviews and merges these personally:
 namespace, or a deliberate change to an existing prelude function's
 behaviour (such as a rename with an alias, or a deprecation) is not in this
 filter when its names, signatures and behaviour are fixed in advance by the
-owner: in an owner-merged plan of record under `docs/superpowers/plans/`,
+owner: in an owner-merged plan of record under `internal/plans/`,
 or in owner decisions recorded on the PR's bead. Such a PR:
 
 - implements what the plan or bead fixes, exactly. Any deviation, or any
@@ -327,7 +327,7 @@ fetches and confirms `origin/master` contains the reviewed head's changes.
 ## Worth flagging, not blocking
 
 - New or bumped dependencies, and changes to `Cargo.lock` beyond them
-- Changes to a spec or protocol under `docs/superpowers/`
+- Changes to a spec or protocol under `internal/`
 - Performance figures added to CHANGELOG or ROADMAP
 - A bug fix that changes observable output, even to correct it
 - Anything reserved for the owner that this PR only borders on
