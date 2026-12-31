@@ -98,3 +98,17 @@ test-param-hygiene: {
   t6: block-of-list(100, 1000, {xs: [5, 6]}) = 1105
   RESULT: [t1, t2, t3, t4, t5, t6] all-true? then(:PASS, :FAIL)
 }
+
+` "Two patterns in one parameter list, each with another inside it."
+two-nested({x: [a, b]}, n, [{y z} : rest]): [a, b, n, y, z, rest]
+
+` "A tail whose head is itself a pattern, and a pattern in a field."
+tail-of-nested([[a : s], {k: [b : t]}]): [a, s, b, t]
+
+` { target: :test-several-patterns
+    doc: "several nested patterns in one head bind their own values" }
+test-several-patterns: {
+  t1: two-nested({x: [1, 2]}, 3, [{y: 4 z: 5}, 6]) = [1, 2, 3, 4, 5, [6]]
+  t2: tail-of-nested([[1, 2, 3], {k: [4, 5]}]) = [1, [2, 3], 4, [5]]
+  RESULT: [t1, t2] all-true? then(:PASS, :FAIL)
+}

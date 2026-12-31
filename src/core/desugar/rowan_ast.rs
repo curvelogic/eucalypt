@@ -4,7 +4,10 @@
 //! instead of direct pattern matching on data structures.
 
 use super::{
-    desugarable::Desugarable, desugarer::Desugarer, rowan_disembed::core_from_rowan_embedding,
+    desugarable::Desugarable,
+    desugarer::Desugarer,
+    pattern::{bind_params, parse_pattern, Pattern},
+    rowan_disembed::core_from_rowan_embedding,
 };
 use crate::core::desugar::literal::written_text;
 use crate::core::metadata::{
@@ -40,7 +43,7 @@ use rowan::{ast::AstNode, TextRange};
 use std::collections::HashMap;
 
 /// Convert a TextRange to a Span
-fn text_range_to_span(range: TextRange) -> Span {
+pub(super) fn text_range_to_span(range: TextRange) -> Span {
     let start = ByteIndex(range.start().into());
     let end = ByteIndex(range.end().into());
     Span::new(start, end)
@@ -96,121 +99,6 @@ fn declaration_span_excluding_metadata(decl: &rowan_ast::Declaration) -> Span {
 /// `(body_expr, lambda_param_names, lambda_param_vars)`
 type PatternBodyResult = (RcExpr, Vec<String>, Vec<String>);
 
-/// Entry for a single field binding in a destructuring let.
-struct FieldBinding {
-    /// Name of the field in the source block (for Lookup)
-    field_name: String,
-    /// Name of the binding in the body
-    binding_var: String,
-}
-
-/// Entry for a destructuring block let: synthetic param + field bindings.
-struct DestructureEntry {
-    /// Synthetic parameter name (e.g. `__p'0`)
-    synthetic_name: String,
-    /// Field bindings to generate
-    fields: Vec<FieldBinding>,
-}
-
-/// Entry for a single list element binding.
-struct ListElementBinding {
-    /// Zero-based index of the element
-    index: usize,
-    /// Name of the binding in the body
-    binding_var: String,
-}
-
-/// Entry for the tail binding in a head/tail list pattern.
-struct ListTailBinding {
-    /// Number of head elements to skip (i.e., the drop count)
-    drop_count: usize,
-    /// Name of the tail binding in the body
-    binding_var: String,
-}
-
-/// Entry for a destructuring list let: synthetic param + element bindings.
-struct ListDestructureEntry {
-    /// Synthetic parameter name (e.g. `__p'0`)
-    synthetic_name: String,
-    /// Element bindings at each position
-    elements: Vec<ListElementBinding>,
-    /// Optional tail binding for head/tail patterns (`[x : xs]`)
-    tail: Option<ListTailBinding>,
-}
-
-/// A parsed parameter pattern in a function declaration
-#[derive(Clone)]
-enum ParamPattern {
-    /// Simple identifier: `x`
-    Simple(String),
-    /// Block destructuring: `{x y}` or `{x: a  y: b}` or `{x: [a, b]}`.
-    ///
-    /// Each entry is `(field_name, value_pattern)`. For shorthand `{x}`,
-    /// field is `"x"` and pattern is `Simple("x")`. For rename `{x: a}`,
-    /// field is `"x"` and pattern is `Simple("a")`. For nested `{x: [a, b]}`,
-    /// field is `"x"` and pattern is `List([Simple("a"), Simple("b")], None)`.
-    Block(Vec<(String, ParamPattern)>),
-    /// Fixed-length list destructuring: `[a, b, c]`, or head/tail pattern
-    /// `[x : xs]` or `[a, b : rest]`.
-    ///
-    /// Elements are `ParamPattern` to support nesting: `[a, [b: c]]` has
-    /// a `Simple("a")` and a `List(["b"], Some("c"))` element.
-    /// The tail (after `:`) is always a simple name if present.
-    List(Vec<ParamPattern>, Option<String>),
-}
-
-/// Parse a block parameter pattern `{x y}` or `{x: a  y: b}` from a
-/// Rowan `Block` AST node in a function parameter position.
-///
-/// Block patterns may contain:
-/// - Shorthand names: `{x y}` → `[(x, Simple(x)), (y, Simple(y))]`
-/// - Rename declarations: `{x: a  y: b}` → `[(x, Simple(a)), (y, Simple(b))]`
-/// - Nested patterns: `{x: [a, b]}` → `[(x, List([Simple(a), Simple(b)], None))]`
-/// - Mixed, in any order: `{x  y: b}` or `{y: b, x}` →
-///   `[(x, Simple(x)), (y, Simple(b))]`
-///
-/// The parser reads a pattern block exactly as it reads a block literal.
-/// Shorthand names before the first declaration land in the block
-/// metadata, but shorthand names after a declaration (`{y: b, x}`) are not
-/// metadata: the parser keeps them as loose `ERROR_STOWAWAYS` content
-/// between declarations (in a block literal they are surplus content).
-/// In a pattern they are shorthand fields like any other, so the block's
-/// children are read in source order and both are collected (eu-ioz21.14).
-/// Loose content that is not a bare name is reported, rather than
-/// silently dropped.
-fn parse_block_pattern(
-    block: &rowan_ast::Block,
-    desugarer: &mut Desugarer,
-) -> Result<Vec<(String, ParamPattern)>, CoreError> {
-    let mut fields: Vec<(String, ParamPattern)> = Vec::new();
-
-    for child in block.syntax().children() {
-        if let Some(meta) = rowan_ast::BlockMetadata::cast(child.clone()) {
-            // Shorthand names before any declaration (e.g. `x y` in `{x y}`)
-            if let Some(soup) = meta.soup() {
-                parse_block_pattern_shorthands(soup.syntax(), desugarer, &mut fields)?;
-            }
-        } else if let Some(decl) = rowan_ast::Declaration::cast(child.clone()) {
-            // Rename/nested fields (e.g. `x: a  y: b  z: [a, b]`)
-            fields.push(parse_block_pattern_declaration(&decl, desugarer)?);
-        } else if child.kind() == SyntaxKind::ERROR_STOWAWAYS {
-            // Shorthand names after a declaration (e.g. `x` in `{y: b, x}`).
-            //
-            // ERROR_STOWAWAYS is the parser's error-recovery node, but the
-            // parser cannot tell a pattern block from a block literal, so
-            // this is where it keeps trailing names in both.  Reading them
-            // here, in the one place that knows the block is a pattern, is
-            // sound because nothing reports them as surplus first:
-            // `DeclarationHead::validate` does not descend into parameter
-            // patterns.  If head validation ever recurses, it must exempt
-            // pattern blocks or this form becomes a parse error.
-            parse_block_pattern_shorthands(&child, desugarer, &mut fields)?;
-        }
-    }
-
-    Ok(fields)
-}
-
 /// The block inside a bracket pair declaration head (`{}` in `⟦{}⟧`).
 fn bracket_block_parameter(bracket: &rowan_ast::BracketExpr) -> Option<rowan_ast::Block> {
     bracket.soup()?.elements().find_map(|e| match e {
@@ -219,399 +107,41 @@ fn bracket_block_parameter(bracket: &rowan_ast::BracketExpr) -> Option<rowan_ast
     })
 }
 
-/// Read a rename or nested field declaration in a block pattern.
-///
-/// Only a property declaration (`field: pattern`) is a field.  Any other
-/// declaration (a function `g(x): …`, an operator) is reported as
-/// [`CoreError::InvalidBlockPatternContent`] at its head.  The body must
-/// be a single name, list pattern or block pattern; anything else is
-/// reported as [`CoreError::InvalidBlockPatternField`] at the body.
-fn parse_block_pattern_declaration(
-    decl: &rowan_ast::Declaration,
-    desugarer: &mut Desugarer,
-) -> Result<(String, ParamPattern), CoreError> {
-    let head = decl.head();
-    let prop = match head.as_ref().map(|h| h.classify_declaration()) {
-        Some(rowan_ast::DeclarationKind::Property(prop)) => prop,
-        _ => {
-            let range = head
-                .map(|h| h.syntax().text_range())
-                .unwrap_or_else(|| decl.syntax().text_range());
-            let smid = desugarer.new_smid(text_range_to_span(range));
-            return Err(CoreError::InvalidBlockPatternContent(smid));
-        }
-    };
-    let field_name = prop.value().to_string();
-    let value_pattern = if let Some(body_soup) = decl.body().and_then(|b| b.soup()) {
-        let pattern = match body_soup.singleton() {
-            Some(rowan_ast::Element::Name(name)) => match name.identifier() {
-                Some(rowan_ast::Identifier::NormalIdentifier(normal)) => {
-                    Some(ParamPattern::Simple(normal.value().to_string()))
-                }
-                _ => None,
-            },
-            Some(rowan_ast::Element::List(list)) => {
-                // Nested list pattern: `{x: [a, b]}`
-                parse_list_pattern(&list, desugarer)?
-                    .map(|(heads, tail)| ParamPattern::List(heads, tail))
-            }
-            Some(rowan_ast::Element::Block(nested_block)) => {
-                // Nested block pattern: `{x: {a b}}`
-                Some(ParamPattern::Block(parse_block_pattern(
-                    &nested_block,
-                    desugarer,
-                )?))
-            }
-            _ => None,
-        };
-        match pattern {
-            Some(pattern) => pattern,
-            None => {
-                // Anything else (an expression, a literal, an operator
-                // name, a list that is not a list pattern) cannot bind.
-                // Most often a comma is missing and the next field was
-                // read into this body (`{k: [a, b]  m}`), so report it
-                // rather than silently binding the field's own name.
-                let mut content = body_soup
-                    .syntax()
-                    .children_with_tokens()
-                    .filter(|item| !item.kind().is_trivial())
-                    .map(|item| item.text_range());
-                let range = match (content.next(), content.last()) {
-                    (Some(first), Some(last)) => first.cover(last),
-                    (Some(first), None) => first,
-                    _ => body_soup.syntax().text_range(),
-                };
-                let smid = desugarer.new_smid(text_range_to_span(range));
-                return Err(CoreError::InvalidBlockPatternField(smid, field_name));
-            }
-        }
-    } else {
-        // No body in declaration — field name = binding name (shorthand)
-        ParamPattern::Simple(field_name.clone())
-    };
-    Ok((field_name, value_pattern))
-}
-
-/// Read the shorthand field names in a block pattern, appending them to
-/// `fields`: either the block metadata soup before the first declaration
-/// (`x y` in `{x y, k: a}`) or loose content after a declaration (`x z`
-/// in `{y: b, x, z}`).
-///
-/// Commas and trivia separate the names.  Anything else is not a field
-/// of the pattern and is reported as an
-/// [`CoreError::InvalidBlockPatternContent`] at its location.
-fn parse_block_pattern_shorthands(
-    stowaways: &SyntaxNode,
-    desugarer: &mut Desugarer,
-    fields: &mut Vec<(String, ParamPattern)>,
-) -> Result<(), CoreError> {
-    for item in stowaways.children_with_tokens() {
-        if let Some(name) = item.as_node().cloned().and_then(rowan_ast::Name::cast) {
-            if let Some(rowan_ast::Identifier::NormalIdentifier(normal)) = name.identifier() {
-                let field_name = normal.value().to_string();
-                fields.push((field_name.clone(), ParamPattern::Simple(field_name)));
-                continue;
-            }
-        } else if item.kind() == SyntaxKind::COMMA || item.kind().is_trivial() {
-            continue;
-        }
-        let smid = desugarer.new_smid(text_range_to_span(item.text_range()));
-        return Err(CoreError::InvalidBlockPatternContent(smid));
-    }
-    Ok(())
-}
-
-/// Parsed list pattern: (head elements, optional tail name).
-type ListPattern = (Vec<ParamPattern>, Option<String>);
-
-/// Parse a list parameter pattern from a Rowan `List` AST node in a
-/// function parameter position.
-///
-/// Handles both fixed-length patterns `[a, b, c]` and head/tail
-/// patterns `[x : xs]` and `[a, b : rest]`.
-///
-/// Returns `(head_elements, tail)` where `tail` is `None` for
-/// fixed-length patterns and `Some(tail_name)` for head/tail patterns.
-fn parse_list_pattern(
-    list: &rowan_ast::List,
-    desugarer: &mut Desugarer,
-) -> Result<Option<ListPattern>, CoreError> {
-    let has_colon = list.has_colon();
-    let all_items: Vec<_> = list.items().collect();
-
-    if has_colon {
-        // Head/tail pattern: items before the colon are heads,
-        // the last item after the colon is the tail.
-        if all_items.len() < 2 {
-            return Ok(None); // Need at least one head and one tail
-        }
-        let mut heads = Vec::new();
-        for item in &all_items[..all_items.len() - 1] {
-            match parse_soup_as_pattern(item, desugarer)? {
-                Some(pat) => heads.push(pat),
-                None => return Ok(None),
-            }
-        }
-        // Last item (tail) is always a simple name
-        let tail_item = all_items.last().unwrap();
-        if let Some(rowan_ast::Element::Name(name)) = tail_item.singleton() {
-            if let Some(rowan_ast::Identifier::NormalIdentifier(normal)) = name.identifier() {
-                let tail = normal.value().to_string();
-                Ok(Some((heads, Some(tail))))
-            } else {
-                Ok(None)
-            }
-        } else {
-            Ok(None)
-        }
-    } else {
-        // Fixed-length pattern: elements may be names or nested patterns
-        let mut elements = Vec::new();
-        for item in &all_items {
-            match parse_soup_as_pattern(item, desugarer)? {
-                Some(pat) => elements.push(pat),
-                None => return Ok(None),
-            }
-        }
-        if elements.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some((elements, None)))
-        }
-    }
-}
-
-/// Parse a single soup element as a pattern (name, nested list, or nested block).
-///
-/// Returns `Err` for unsupported nesting, `Ok(None)` for non-pattern elements.
-fn parse_soup_as_pattern(
-    soup: &rowan_ast::Soup,
-    desugarer: &mut Desugarer,
-) -> Result<Option<ParamPattern>, CoreError> {
-    match soup.singleton() {
-        Some(rowan_ast::Element::Name(name)) => {
-            if let Some(rowan_ast::Identifier::NormalIdentifier(normal)) = name.identifier() {
-                Ok(Some(ParamPattern::Simple(normal.value().to_string())))
-            } else {
-                Ok(None)
-            }
-        }
-        Some(rowan_ast::Element::List(list)) => Ok(parse_list_pattern(&list, desugarer)?
-            .map(|(heads, tail)| ParamPattern::List(heads, tail))),
-        Some(rowan_ast::Element::Block(block)) => {
-            parse_block_pattern(&block, desugarer).map(|fields| Some(ParamPattern::Block(fields)))
-        }
-        _ => Ok(None),
-    }
-}
-
-/// Parse a function parameter soup into a `ParamPattern`.
-///
-/// Returns `Err` for unsupported nesting, `Ok(None)` for non-pattern elements.
-fn parse_param_pattern(
-    soup: &rowan_ast::Soup,
-    desugarer: &mut Desugarer,
-) -> Result<Option<ParamPattern>, CoreError> {
-    parse_soup_as_pattern(soup, desugarer)
-}
-
-/// Ordered record of a destructuring let to emit after the body is desugared.
-enum DestructureLet {
-    /// Block destructuring: lookup each field by name.
-    Block(DestructureEntry),
-    /// List destructuring: index each element with LIST.NTH.
-    List(ListDestructureEntry),
-}
-
-impl DestructureLet {
-    fn synthetic_name(&self) -> &str {
-        match self {
-            DestructureLet::Block(e) => &e.synthetic_name,
-            DestructureLet::List(e) => &e.synthetic_name,
-        }
-    }
-}
-
-/// Name of the `n`th synthetic binder introduced by destructuring
-/// parameter patterns.
-///
-/// Destructuring is desugared while user references are still resolved
-/// by name, so a synthetic binder captures any user reference spelled the
-/// same way (eu-oaz72.191).  The name therefore contains `'`, which no
-/// source identifier can contain: unquoted identifiers and operators
-/// exclude it, and single-quoted identifiers are delimited by it with no
-/// escape.
-pub(crate) fn synthetic_param_name(n: usize) -> String {
-    format!("__p'{n}")
-}
-
 /// Desugar a function body with support for destructuring parameter patterns.
 ///
 /// For simple parameter patterns, this behaves like `desugar_declaration_body`.
-/// For block patterns, a synthetic parameter (`__p'N`, see
-/// [`synthetic_param_name`]) is introduced as the
-/// lambda binder, and let bindings for each field are added around the body.
-/// For list patterns, the same synthetic-parameter approach is used, with
-/// `LIST.NTH` calls for each positional element.
+/// For a block or list pattern, a synthetic parameter is the lambda binder,
+/// and let bindings for the names in the pattern go around the body (see
+/// [`super::pattern`]).
 ///
 /// Returns `(body_expr, lambda_param_names, lambda_param_vars)`.
 fn desugar_declaration_body_with_patterns(
     decl: &rowan_ast::Declaration,
     desugarer: &mut Desugarer,
-    patterns: &[ParamPattern],
+    patterns: &[Pattern],
     span: Span,
 ) -> Result<PatternBodyResult, CoreError> {
-    // Build the complete list of names to push into the environment,
-    // tracking which ones are lambda binders (synthetic params) and
-    // which are only binding names for let bindings.
-    let mut all_env_names: Vec<String> = Vec::new();
-    let mut lambda_param_names: Vec<String> = Vec::new();
-    // Raw data for block patterns: (synthetic_name, [(field_name, binding_var_name)])
-    // binding_var_name is either a user-visible name (Simple) or a synthetic `__p'N` (nested).
-    let mut block_raw: Vec<(String, Vec<(String, String)>)> = Vec::new();
-    // Raw data for list patterns: (synthetic_name, [element_var_names], tail_name?)
-    let mut list_raw: Vec<(String, Vec<String>, Option<String>)> = Vec::new();
-    // Ordered sequence of lets to emit — preserves argument order for correct nesting.
-    let mut let_order: Vec<DestructureLet> = Vec::new();
-    let mut synthetic_counter = 0usize;
+    let (lambda_param_names, matches) = bind_params(patterns);
 
-    // Work queue: (synthetic_name, pattern_to_expand).
-    // Top-level non-Simple patterns seed the queue; nested patterns add to it.
-    // Using a VecDeque for BFS ordering, which preserves intuitive argument order.
-    let mut work_queue: std::collections::VecDeque<(String, ParamPattern)> =
-        std::collections::VecDeque::new();
-
-    // Initial pass: top-level patterns become lambda binders.
-    for pattern in patterns {
-        match pattern {
-            ParamPattern::Simple(name) => {
-                all_env_names.push(name.clone());
-                lambda_param_names.push(name.clone());
-            }
-            nested => {
-                let synthetic_name = synthetic_param_name(synthetic_counter);
-                synthetic_counter += 1;
-                all_env_names.push(synthetic_name.clone());
-                lambda_param_names.push(synthetic_name.clone());
-                work_queue.push_back((synthetic_name, nested.clone()));
-            }
-        }
-    }
-
-    // Drain the work queue — handles arbitrary nesting depth.
-    while let Some((syn_name, pat)) = work_queue.pop_front() {
-        match pat {
-            ParamPattern::List(element_patterns, tail_name) => {
-                let mut element_names = Vec::new();
-                for elem in &element_patterns {
-                    match elem {
-                        ParamPattern::Simple(name) => {
-                            all_env_names.push(name.clone());
-                            element_names.push(name.clone());
-                        }
-                        nested => {
-                            let nested_name = synthetic_param_name(synthetic_counter);
-                            synthetic_counter += 1;
-                            all_env_names.push(nested_name.clone());
-                            element_names.push(nested_name.clone());
-                            work_queue.push_back((nested_name, nested.clone()));
-                        }
-                    }
-                }
-                if let Some(tail) = &tail_name {
-                    all_env_names.push(tail.clone());
-                }
-                list_raw.push((syn_name.clone(), element_names, tail_name));
-                let_order.push(DestructureLet::List(ListDestructureEntry {
-                    synthetic_name: syn_name,
-                    elements: Vec::new(),
-                    tail: None,
-                }));
-            }
-            ParamPattern::Block(fields) => {
-                let mut field_var_names: Vec<(String, String)> = Vec::new();
-                for (field_name, value_pat) in fields {
-                    match value_pat {
-                        ParamPattern::Simple(binding_name) => {
-                            all_env_names.push(binding_name.clone());
-                            field_var_names.push((field_name, binding_name));
-                        }
-                        nested => {
-                            let nested_name = synthetic_param_name(synthetic_counter);
-                            synthetic_counter += 1;
-                            all_env_names.push(nested_name.clone());
-                            field_var_names.push((field_name, nested_name.clone()));
-                            work_queue.push_back((nested_name, nested));
-                        }
-                    }
-                }
-                block_raw.push((syn_name.clone(), field_var_names));
-                let_order.push(DestructureLet::Block(DestructureEntry {
-                    synthetic_name: syn_name,
-                    fields: Vec::new(),
-                }));
-            }
-            ParamPattern::Simple(_) => unreachable!("Simple patterns handled in initial pass"),
-        }
-    }
-
-    // Push all names into the environment as a single frame
+    // The names in the patterns, with those of the parameters, all in one frame
+    let all_env_names: Vec<String> = lambda_param_names
+        .iter()
+        .chain(matches.iter().flat_map(|m| m.names()))
+        .cloned()
+        .collect();
     if !all_env_names.is_empty() {
         desugarer.env_mut().push_keys(all_env_names.iter().cloned());
     }
 
-    // Collect var names for lambda binders (before desugaring body)
-    let lambda_param_vars: Vec<String> = lambda_param_names
-        .iter()
-        .map(|name| desugarer.env().get(name).unwrap().clone())
-        .collect();
-
-    // Collect FreeVars for ALL env names (needed for nested destructure synthetics)
-    let all_env_vars: std::collections::HashMap<String, String> = all_env_names
+    // Collect the variables of the names while they are in the environment
+    let all_env_vars: HashMap<String, String> = all_env_names
         .iter()
         .map(|name| (name.clone(), desugarer.env().get(name).unwrap().clone()))
         .collect();
-
-    // Resolve block destructure entries now that names are in the environment.
-    let mut block_raw_iter = block_raw.into_iter();
-    let mut list_raw_iter = list_raw.into_iter();
-    for slot in &mut let_order {
-        match slot {
-            DestructureLet::Block(entry) => {
-                let (_, fields) = block_raw_iter.next().unwrap();
-                entry.fields = fields
-                    .iter()
-                    .map(|(field_name, binding_name)| {
-                        let binding_var = desugarer.env().get(binding_name).unwrap().clone();
-                        FieldBinding {
-                            field_name: field_name.clone(),
-                            binding_var,
-                        }
-                    })
-                    .collect();
-            }
-            DestructureLet::List(entry) => {
-                let (_, element_names, tail_name) = list_raw_iter.next().unwrap();
-                let drop_count = element_names.len();
-                entry.elements = element_names
-                    .iter()
-                    .enumerate()
-                    .map(|(index, binding_name)| {
-                        let binding_var = desugarer.env().get(binding_name).unwrap().clone();
-                        ListElementBinding { index, binding_var }
-                    })
-                    .collect();
-                entry.tail = tail_name.as_ref().map(|tail_name| {
-                    let binding_var = desugarer.env().get(tail_name).unwrap().clone();
-                    ListTailBinding {
-                        drop_count,
-                        binding_var,
-                    }
-                });
-            }
-        }
-    }
+    let lambda_param_vars: Vec<String> = lambda_param_names
+        .iter()
+        .map(|name| all_env_vars[name].clone())
+        .collect();
 
     // Desugar body with all names in scope
     let mut body = if let Some(body_node) = decl.body() {
@@ -638,85 +168,17 @@ fn desugar_declaration_body_with_patterns(
         desugarer.env_mut().pop();
     }
 
-    // Wrap body in destructuring lets for each pattern, innermost first
-    // (last pattern wraps outermost), preserving argument order.
-    for slot in let_order.iter().rev() {
-        // Look up the synthetic param/binding FreeVar (the env frame has
-        // already been popped, so we use the pre-collected map).
-        let synthetic_fv = all_env_vars
-            .get(slot.synthetic_name())
-            .expect("synthetic name must be in env")
-            .clone();
-
+    // Wrap the body in a let for each match, the first outermost: a later
+    // one can take apart a value that an earlier one binds.
+    for m in matches.iter().rev() {
         let smid = desugarer.new_smid(span);
-        let synthetic_var = RcExpr::from(Expr::Var(smid, Var::Free(synthetic_fv)));
-
-        match slot {
-            DestructureLet::Block(entry) => {
-                // Each binding is: binding_var = Lookup(Var(synthetic), "field_name", None)
-                let bindings: Vec<(String, RcExpr)> = entry
-                    .fields
-                    .iter()
-                    .map(|fb| {
-                        let lookup = RcExpr::from(Expr::Lookup(
-                            smid,
-                            synthetic_var.clone(),
-                            fb.field_name.clone(),
-                            None,
-                        ));
-                        (fb.binding_var.clone(), lookup)
-                    })
-                    .collect();
-
-                body = RcExpr::from(Expr::Let(
-                    smid,
-                    close_let_scope(bindings, body),
-                    LetType::DestructureBlockLet,
-                ));
-            }
-            DestructureLet::List(entry) => {
-                // Each binding uses HEAD/TAIL chaining:
-                //   a = HEAD(__p'0)
-                //   b = HEAD(TAIL(__p'0))
-                //   c = HEAD(TAIL(TAIL(__p'0)))
-                //
-                // For head/tail patterns, the tail binding uses TAIL applied
-                // `drop_count` times:
-                //   xs = TAIL(TAIL(__p'0))   (for [a, b : xs])
-                //
-                // This correctly handles lists built by the STG compiler
-                // where the nil tail is a global ref, not a local ref.
-                let mut bindings: Vec<(String, RcExpr)> = entry
-                    .elements
-                    .iter()
-                    .map(|eb| {
-                        // Build TAIL applied `index` times to synthetic_var
-                        let mut list_expr = synthetic_var.clone();
-                        for _ in 0..eb.index {
-                            list_expr = core::app(smid, core::bif(smid, "TAIL"), vec![list_expr]);
-                        }
-                        // Apply HEAD to get the element at this position
-                        let head_call = core::app(smid, core::bif(smid, "HEAD"), vec![list_expr]);
-                        (eb.binding_var.clone(), head_call)
-                    })
-                    .collect();
-
-                // Add the tail binding if present
-                if let Some(tb) = &entry.tail {
-                    let mut tail_expr = synthetic_var.clone();
-                    for _ in 0..tb.drop_count {
-                        tail_expr = core::app(smid, core::bif(smid, "TAIL"), vec![tail_expr]);
-                    }
-                    bindings.push((tb.binding_var.clone(), tail_expr));
-                }
-
-                body = RcExpr::from(Expr::Let(
-                    smid,
-                    close_let_scope(bindings, body),
-                    LetType::DestructureListLet,
-                ));
-            }
-        }
+        let value = core::var(smid, all_env_vars[&m.value].clone());
+        let bindings = m
+            .bindings(smid, &value)
+            .into_iter()
+            .map(|(name, expr)| (all_env_vars[&name].clone(), expr))
+            .collect();
+        body = RcExpr::from(Expr::Let(smid, close_let_scope(bindings, body), m.let_type));
     }
 
     Ok((body, lambda_param_names, lambda_param_vars))
@@ -1875,28 +1337,26 @@ fn extract_rowan_declaration_components(
                 })
             }
             rowan_ast::DeclarationKind::Function(func, args_tuple) => {
-                // Parse each argument into a ParamPattern (simple name or
+                // Parse each argument into a Pattern (simple name or
                 // destructuring pattern). Fall back to simple name extraction
                 // for any arg that doesn't parse as a pattern (shouldn't
                 // happen after Task 2 validation, but be defensive).
-                let patterns: Vec<ParamPattern> = args_tuple
+                let patterns: Vec<Pattern> = args_tuple
                     .items()
-                    .filter_map(|soup| parse_param_pattern(&soup, desugarer).transpose())
+                    .filter_map(|soup| parse_pattern(&soup, desugarer).transpose())
                     .collect::<Result<Vec<_>, _>>()?;
                 let parameters = args_tuple.items().map(|soup| soup.syntax().clone());
                 check_distinct_parameters(parameters, desugarer)?;
 
                 // If all patterns are Simple (no destructuring), use the
                 // existing fast path so as not to disturb existing behaviour.
-                let all_simple = patterns
-                    .iter()
-                    .all(|p| matches!(p, ParamPattern::Simple(_)));
+                let all_simple = patterns.iter().all(|p| matches!(p, Pattern::Simple(_)));
 
                 if all_simple {
                     let arg_names: Vec<String> = patterns
                         .into_iter()
                         .map(|p| match p {
-                            ParamPattern::Simple(n) => n,
+                            Pattern::Simple(n) => n,
                             _ => unreachable!(),
                         })
                         .collect();
@@ -2002,7 +1462,7 @@ fn extract_rowan_declaration_components(
                 })?;
                 // Parse the bracket parameter as a pattern (simple name,
                 // list destructuring, or block destructuring)
-                let pattern = parse_param_pattern(&param_soup, desugarer)?.ok_or_else(|| {
+                let pattern = parse_pattern(&param_soup, desugarer)?.ok_or_else(|| {
                     CoreError::InvalidEmbedding(
                         "invalid bracket parameter pattern".to_string(),
                         desugarer.new_smid(span),

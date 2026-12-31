@@ -13,6 +13,7 @@ pub mod desugarable;
 pub mod desugarer;
 pub mod escape;
 pub mod literal;
+mod pattern;
 pub mod rowan_ast;
 pub mod rowan_disembed;
 
