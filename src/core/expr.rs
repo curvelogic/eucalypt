@@ -1570,7 +1570,7 @@ pub mod ops {
         Expr::Operator(
             Smid::default(),
             Fixity::InfixLeft,
-            90,
+            crate::core::metadata::LOOKUP_PRECEDENCE,
             RcExpr::from(Expr::ErrPseudoDot),
         )
     }
@@ -1582,7 +1582,7 @@ pub mod ops {
         Expr::Operator(
             Smid::default(),
             Fixity::InfixLeft,
-            90,
+            crate::core::metadata::CALL_PRECEDENCE,
             RcExpr::from(Expr::ErrPseudoCall),
         )
     }
@@ -1594,7 +1594,7 @@ pub mod ops {
         Expr::Operator(
             Smid::default(),
             Fixity::InfixLeft,
-            20,
+            crate::core::metadata::CATENATION_PRECEDENCE,
             RcExpr::from(Expr::ErrPseudoCat),
         )
     }

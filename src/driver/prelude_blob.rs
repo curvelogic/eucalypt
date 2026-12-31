@@ -50,7 +50,10 @@ use crate::{
             derive_top_level_signatures, DemandAnalyser, DemandSignature, PreludeSignatures,
         },
         desugar::desugarer::MonadSpec,
-        expr::{close_let_scope, open_let_scope_full, Expr, LetType, RcExpr},
+        expr::{
+            close_let_scope, collect_internal_binding_names, open_let_scope_full, Expr, LetType,
+            RcExpr,
+        },
         inline::{
             reduce::{self, pre_expand_blob_inlines},
             tag::{all_free_vars_in_set_with_self, tag_combinators_named},
@@ -470,6 +473,11 @@ pub fn build_prelude_blob(
     progress(&format!("foreign smid ceiling: {foreign_smid_ceiling}"));
 
     // ── 10. Assemble ──────────────────────────────────────────────────────────
+    let mut internal_names = collect_internal_binding_names(&core_expr);
+    internal_names.sort();
+    internal_names.dedup();
+    progress(&format!("internal names: {}", internal_names.len()));
+
     let blob = PreludeBlob {
         source_hash,
         nodes,
@@ -488,6 +496,7 @@ pub fn build_prelude_blob(
         demand_signatures,
         foreign_smid_ceiling,
         arities,
+        internal_names,
     };
 
     Ok(PreludeBuild {

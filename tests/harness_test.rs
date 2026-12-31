@@ -6665,6 +6665,201 @@ pub fn test_doc_005_coverage_check() {
     );
 }
 
+/// Run `eu doc` and return its exit code, standard output and standard error.
+fn run_doc(args: &[&str]) -> (Option<i32>, String, String) {
+    let output = std::process::Command::new(eu_binary())
+        .arg("doc")
+        .args(args)
+        .bounded_output();
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// `:suppress` declarations and operators are documented and counted, and
+/// only `:internal` hides one; braces in a doc string are kept.
+#[test]
+pub fn test_doc_008_suppressed_and_operators() {
+    let fixture = "tests/harness/doc/004_suppressed.eu";
+    let (code, stdout, stderr) = run_doc(&[fixture]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    for pattern in [
+        "### `quiet(x)`",
+        "### `x <+> y`",
+        "### `¿ x`",
+        "Takes a block such as {stdin: s}.",
+    ] {
+        assert!(stdout.contains(pattern), "missing {pattern:?}:\n{stdout}");
+    }
+    assert!(!stdout.contains("hidden"), "leaked:\n{stdout}");
+
+    let (code, stdout, stderr) = run_doc(&["--check", fixture]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("3/4 public bindings documented (75%)")
+            && stdout.contains("Undocumented:\n  - ¿\n"),
+        "unexpected coverage:\n{stdout}"
+    );
+}
+
+/// `eu doc --check` fails when a doc string's signature is not the
+/// definition's, and names each one.
+#[test]
+pub fn test_doc_009_signature_mismatch_fails_check() {
+    let fixture = "tests/harness/doc/005_signature_mismatch.eu";
+    let (code, stdout, stderr) = run_doc(&["--check", fixture]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    for pattern in [
+        "- renamed: the doc string says `renamed(a)`, but it is defined as `renamed(b)`",
+        "- short: the doc string says `short(a)`, but it is defined as `short(a, b)`",
+        "- moved: the doc string says `old-name(x)`, but its name is `moved`",
+        "- <+>: the doc string says `a <+> b`, but it is defined as `x <+> y`",
+        "- typed: the doc string says `typed(a, b)`, but its type has 1 argument",
+    ] {
+        assert!(stdout.contains(pattern), "missing {pattern:?}:\n{stdout}");
+    }
+    assert!(!stdout.contains("- right"), "false report:\n{stdout}");
+
+    // Without `--check` it is only documented
+    assert_eq!(run_doc(&[fixture]).0, Some(0));
+}
+
+/// A file that does not parse is an error, not a shorter document.
+#[test]
+pub fn test_doc_010_parse_error_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lost.eu");
+    std::fs::write(&path, "first: 1\n\nsecond: { a: (1 + }\n\nthird: 3\n").unwrap();
+    let file = path.to_str().unwrap();
+    for args in [&[file][..], &["--check", file], &["--format", "json", file]] {
+        let (code, stdout, stderr) = run_doc(args);
+        assert_eq!(code, Some(1), "{args:?}: {stdout}{stderr}");
+        assert_eq!(stdout, "", "{args:?} documented part of the file");
+        assert!(stderr.contains("lost.eu"), "{args:?}: {stderr}");
+    }
+}
+
+/// Every public name in the prelude has a doc string, each signature is that
+/// of its definition, and every section is on a page.
+#[test]
+pub fn test_doc_011_prelude_check() {
+    let (code, stdout, stderr) = run_doc(&["--prelude", "--check"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("(100%)"), "{stdout}");
+}
+
+/// The pages in `docs/reference/prelude/` are those that `eu doc` generates.
+/// To update them: `eu doc --prelude --output-dir docs/reference/prelude`.
+#[test]
+pub fn test_doc_012_prelude_pages_are_up_to_date() {
+    let dir = "docs/reference/prelude";
+    let (code, stdout, stderr) = run_doc(&["--check", "--output-dir", dir]);
+    assert_eq!(
+        code,
+        Some(0),
+        "run `eu doc --prelude --output-dir {dir}`:\n{stdout}{stderr}"
+    );
+    // It checks the doc strings as well
+    assert!(stdout.contains("(100%)"), "{stdout}");
+    let operators = std::fs::read_to_string(format!("{dir}/operators.md")).unwrap();
+    for row in ["| 95 |", "`x f`", "`:lookup`, `:call` | `b.k`", "`c => r`"] {
+        assert!(operators.contains(row), "missing {row:?}:\n{operators}");
+    }
+}
+
+/// `--check --output-dir` reports pages that differ, are missing or are not
+/// generated, and changes none of them.
+#[test]
+pub fn test_doc_013_stale_pages_fail_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().to_str().unwrap();
+    assert_eq!(run_doc(&["--prelude", "--output-dir", out]).0, Some(0));
+    assert_eq!(run_doc(&["--check", "--output-dir", out]).0, Some(0));
+    std::fs::write(dir.path().join("lists.md"), "edited").unwrap();
+    std::fs::remove_file(dir.path().join("sets.md")).unwrap();
+    std::fs::write(dir.path().join("extra.md"), "").unwrap();
+    let (code, _, stderr) = run_doc(&["--check", "--output-dir", out]);
+    assert_eq!(code, Some(1), "{stderr}");
+    for page in ["lists.md", "sets.md", "extra.md"] {
+        assert!(stderr.contains(page), "{page} not reported:\n{stderr}");
+    }
+    assert!(!stderr.contains("dicts.md"), "{stderr}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("lists.md")).unwrap(),
+        "edited"
+    );
+}
+
+/// A checkout with Windows line endings is up to date, supplements too.
+#[test]
+pub fn test_doc_014_prelude_pages_with_crlf() {
+    fn copy(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for file in std::fs::read_dir(from).unwrap().flatten() {
+            let target = to.join(file.file_name());
+            if file.path().is_dir() {
+                copy(&file.path(), &target);
+            } else {
+                let text = std::fs::read_to_string(file.path()).unwrap();
+                let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+                std::fs::write(target, text).unwrap();
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    copy("docs/reference/prelude".as_ref(), dir.path());
+    let out = dir.path().to_str().unwrap();
+    let (code, stdout, stderr) = run_doc(&["--check", "--output-dir", out]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+
+    // A supplement that no page takes in is reported
+    std::fs::write(dir.path().join("supplements/lists/renamed.md"), "Lost").unwrap();
+    let (code, _, stderr) = run_doc(&["--check", "--output-dir", out]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("lists/renamed.md"), "{stderr}");
+}
+
+/// A program cannot use the prelude's `:internal` helpers, whether the
+/// prelude is the compiled one or is loaded from source; the prelude's own
+/// functions still can.
+#[test]
+pub fn test_prelude_internals_are_hidden_in_both_prelude_modes() {
+    let run = |mode: &[&str], expr: &str| {
+        let output = std::process::Command::new(eu_binary())
+            .args(mode)
+            .args(["-e", expr])
+            .stdin(std::process::Stdio::null())
+            .bounded_output();
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    for mode in [&[][..], &["--source-prelude"]] {
+        for (expr, name) in [
+            ("__take(1, [1, 2])", "__take"),
+            ("{ x: [4, 6] map(__gcd(2)) }", "__gcd"),
+        ] {
+            let (code, stdout, stderr) = run(mode, expr);
+            assert_eq!(code, Some(1), "{mode:?} {expr}: {stdout}{stderr}");
+            assert!(
+                stderr.contains(&format!("unresolved variable '{name}'"))
+                    && stderr.contains("export: :internal"),
+                "{mode:?} {expr}: {stderr}"
+            );
+        }
+        // One's own declaration of the name is not affected
+        for expr in ["[1, 2] take(1) count", "{ __take: 1 }.(__take)"] {
+            let (code, stdout, stderr) = run(mode, expr);
+            assert_eq!(code, Some(0), "{mode:?} {expr}: {stderr}");
+            assert!(stdout.contains('1'), "{mode:?} {expr}: {stdout}");
+        }
+    }
+}
+
 /// `eu doc` renders all items from a `see-also: [...]` list.
 #[test]
 pub fn test_doc_007_see_also() {

@@ -271,7 +271,7 @@ for the start of any block.
 | Declaration | `doc`, `export`, `target`, `format`, `verify`, `import`, `associates`, `precedence`, `type`, `type-def`, `result-def`, `deprecated`, `replaced-by`, `trace`, `monad`, `tag`, `embedding`, `blame`, `requires-io`, `example`, `see-also` |
 | Block or unit | `doc`, `import`, `parse-embed`, `types`, `tag` |
 | Block | `monad`: the namespace of a monadic block |
-| Unit | `prelude`, `requires`, `title`, `test-formats`, `test-shell`, `requires-io` |
+| Unit | `prelude`, `requires`, `title`, `test-formats`, `test-shell`, `requires-io`, and `doc-pages`, which only the prelude uses, for `eu doc` |
 
 Any other key is yours, and `eu` leaves it alone. It warns about:
 
@@ -747,48 +747,22 @@ z: home.'notes.txt'
 
 ## 2. Operator Precedence Table
 
-All values verified against `src/core/metadata.rs` (`named_precedence`)
-and `lib/prelude.eu` operator metadata.
+Every operator, from the tightest binding to the loosest, with its
+precedence and grouping, is in the
+[Operator Precedence Table](prelude/operators.md), which is generated from
+the prelude. Look an operator up there rather than guessing. What matters
+most:
 
-From highest (tightest) to lowest binding:
+- `.` and a call, `f(x)`, bind tightest (90), with `~`; no infix operator binds
+  more tightly.
+- Arithmetic is as usual: `^`, then `*` `/` `÷` `%`, then `+` `-`. Then
+  come comparison, equality, `&&` and `||`.
+- Catenation (`x f`) is **below all of those** (20): `x f + 1` is
+  `x (f + 1)`.
+- Below catenation are only `=>` (15), `@` (10), and metadata and
+  assertions such as `//=>` (5).
 
-| Prec | Name | Assoc | Operators | Description |
-|------|------|-------|-----------|-------------|
-| 95 | -- | prefix | `↑` | Head (tight prefix) |
-| 90 | lookup | left | `.` (built-in) | Property lookup |
-| 90 | lookup | left | `~` | Safe key lookup (null-propagating) |
-| 90 | call | left | (built-in) | Function call |
-| 88 | bool-unary | prefix | `!`, `¬` | Boolean negation |
-| 88 | bool-unary | postfix | `✓` | Not-null check (true if not null) |
-| 88 | -- | right/left | `∘`, `;` | Composition (actual prec 88 from prelude) |
-| 85 | exp | right | `^` | Power |
-| 85 | exp | left | `!!` (nth) | Indexing |
-| 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
-| 80 | prod | left | `∩` | Set intersection |
-| 75 | sum | left | `+`, `-` | Addition, subtraction |
-| 75 | sum | left | `∪`, `∖` | Set union, set difference (`a ∖ b` is `a` minus `b`; `∖` is U+2216, not `\`) |
-| 60 | shift | left | `≪`, `≫` | Shift left, shift right |
-| 55 | bitwise | left | `&`, `\|`, `⊕` | Bitwise AND, OR, exclusive OR |
-| 55 | -- | right | `‖` | List cons (prepend element) |
-| 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
-| 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
-| 45 | append | left | `++` | List concatenation |
-| 45 | append | left | `<<` | Deep merge |
-| 42 | map | left | `<$>` | Functor map |
-| 40 | eq | left | `=`, `!=` | Equality |
-| 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
-| 40 | eq | left | `∈`, `∉` | Set membership, non-membership |
-| 35 | bool-prod | left | `&&`, `∧` | Logical AND |
-| 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
-| 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |
-| 15 | clause | left | `=>`, `⇒` | Cond clause builder (`condition => result`) |
-| 10 | apply | left | `@` | Function application |
-| 5 | meta | left | `//`, `//<<`, `//=`, `//=>`, `//=?`, `//=?>`, `//!` | Metadata and assertions |
-
-**Named precedence levels** for use in operator metadata: `:lookup`,
-`:call`, `:bool-unary`, `:exp`, `:prod`, `:sum`, `:shift`, `:bitwise`,
-`:cmp`, `:append`, `:map`, `:eq`, `:bool-prod`, `:bool-sum`, `:cat`,
-`:apply`, `:meta`.
+The page also lists the names that `precedence:` accepts, such as `:sum`.
 
 **User-defined operators** default to left-associative, precedence 50
 (`:cmp` level). Set custom values via metadata:
@@ -1941,14 +1915,12 @@ normalise[" a", "b "]   # => ["a", "b"]
 
 `{` in a string starts an interpolation, in a doc string too. If the braces
 hold a name that is not in scope, the program fails with "unresolved
-variable". Otherwise it runs, but `eu doc` shows no text for the declaration,
-and nothing warns you. A doc string with doubled braces, `{{` and `}}`, is
-lost in the same way. Describe a block in words instead:
+variable". Double them, `{{` and `}}`, or describe the block in words:
 
 ```eu
-# WRONG — eu doc shows run-badly(opts) with no description
+# CORRECT — eu doc shows {stdin: s}
 ` "Provide options e.g. {{stdin: s}}"
-run-badly(opts): opts
+run-with(opts): opts
 
 # CORRECT — no braces
 ` "`run(opts)` - run with options, such as a block with a `stdin` field"
@@ -2241,7 +2213,7 @@ the values inside `e` stays.
 
 | Form | Description |
 |------|-------------|
-| `▶ v` | Print `v` to stderr and return it transparently. Prefix operator, precedence 85. |
+| `▶ v` | Print `v` to stderr and return it transparently. Prefix operator, precedence 50, so `▶ x + 1` traces `x + 1`. |
 | `v dbg{}` | Print `v` to stderr and return it transparently. |
 | `v dbg{label: "x"}` | Print `x: <repr>` to stderr and return `v` transparently. |
 

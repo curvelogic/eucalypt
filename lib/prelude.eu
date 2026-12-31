@@ -2,10 +2,90 @@
         operators, and constants that is automatically loaded before
         your code runs. You can suppress the prelude with `-Q` if
         needed, though this leaves a very bare environment (even
-        `true`, `false`, and `if` are defined in the prelude)." }
+        `true`, `false`, and `if` are defined in the prelude)."
+  # The pages of docs/reference/prelude, which `eu doc --prelude --output-dir`
+  # writes. A declaration belongs to the section that the `##` heading above it
+  # names, and a section to the page that lists it here.
+  doc-pages: [
+    { page: :lists
+      title: "Lists"
+      about: "list construction, transformation, folding, sorting"
+      sections: ["Basic Operations", "List Construction", "Transformations",
+                 "Combining Lists", "Splitting Lists", "Folds and Scans",
+                 "Predicates", "Sorting", "Access and Search",
+                 "Counting and Combinations"] },
+    { page: :blocks
+      title: "Blocks"
+      about: "block construction, access, merging, transformation"
+      sections: ["Block Construction and Merging", "Block Utilities",
+                 "Block Alteration", "Deep Find and Query",
+                 "Deep Fold and Transform", "Structural Matching"] },
+    { page: :strings
+      title: "Strings"
+      about: "string manipulation, regex, formatting, serialisation"
+      sections: ["String Processing", "Character Constants", "Serialisation"] },
+    { page: :numbers
+      title: "Numbers and Arithmetic"
+      about: "numeric operations and predicates"
+      sections: ["Arithmetic Operators", "Numeric Functions"] },
+    { page: :booleans
+      title: "Booleans and Comparison"
+      about: "boolean logic, comparison operators, errors and debugging"
+      sections: ["Essentials", "Error and Debug Support", "Boolean Logic",
+                 "Equality and Comparison"] },
+    { page: :combinators
+      title: "Combinators"
+      about: "function composition, application, utilities"
+      sections: ["Combinators", "Utilities"] },
+    { page: :calendar
+      title: "Calendar"
+      about: "date and time functions"
+      sections: ["Date and Time Functions"] },
+    { page: :sets
+      title: "Sets"
+      about: "set operations"
+      sections: ["Set Operations"] },
+    { page: :dicts
+      title: "Dicts"
+      about: "persistent ordered dictionaries"
+      sections: ["Dict Operations"] },
+    { page: :random
+      title: "Random Numbers"
+      about: "random number generation, monadic random: namespace"
+      sections: ["Random Number Generation"] },
+    { page: :arrays
+      title: "Vecs and Arrays"
+      about: "vecs (O(1) indexed access) and n-dimensional arrays"
+      sections: ["Vecs", "N-dimensional Arrays"] },
+    { page: :linalg
+      title: "Linear Algebra (experimental)"
+      about: "row reduction (rref) and linear systems on arr matrices"
+      sections: ["Linear Algebra Functions"] },
+    { page: :graphs
+      title: "Graph Algorithms"
+      about: "union-find, topological sort, Kruskal"
+      sections: ["Graph Functions"] },
+    { page: :bits
+      title: "Bitwise Operations"
+      about: "bitwise and, or, xor, shifts, bit counts"
+      sections: ["Bitwise Operators", "Bit Functions"] },
+    { page: :parallel
+      title: "Process Parallelism"
+      about: "experimental par-* combinators"
+      sections: ["Parallel Combinators"] },
+    { page: :metadata
+      title: "Metadata"
+      about: "metadata and assertion functions"
+      sections: ["Metadata Basics", "Assertions"] },
+    { page: :io
+      title: "IO"
+      about: "environment, time, argument access, and monads"
+      sections: ["Prelude Versioning", "IO Functions", "Monads",
+                 "Command-line Arguments"] }
+  ] }
 
 ##
-## Prelude versioning and run metadata
+## Prelude Versioning
 ##
 ` "Namespace for metadata about the standard prelude."
 eu: {
@@ -30,6 +110,10 @@ eu: {
       type: s"string" }
   arch: __ARCH
 }
+
+##
+## IO Functions
+##
 
 ` { doc: "IO related declarations. The io namespace is a monad: io.bind, io.return, io.sequence, io.map-m, io.filter-m, io.then, io.join are derived automatically."
     monad: s"IO(a)" }
@@ -63,11 +147,11 @@ io: monad{bind(a, c): __IO_BIND(a, c), return(a): __IO_RETURN(a)} {
       type: s"{..} → string → IO({..})" }
   shell-with(opts, c): __IO_ACTION({:io-shell cmd: c, timeout: opts lookup-or(:timeout, 30), stdin: opts lookup-or(:stdin, null)})
 
-  ` { doc: "Run a command directly without a shell. Returns a block with stdout, stderr, and exit-code fields."
+  ` { doc: "`io.exec(command)` - run a command, given as a list of the program and its arguments, directly without a shell. Returns a block with stdout, stderr, and exit-code fields."
       type: s"[string] → IO({..})" }
   exec([c : as]): __IO_ACTION({:io-exec cmd: c, args: as, timeout: 30})
 
-  ` { doc: "Run a command directly without a shell, with extra options merged in. Options may include stdin and timeout."
+  ` { doc: "`io.exec-with(opts, command)` - as `io.exec`, with extra options merged in. Options may include stdin and timeout."
       type: s"{..} → [string] → IO({..})" }
   exec-with(opts, [c : as]): __IO_ACTION({:io-exec cmd: c, args: as, timeout: opts lookup-or(:timeout, 30), stdin: opts lookup-or(:stdin, null)})
 
@@ -88,11 +172,12 @@ io: monad{bind(a, c): __IO_BIND(a, c), return(a): __IO_RETURN(a)} {
 
 
 ##
-## Monad utility
+## Monads
 ##
 
 # Alias for the list map function, captured before monad() shadows the name 'map'
-` :suppress
+` { doc: "`list-map(f, l)` - another name for `map`, for use where `map` means something else, as in the block that `monad` returns."
+    export: :suppress }
 list-map: map
 
 ` { doc: "monad(m) - derive standard monad combinators from a block m with bind and return fields. Returns a block with bind, return, map, then, and-then, join, sequence, map-m, and filter-m."
@@ -141,7 +226,7 @@ monad(m): {
 }
 
 ##
-## Random number generation
+## Random Number Generation
 ##
 
 ` "`random-stream(seed)` - deprecated compatibility alias for `random.stream(seed) random.as-list`. Returns a lazy list of floats in [0, 1)."
@@ -168,46 +253,46 @@ random: monad{bind: random-bind, return: random-ret} {
       type: s"number → any" }
   stream(seed): __STREAM_NEW(seed)
 
-  ` { doc: "random.as-list(stream) - convert an opaque random stream to a lazy cons-list of floats."
+  ` { doc: "`random.as-list(stream)` - convert an opaque random stream to a lazy cons-list of floats."
       type: s"array → [number]" }
-  as-list(s): cons(__STREAM_VALUE(s), as-list(__STREAM_ADVANCE(s)))
+  as-list(stream): cons(__STREAM_VALUE(stream), as-list(__STREAM_ADVANCE(stream)))
 
-  ` { doc: "random.float - state-monad action returning a random float in [0,1)."
+  ` { doc: "`random.float(stream)` - state-monad action returning a random float in [0,1)."
       type: s"any → {value: number, rest: any, ..}" }
-  float(s): {
-    pair: __STREAM_FLOAT(s)
+  float(stream): {
+    pair: __STREAM_FLOAT(stream)
     value: pair head
     rest: pair tail head
   }
 
-  ` { doc: "random.int(n) - state-monad action returning a random integer in [0,n); an error unless `n` is a whole number above 0 and below 2^64."
+  ` { doc: "`random.int(n, stream)` - state-monad action returning a random integer in [0,n); an error unless `n` is a whole number above 0 and below 2^64."
       type: s"number → any → {value: number, rest: any, ..}" }
-  int(n, s): {
-    pair: __STREAM_INT(n, s)
+  int(n, stream): {
+    pair: __STREAM_INT(n, stream)
     value: pair head
     rest: pair tail head
   }
 
-  ` { doc: "random.split - state-monad action that splits the stream into two independent streams. Returns a value/rest block where value and rest are each independent streams."
+  ` { doc: "`random.split(stream)` - state-monad action that splits the stream into two independent streams. Returns a value/rest block where value and rest are each independent streams."
       type: s"any → {value: any, rest: any, ..}" }
-  split(s): {
-    pair: __STREAM_SPLIT(s)
+  split(stream): {
+    pair: __STREAM_SPLIT(stream)
     value: pair head
     rest: pair tail head
   }
 
-  ` { doc: "random.choice(list) - state-monad action returning a random element from list."
+  ` { doc: "`random.choice(xs, stream)` - state-monad action returning a random element of list `xs`."
       type: s"[a] → any → {value: a, rest: any, ..}" }
-  choice(lst, stream): {
-    r: int(lst count, stream)
-    next: random-ret(lst nth(r.value), r.rest)
+  choice(xs, stream): {
+    r: int(xs count, stream)
+    next: random-ret(xs nth(r.value), r.rest)
     value: next.value
     rest: next.rest
   }
 
-  ` { doc: "random.shuffle(list) - state-monad action returning a shuffled copy of list."
+  ` { doc: "`random.shuffle(xs, stream)` - state-monad action returning a shuffled copy of list `xs`."
       type: s"[a] → any → {value: [a], rest: any, ..}" }
-  shuffle(lst): {
+  shuffle(xs): {
     ` { type: s"[a] → number → [a] → any → {..}" }
     shuffle-impl(remaining, n, acc, stream):
       if(n = 0,
@@ -222,12 +307,12 @@ random: monad{bind: random-bind, return: random-ret} {
       value: next.value
       rest: next.rest
     }
-  }.(shuffle-impl(lst, lst count, []))
+  }.(shuffle-impl(xs, xs count, []))
 
-  ` { doc: "random.sample(n, list) - state-monad action returning n elements sampled without replacement; a non-integer n is an error."
+  ` { doc: "`random.sample(n, xs, stream)` - state-monad action returning `n` elements of list `xs` sampled without replacement; a non-integer n is an error."
       type: s"number → [a] → any → {value: [a], rest: any, ..}" }
-  sample(n, lst, stream): __require-int("random.sample count", n, {
-    shuffled: shuffle(lst, stream)
+  sample(n, xs, stream): __require-int("random.sample count", n, {
+    shuffled: shuffle(xs, stream)
     value: shuffled.value __take(n)
     rest: shuffled.rest
   })
@@ -248,7 +333,7 @@ random: monad{bind: random-bind, return: random-ret} {
 
 
 ##
-## Error / debug support
+## Error and Debug Support
 ##
 
 ` { doc: "`panic(s)` - raise runtime error with message string `s`."
@@ -288,7 +373,7 @@ then(t, f, c): if(c, t, f)
 when(p?, f, x): if(x p?, x f, x)
 
 ##
-## List basics
+## Basic Operations
 ##
 
 ` { doc: "`cons(h, t)` - construct new list by prepending item `h` to list `t`."
@@ -336,7 +421,7 @@ null?: = null
     type: s"[a | null] → (a | null)" }
 coalesce(xs): (xs nil?) then(null, (xs head)✓ then(xs head, xs tail coalesce))
 
-` { doc: "`head-or(xs, d)` - return the head item of list `xs` or default `d` if empty."
+` { doc: "`head-or(d, xs)` - return the head item of list `xs` or default `d` if empty."
     type: s"b → [a] → (a | b)" }
 head-or(d, xs): xs nil? then(d, xs head)
 
@@ -345,7 +430,7 @@ head-or(d, xs): xs nil? then(d, xs head)
     blame: :boundary }
 tail: __TAIL
 
-` { doc: "`tail-or(xs, d)` - return list `xs` without the head item or `d` for empty list."
+` { doc: "`tail-or(d, xs)` - return list `xs` without the head item or `d` for empty list."
     type: s"b → [a] → ([a] | b)" }
 tail-or(d, xs): xs nil? then(d, xs tail)
 
@@ -361,12 +446,12 @@ first: head
     type: s"[a] → a" }
 second(xs): xs tail head
 
-` { doc: "`second-or(xs, d)` - return second item of list - default `d` if there is none."
+` { doc: "`second-or(d, xs)` - return second item of list - default `d` if there is none."
     type: s"b → [a] → (a | b)" }
 second-or(d, xs): xs tail-or([d]) head-or(d)
 
 ##
-## Blocks / merge
+## Block Construction and Merging
 ##
 
 ` { doc: "`sym(s)` - create symbol with name given by string `s`."
@@ -451,7 +536,7 @@ lookup-or(s, d, b): __LOOKUPOR(s, d, b)
     type: s"{..} → symbol → a → (any | a)" }
 lookup-or-in(b, s, d): lookup-or(s, d, b)
 
-` { doc: "a ~ :k - safe key lookup. Returns value at key :k if a is a block containing :k, else null. Null-propagating for chained navigation."
+` { doc: "`a ~ k` - safe key lookup: the value at key `k` (such as `:name`) if `a` is a block that contains it, else null. Null-propagating for chained navigation."
     associates: :left
     precedence: :lookup }
 (a ~ k): __SAFE_LOOKUP(a, k)
@@ -459,7 +544,7 @@ lookup-or-in(b, s, d): lookup-or(s, d, b)
 ` "`lookup-alts(syms, d, b)` - look up symbols `syms` in turn in block `b` until a value is found, default `d` if none."
 lookup-alts(syms, d, b): foldr(lookup-or-in(b), d, syms)
 
-` "`lookup-in-alts(bs, s, d)` - look up symbol `s` in turn in each of blocks `bs` until a value is found, default `d` if none."
+` "`lookup-across(s, d, bs)` - look up symbol `s` in turn in each of blocks `bs` until a value is found, default `d` if none."
 lookup-across(s, d, bs): {
   f(b, acc): lookup-or(s, acc, b)
 }.(foldr(f, d, bs))
@@ -469,7 +554,7 @@ lookup-across(s, d, bs): {
 lookup-path(ks, b): foldl(lookup-in, b, ks)
 
 ##
-## Deep fold — stateful DFS over nested block/list structures
+## Deep Fold and Transform
 ##
 
 ` { doc: "`deep-fold(emit, next-state, s, b)` - depth-first fold over nested blocks and lists. `emit(state, block)` returns a list of results at each block node. `next-state(state, child-key)` updates state for recursion into a child. `s` is the initial state."
@@ -482,7 +567,7 @@ deep-fold(emit, next-state, s, b): {
 }.walk(s, b)
 
 ##
-## Deep find — recursive key search
+## Deep Find and Query
 ##
 
 ` "`deep-find(k, b)` - return list of all values for key `k` (a symbol) at any depth in block `b`, depth-first."
@@ -500,9 +585,7 @@ deep-find-paths(k, b): {
   next(path, ck): path ++ [ck]
 }.(deep-fold(emit, next, [], b))
 
-##
-## Deep query — pattern-based data querying
-##
+# Pattern-based data querying
 
 ` "`deep-query-fold(pattern, b)` - core query engine returning `[path, value]` pairs matching the dot-separated `pattern` in block `b`."
 deep-query-fold(pattern, b): {
@@ -542,7 +625,7 @@ deep-query-first(pattern, d, b): b deep-query(pattern) head-or(d)
 deep-query-paths(pattern, b): b deep-query-fold(pattern) map(first)
 
 ##
-## Deep transform — recursive rewrite of nested structures
+## Deep Fold and Transform
 ##
 
 ` { doc: "`deep-transform(rule, data)` - recursively transform a nested structure. At each node, call `rule(node)`. If it returns non-null, use that as the replacement (stop recursing into that node). If it returns null, recurse into children (block values and list elements)."
@@ -555,7 +638,7 @@ deep-transform(rule, data): {
 }.(if(attempt ✓, attempt, recurse))
 
 ##
-## Structural matching
+## Structural Matching
 ##
 
 ` "`any?` - predicate that matches any value. For use in match? patterns."
@@ -563,7 +646,7 @@ any?: const(true)
 
 ` { doc: "`match?(pattern, target)` - structural predicate. Returns true if `target` conforms to `pattern`. Pattern values are interpreted by type: blocks and lists recurse as sub-patterns, functions are applied as predicates, literals are exact equality checks. Open matching: extra keys in target are ignored."
     type: s"any → any → bool" }
-match?(pat, target): {
+match?(pattern, target): {
   mv?(p, actual):
     if(p block?, mb?(p, actual),
     if(p list?,  ml?(p, actual),
@@ -579,22 +662,22 @@ match?(pat, target): {
   ml?(p, t):
     if(t list?, ((t count) = (p count)) ∧ (zip-with(mv?, p, t) all-true?), false)
 
-}.(mv?(pat, target))
+}.(mv?(pattern, target))
 
 ##
-## Boolean
+## Boolean Logic
 ##
 
 ` { doc: "`not(b)` - toggle boolean."
     type: s"bool → bool" }
 not: __NOT
 
-` { doc: "`!x` - not x, toggle boolean."
+` { doc: "`!b` - not `b`, toggle boolean."
     type: s"bool → bool"
     precedence: :bool-unary }
 (! b): b not
 
-` { doc: "`¬x` - not x, toggle boolean."
+` { doc: "`¬b` - not `b`, toggle boolean."
     type: s"bool → bool"
     precedence: :bool-unary }
 (¬ b): b not
@@ -610,7 +693,7 @@ not: __NOT
     type: s"bool → bool → bool" }
 and: __AND
 
-` { doc: "`l ∧ r` - true if and only if `l` and `r`"
+` { doc: "`l ∧ r` - true if and only if `l` and `r` are true"
     type: s"bool → bool → bool"
     export: :suppress
     associates: :left
@@ -621,14 +704,14 @@ and: __AND
     type: s"bool → bool → bool" }
 or: __OR
 
-` { doc: "`l || r` - true if and only if `l` or `r`"
+` { doc: "`l || r` - true if and only if `l` or `r` is true"
     type: s"bool → bool → bool"
     export: :suppress
     associates: :left
     precedence: :bool-sum }
 (l || r): __OR(l, r)
 
-` { doc: "`l ∨ r` - true if and only if `l` or `r`"
+` { doc: "`l ∨ r` - true if and only if `l` or `r` is true"
     type: s"bool → bool → bool"
     export: :suppress
     associates: :left
@@ -636,10 +719,12 @@ or: __OR
 (l ∨ r): l || r
 
 ##
-## Polymorphic equality, NB. while rendering disregards lambdas,
-## equality does not, so values that appear equal may differ in the
-## presence of lambdas.
+## Equality and Comparison
 ##
+#
+# NB. while rendering disregards lambdas, equality does not, so values that
+# appear equal may differ in the presence of lambdas.
+#
 
 ` { doc: "`l = r` - `true` if and only if value `l` equals value `r`. Sets and dicts are equal when their contents are; two blocks must also have their keys in the same order."
     type: s"any → any → bool"
@@ -663,7 +748,7 @@ or: __OR
 (l ≠ r): l != r
 
 ##
-## Arithmetic
+## Arithmetic Operators
 ##
 
 ` { doc: "`l + r` - adds `l` and `r`. For numbers, both must be numeric. For arrays, performs element-wise addition; one operand may be a scalar."
@@ -727,6 +812,10 @@ or: __OR
     precedence: :eq }
 (l ∤ r): not(l ∣ r)
 
+##
+## Equality and Comparison
+##
+
 ` { doc: "`l < r` - `true` if `l` is less than `r`. Works on numbers, strings, symbols, and datetimes."
     type: s"number → number → bool | string → string → bool | symbol → symbol → bool | datetime → datetime → bool"
     export: :suppress
@@ -768,6 +857,10 @@ or: __OR
     associates: :left
     precedence: :cmp }
 (l ≥ r): l >= r
+
+##
+## Numeric Functions
+##
 
 ` { doc: "`inc(x)` - increment number `x` by 1."
     type: s"number → number" }
@@ -904,7 +997,7 @@ crt(congruences): {
 gcd(a, b): __require-int("gcd argument", a, __require-int("gcd argument", b, __gcd(abs(a), abs(b))))
 
 ` { doc: "`__gcd(a, b)` - internal: Euclid's algorithm on non-negative integers."
-    export: :suppress }
+    export: :internal }
 __gcd(a, b): (b = 0) then(a, __gcd(b, a % b))
 
 ` { doc: "`lcm(a, b)` - least common multiple of integers `a` and `b`, always non-negative: `lcm(0, _)` and `lcm(_, 0)` are 0. A non-integer argument is an error."
@@ -912,10 +1005,14 @@ __gcd(a, b): (b = 0) then(a, __gcd(b, a % b))
 lcm(a, b): __require-int("lcm argument", a, __require-int("lcm argument", b, __lcm(a, b)))
 
 ` { doc: "`__lcm(a, b)` - internal: `lcm` of integers, without the integer checks."
-    export: :suppress }
+    export: :internal }
 __lcm(a, b): ((a = 0) ∨ (b = 0)) then(0, div(abs(a), __gcd(abs(a), abs(b))) * abs(b))
 
 # --- Bitwise operators ---
+
+##
+## Bitwise Operators
+##
 
 ` { doc: "`l & r` - bitwise AND of integers `l` and `r`."
     type: s"number → number → number"
@@ -958,6 +1055,10 @@ __lcm(a, b): ((a = 0) ∨ (b = 0)) then(0, div(abs(a), __gcd(abs(a), abs(b))) * 
     precedence: :shift }
 (n ≫ k): __SHR(n, k)
 
+##
+## Bit Functions
+##
+
 ` { export: :suppress
     doc: "Bitwise utility functions for integer bit manipulation." }
 bit: {
@@ -997,6 +1098,10 @@ bit: {
       type: s"number → number" }
   clz(n): __CLZ(n)
 }
+
+##
+## Numeric Functions
+##
 
 ` { doc: "`sum(l)` - sum a list of numbers."
     type: s"[number] → number" }
@@ -1053,46 +1158,49 @@ min-map(f, l): l map(f) min-of
 min-of-or(d, l): l nil? then(d, min-of(l))
 
 ##
-## Process parallelism (advisory) — HIGHLY EXPERIMENTAL
+## Parallel Combinators
 ##
-## Semantics may change without notice. macOS/Linux only: the mechanism is a
-## POSIX fork, so it is unavailable on Windows (there it degrades silently to
-## the same sequential fallback described below - see
-## docs/guide/parallelism.md).
-##
-## Each combinator is semantically identical to its sequential form - a pure
-## performance advisory. par-map evaluates a pure f over independent elements
-## in parallel worker processes (Unix copy-on-write fork) and reassembles the
-## results in index order. par-* is an explicit caller opt-in: writing it
-## already says "fork this", so the runtime no longer second-guesses that
-## decision with a predicted-benefit size gate - it forks whenever there are
-## at least two elements and the platform allows. It still falls back
-## transparently to a sequential map on a single core, on a non-Unix
-## platform, or if the fork mechanism itself fails for any reason. The fixed
-## per-call cost of the fork mechanism is small (measured ~2-3ms on macOS
-## ARM64 - see docs/guide/parallelism.md), so callers, not a runtime
-## heuristic, are best placed to judge whether a cheap tiny list is worth
-## forking. f must be pure and return serialisable data (numbers, strings,
-## symbols, booleans, null, lists, blocks); a non-serialisable result is a
-## boundary error.
+#
+# Advisory, and HIGHLY EXPERIMENTAL.
+#
+# Semantics may change without notice. macOS/Linux only: the mechanism is a
+# POSIX fork, so it is unavailable on Windows (there it degrades silently to
+# the same sequential fallback described below - see
+# docs/guide/parallelism.md).
+#
+# Each combinator is semantically identical to its sequential form - a pure
+# performance advisory. par-map evaluates a pure f over independent elements
+# in parallel worker processes (Unix copy-on-write fork) and reassembles the
+# results in index order. par-* is an explicit caller opt-in: writing it
+# already says "fork this", so the runtime no longer second-guesses that
+# decision with a predicted-benefit size gate - it forks whenever there are
+# at least two elements and the platform allows. It still falls back
+# transparently to a sequential map on a single core, on a non-Unix
+# platform, or if the fork mechanism itself fails for any reason. The fixed
+# per-call cost of the fork mechanism is small (measured ~2-3ms on macOS
+# ARM64 - see docs/guide/parallelism.md), so callers, not a runtime
+# heuristic, are best placed to judge whether a cheap tiny list is worth
+# forking. f must be pure and return serialisable data (numbers, strings,
+# symbols, booleans, null, lists, blocks); a non-serialisable result is a
+# boundary error.
 
-## The par-* combinators are strict in the SPINE of xs. __PARMAP's own STG
-## wrapper (src/eval/stg/parallel/intrinic.rs) forces that spine, via the
-## compile-time `force`/`Case` DSL woven into the wrapper lambda (a `SeqSpine`
-## global, src/eval/stg/force.rs) rather than by forcing each cell at runtime
-## from inside the intrinsic. That distinction is load-bearing for single-pass
-## sources: `force`/`Case` compiles into the same Update-continuation
-## machinery ordinary lazy variable forcing uses everywhere, so it memoises
-## the ORIGINAL binding — a streaming import forced this way is genuinely
-## consumed, once, for every later reader. A runtime `IntrinsicMachine::force`
-## call from inside the intrinsic body does not: it runs a throwaway
-## sub-evaluation with no Update wired back to the caller's binding, so
-## forcing a producer that way would leave it looking untouched to anyone
-## else holding the same reference — re-advancing an already-consumed
-## producer on the next read. This used to be done here, in the prelude, via
-## a `force-spine(xs): if((xs count) >= 0, xs, xs)` helper exploiting `count`'s
-## strictness in ordinary (non-wrapper) compiled code; the mechanism is the
-## same, only where it is woven in moved into the wrapper itself.
+# The par-* combinators are strict in the SPINE of xs. __PARMAP's own STG
+# wrapper (src/eval/stg/parallel/intrinic.rs) forces that spine, via the
+# compile-time `force`/`Case` DSL woven into the wrapper lambda (a `SeqSpine`
+# global, src/eval/stg/force.rs) rather than by forcing each cell at runtime
+# from inside the intrinsic. That distinction is load-bearing for single-pass
+# sources: `force`/`Case` compiles into the same Update-continuation
+# machinery ordinary lazy variable forcing uses everywhere, so it memoises
+# the ORIGINAL binding — a streaming import forced this way is genuinely
+# consumed, once, for every later reader. A runtime `IntrinsicMachine::force`
+# call from inside the intrinsic body does not: it runs a throwaway
+# sub-evaluation with no Update wired back to the caller's binding, so
+# forcing a producer that way would leave it looking untouched to anyone
+# else holding the same reference — re-advancing an already-consumed
+# producer on the next read. This used to be done here, in the prelude, via
+# a `force-spine(xs): if((xs count) >= 0, xs, xs)` helper exploiting `count`'s
+# strictness in ordinary (non-wrapper) compiled code; the mechanism is the
+# same, only where it is woven in moved into the wrapper itself.
 
 ` { doc: "EXPERIMENTAL (macOS/Linux only, semantics may change without notice). `par-map(f, xs)` - parallel map, order-preserving. Same value as `xs map(f)` but STRICT: it forces the spine of `xs` and every result, so it is unusable on an infinite or partially-consumed list and raises an error that `map` would have left unevaluated. `f` must be pure and return serialisable data."
     type: s"(a → b) → [a] → [b]" }
@@ -1111,7 +1219,7 @@ par-min(f, xs): __PARMAP(:par-min, f, xs) min-of
 par-concat(f, xs): __PARMAP(:par-concat, f, xs) concat
 
 ##
-## Text and regexes
+## Character Constants
 ##
 ` { doc:"We don't support the usual string escapes so these make it a little more convenient to use interpolation instead."
     export: :suppress }
@@ -1139,7 +1247,7 @@ ch: {
 # and stays in it gets a new line, and any other that uses `x` and `#` is left
 # as it is.
 ` { doc: "`__regex-group(re)` - internal: `re` as a group, so that what is put before or after it applies to every alternative."
-    export: :suppress
+    export: :internal
     blame: :transparent }
 __regex-group(re): {
   has?(p): __STR_CONTAINS(p, re)
@@ -1151,6 +1259,10 @@ __regex-group(re): {
                verbose? => group(c"\n)"),
                re]
 }.result
+
+##
+## String Processing
+##
 
 ` "String processing functions"
 str: {
@@ -1336,7 +1448,7 @@ parse-as(fmt, str): __PARSE_STRING(fmt, str)
     type: s"a → a" }
 identity(v): v
 
-` { doc: "`const(k)` - return single arg function that always returns `k`."
+` { doc: "`const(k, _)` - return `k` whatever the other argument is, so `const(k)` is a function that always returns `k`."
     type: s"b → a → b" }
 const(k, _): k
 
@@ -1361,7 +1473,7 @@ compose(f, g, x): x g f
     precedence: 88 }
 (f ; g): compose(g, f)
 
-` { doc: "(l @ r) - function application operator, for reversing catentation args and eliding parentheses"
+` { doc: "(l @ r) - function application operator, for reversing catenation args and eliding parentheses"
     type: s"(a → b) → a → b"
     export: :suppress
     associates: :left
@@ -1372,7 +1484,7 @@ compose(f, g, x): x g f
     type: s"any → [any] → any" }
 apply(f, xs): foldl(_0(_1), f, xs)
 
-` { doc: "`flip(f)` - flip arguments of function `f`, flip(f)(x, y) == f(y, x)."
+` { doc: "`flip(f, x, y)` - call `f` with its arguments the other way round, `f(y, x)`, so `flip(f)` is `f` with its arguments flipped."
     type: s"(a → b → c) → b → a → c" }
 flip(f, x, y): f(y, x)
 
@@ -1380,11 +1492,11 @@ flip(f, x, y): f(y, x)
     type: s"(a → bool) → a → bool" }
 complement(p?): compose(not, p?)
 
-` { doc: "`curry(f)` - turn f((x, y)) into f(x, y)."
+` { doc: "`curry(f, x, y)` - call `f` with the pair `[x, y]`, so `curry(f)` is a function of two arguments made from a function of a pair."
     type: s"((a, b) → c) → a → b → c" }
 curry(f, x, y): f([x, y])
 
-` { doc: "`uncurry(f)` - turn f(x, y) into f([x, y]). Semantically: (a → b → c) → (a, b) → c."
+` { doc: "`uncurry(f, l)` - call `f` with the two elements of the pair `l`, so `uncurry(f)` is a function of a pair made from a function of two arguments."
     type: s"(a → b → c) → (a, b) → c" }
 uncurry(f, l): f(first(l), second(l))
 
@@ -1406,14 +1518,18 @@ cond: __COND
 juxt(f, g, x): [x f, x g]
 
 #
+##
 ## Utilities
+##
 #
 ` { doc: "`fnil(f, v, x)` - return a function equivalent to f except it sees `x` instead of `null` when null is passed."
     type: s"(a → b) → a → (a | null) → b" }
 fnil(f, v, x): if(x = null, f(v), f(x))
 
 #
-## Metadata basics
+##
+## Metadata Basics
+##
 #
 
 ` { doc: "`with-meta(m, e)` - add metadata block `m` to expression `e`."
@@ -1521,35 +1637,44 @@ assert(p?, s, v): if(v p?, v, panic(s))
 # Debug tracing
 #
 
-` "Render a value for debug output: eu-syntax for blocks and lists, the debug representation for everything else."
+` { doc: "`__dbg-render(v)` - internal: `v` as debug output shows it, which is eu syntax for blocks and lists and the debug representation for everything else."
+    export: :internal }
 __dbg-render(v): if(v block?, v render-as(:eu), if(v list?, v render-as(:eu), __DBG_REPR(v)))
+
+##
+## Error and Debug Support
+##
 
 ` { doc: "`dbg(opts, v)` - print value `v` to stderr and return `v` unchanged. `opts` is a block; the only key used is `label` (string), prefixed to the output. See also `▶`." }
 dbg(opts, v): {result: __DBG(lookup-or(:label, "", opts), __dbg-render(v), v)}.result
 
-` { doc: "Debug-trace a value: print it to stderr and return it unchanged. Helper for `▶`."
-    precedence: 85 }
+` { doc: "`__dbg-val(v)` - internal: `▶` for a value, printed to stderr and returned."
+    export: :internal }
 __dbg-val(v): {result: __DBG("", __dbg-render(v), v)}.result
-` "Helper for `▶`: apply `f` to `x` and debug-trace the result."
+` { doc: "`__dbg-after(f, x)` - internal: `▶` for a function, applied to `x` with the result printed."
+    export: :internal }
 __dbg-after(f, x): ▶(f(x))
 
 ` { doc: "`▶ v` - debug-trace a value or function. On a value, prints it to stderr and returns it unchanged. On a function, returns a wrapped version that traces each output, so `▶ f` can replace `f` in a pipeline. See also `dbg`." }
 (▶ v): if(__SATURATED(v), __dbg-val(v), __dbg-after(v))
 
 #
-## List library functions, maps and folds
 #
 
 ` { doc: "`__require-int(what, n, v)` - internal: `v`, or an error naming `what` and `n` when `n` is a number that is not an integer. Written with `__IF`, not `then`, so demand analysis still derives `n` as strict for its callers."
-    export: :suppress }
+    export: :internal }
 __require-int(what, n, v): __IF((n number?) ∧ (floor(n) != n), panic("{what} {n} must be an integer"), v)
+
+##
+## Transformations
+##
 
 ` { doc: "`take(n, l)` - return initial segment of integer `n` elements from list `l`; `[]` when `n` <= 0. A non-integer `n` is an error."
     type: s"number → [a] → [a]" }
 take(n, l): __require-int("take count", n, __take(n, l))
 
 ` { doc: "`__take(n, l)` - internal: `take` without its integer check."
-    export: :suppress
+    export: :internal
     blame: :transparent }
 __take(n, l): __IF((n <= 0) ∨ (l nil?), [], cons(l head, __take(n dec, l tail)))
  
@@ -1559,7 +1684,7 @@ __take(n, l): __IF((n <= 0) ∨ (l nil?), [], cons(l head, __take(n dec, l tail)
 drop(n, l): __require-int("drop count", n, __drop(n, l))
 
 ` { doc: "`__drop(n, l)` - internal: `drop` without its integer check."
-    export: :suppress
+    export: :internal
     blame: :transparent }
 __drop(n, l): __IF((n <= 0), l, __IF(l nil?, [], __drop(n dec, l tail)))
 
@@ -1571,16 +1696,24 @@ rotate(n, l): {
   wrap: len zero? then(l, { w: __split-at(n % len, first(s)) }.(second(w) ++ first(w)))
 }.(__require-int("rotate count", n, second(s) nil? then(wrap, second(s) ++ first(s))))
 
+##
+## Splitting Lists
+##
+
 ` { doc: "`split-at(n, l)` - split list into two at `n`th item and return pair; `[[], l]` when `n` <= 0; a non-integer `n` is an error."
     type: s"number → [a] → ([a], [a])" }
 split-at(n, l): __require-int("split-at count", n, __split-at(n, l))
 
 ` { doc: "`__split-at(n, l)` - internal: `split-at` without its integer check."
-    export: :suppress
+    export: :internal
     blame: :transparent }
 __split-at(n, l): {
   aux(n, xs, prefix): if((xs nil?) ∨ (n <= 0), [prefix reverse, xs], aux(n dec, xs tail, cons(xs head, prefix)))
 }.aux(n, l, [])
+
+##
+## Transformations
+##
 
 # Each item checks that its row ends where the first one does, so that an
 # infinite list of rows, or of columns, is read only as far as the result is.
@@ -1613,6 +1746,10 @@ drop-while(p?, l): if(l nil?, [], if(l head p?, drop-while(p?, l tail), l))
     type: s"(a → bool) → [a] → [a]" }
 drop-until(p?): drop-while(p? complement)
 
+##
+## Splitting Lists
+##
+
 ` { doc: "`split-after(p?, l)` - split list where `p?` becomes false and return pair."
     type: s"(a → bool) → [a] → ([a], [a])" }
 split-after(p?, l): {
@@ -1626,6 +1763,10 @@ split-after(p?, l): {
     type: s"(a → bool) → [a] → ([a], [a])" }
 split-when(p?, l): split-after(p? complement, l)
 
+##
+## Access and Search
+##
+
 ` { doc: "`nth(n, l)` - return `n`th item (from 0) of list if it exists, otherwise error; a negative or non-integer `n` is an error."
     type: s"number → [a] → a!"
     blame: :boundary }
@@ -1635,6 +1776,10 @@ nth(n, l): {
                  out-of-range(l count),
                  if(i zero?, xs head, aux(i dec, xs tail)))
 }.(__require-int("nth index", n, if((n number?) ∧ (n < 0), panic("index {n} out of range: list indices start at 0"), aux(n, l))))
+
+##
+## Transformations
+##
 
 ` "`update-nth(n, f, l)` - apply `f` to element at index `n` in list `l`.
 An error if `n` is out of range, negative or not an integer."
@@ -1649,14 +1794,26 @@ update-first(p?, f, l): {
   go[pre, suf]: (suf nil?) then(l, pre ++ ((f(suf head)) ‖ (suf tail)))
 }.(l split-when(p?) go)
 
+##
+## Access and Search
+##
+
 ` { doc: "`l !! n` - return `n`th item of list `l` if it exists, otherwise error. For arrays, `n` must be a coordinate list (e.g. `[row, col]`) and !! delegates to `arr.get`."
     type: s"[a] → number → a | array → [number] → number"
     precedence: :exp }
 (l !! n): if(l is-array?, l arr.get(n), l nth(n))
 
+##
+## List Construction
+##
+
 ` { doc: "`repeat(i)` - return infinite list of instances of item `i`."
     type: s"a → [a]" }
 repeat(i): __CONS(i, repeat(i))
+
+##
+## Folds and Scans
+##
 
 ` { doc: "`foldl(op, i, l)` - left fold operator `op` over list `l` starting from value `i`."
     type: s"(b → a → b) → b → [a] → b"
@@ -1666,8 +1823,8 @@ foldl(op, i, l): if(l nil?, i, foldl(op, op(i, l head), l tail))
 ` { doc: "`foldl-strict(op, i, l)` - as `foldl`, but the accumulator is evaluated to weak head normal form at each step, so a long fold runs in constant stack instead of building a chain of unevaluated `op` calls (for a scalar accumulator; a list or block accumulator is forced only to its outermost constructor). Use it where `op` is strict in the accumulator, as `+` and `max` are. `op(i, x)` is evaluated even where `op` would ignore it, so an error there surfaces where `foldl` would have skipped it."
     type: s"(b → a → b) → b → [a] → b"
     blame: :transparent }
-## `seq` forces the accumulator before the recursive call, which is a tail call,
-## so the fold runs in constant stack.
+# `seq` forces the accumulator before the recursive call, which is a tail call,
+# so the fold runs in constant stack.
 foldl-strict(op, i, l): if(l nil?, i, { a: op(i, l head) }.(seq(a, foldl-strict(op, a, l tail))))
 
 ` { doc: "`reduce(op, l)` - left fold with no initial value; uses first element as seed. Panics on empty list. Strict, as `foldl-strict`: each step's result is evaluated to weak head normal form, so a long list runs in constant stack, and an error in a step surfaces even where `op` would have discarded it."
@@ -1681,17 +1838,21 @@ foldr(op, i, l): if(l nil?, i, op(l head, foldr(op, i, l tail)))
 
 ` { doc: "`scanl(op, i, l)` - left scan operator `op` over list `l` starting from value `i`. Strict: each element is evaluated to weak head normal form as its cell is reached, so a long scan runs in constant stack and an error in a step surfaces when that cell is reached."
     type: s"(b → a → b) → b → [a] → [b]" }
-## `seq` evaluates each element to WHNF as its cell is reached, then the input is
-## tested before the cell is built (as before), so the stack stays constant.
+# `seq` evaluates each element to WHNF as its cell is reached, then the input is
+# tested before the cell is built (as before), so the stack stays constant.
 scanl(op, i, l): { go(a, m): seq(a, if(m nil?, [a], cons(a, go(op(a, m head), m tail)))) }.(go(i, l))
 
 ` { doc: "`scanr(op, i, l)` - right scan operator `op` over list `l` ending with value `i`."
     type: s"(a → b → b) → b → [a] → [b]" }
 scanr(op, i, l): if(l nil?, [i], { scan: scanr(op, i, l tail) }.(cons(op(l head, scan head), scan)))
 
+##
+## List Construction
+##
+
 ` { doc: "`iterate(f, i)` - return list of `i` with subsequent repeated applications of `f` to `i`. Strict: each element is evaluated to weak head normal form as its cell is reached, so `f` is applied (and an error in it surfaces) when the cell is reached rather than when the element is used, and a long walk runs in constant stack."
     type: s"(a → a) → a → [a]" }
-## `seq` evaluates each element to WHNF as its cell is reached (see `scanl`).
+# `seq` evaluates each element to WHNF as its cell is reached (see `scanl`).
 iterate(f, i): { go(x): seq(x, cons(x, go(f(x)))) }.(go(i))
 
 ` { doc: "`tails(l)` - return list of successive tails of `l`: `[l, tail(l), tail(tail(l)), ...]`."
@@ -1700,10 +1861,10 @@ tails(l): iterate(tail, l) take-while(non-nil?)
 
 ` { doc: "`iota(n)` - return infinite list of integers from `n` upwards. `n` is left unevaluated for the first two cells, so `iota(panic) tail nil?` is `false`; from the third cell on it is evaluated as each cell is demanded, which keeps a long walk in constant stack."
     type: s"number → [number]" }
-## The first two cells leave `n` unevaluated, so `iota(panic) nil?` and
-## `iota(panic) tail nil?` stay false. The loop then evaluates its counter with
-## `seq` as each cell is demanded, so the chain of unevaluated `+ 1` thunks never exceeds one
-## step and a long walk runs in constant stack.
+# The first two cells leave `n` unevaluated, so `iota(panic) nil?` and
+# `iota(panic) tail nil?` stay false. The loop then evaluates its counter with
+# `seq` as each cell is demanded, so the chain of unevaluated `+ 1` thunks never exceeds one
+# step and a long walk runs in constant stack.
 iota(n): cons(n, cons(n + 1, { go(m): seq(m, cons(m, go(m + 1))) }.(go(n + 2))))
 
 ` { doc: "`ints-from(n)` - return infinite list of integers from `n` upwards, alias `iota` for backwards compatibility."
@@ -1716,22 +1877,26 @@ ints-from: iota
 
 ` { doc: "`range(b, e)` - return list of ints from `b` to `e` (not including `e`); `[]` when `e` <= `b`. Strict: the counter is evaluated as each cell is demanded, so a long walk (`last`, `nth`, `foldl`) runs in constant stack."
     type: s"number → number → [number]" }
-## `seq` evaluates the counter as each cell is demanded, so the chain of
-## unevaluated `+ 1` thunks never exceeds one step.
+# `seq` evaluates the counter as each cell is demanded, so the chain of
+# unevaluated `+ 1` thunks never exceeds one step.
 range(b, e): { up(n): seq(n, cons(n, up(n + 1))) }.(up(b)) __take(e - b)
+
+##
+## Access and Search
+##
 
 ` { doc: "`count(l)` - return count of items in list `l`."
     type: s"[a] → number" }
-## A direct strict accumulator loop rather than `foldl-strict` with a lambda:
-## no closure application per element and no thunk for the unused head. The
-## spine is forced cell by cell; elements are never forced (eu-2oo6x). The
-## loop is a global, not a local closure, so no frame holding `l` stays live
-## while it runs and the consumed prefix can be collected.
+# A direct strict accumulator loop rather than `foldl-strict` with a lambda:
+# no closure application per element and no thunk for the unused head. The
+# spine is forced cell by cell; elements are never forced (eu-2oo6x). The
+# loop is a global, not a local closure, so no frame holding `l` stays live
+# while it runs and the consumed prefix can be collected.
 count(l): __count-from(0, l)
 
 ` { doc: "`__count-from(a, l)` - internal: `a` plus the number of items in list `l`, counted in constant stack without forcing any element."
     type: s"number → [a] → number"
-    export: :suppress
+    export: :internal
     blame: :transparent }
 __count-from(a, l): __IF(l nil?, a, { b: a + 1 t: l tail }.(seq(b, __count-from(b, t))))
 
@@ -1743,9 +1908,17 @@ last: head ∘ reverse
     type: s"[a] → [a]" }
 butlast(l): l reverse tail reverse
 
+##
+## List Construction
+##
+
 ` { doc: "`cycle(l)` - create infinite list by cycling elements of list `l`."
     type: s"[a] → [a]" }
 cycle(l): if(l nil?, [], l ++ cycle(l))
+
+##
+## Transformations
+##
 
 ` { doc: "`map(f, l)` - map function `f` over list `l`."
     type: s"(a → b) → [a] → [b]"
@@ -1762,6 +1935,10 @@ map(f, l): if(l nil?, l, cons(l head f, l tail map(f)))
 ` { doc: "`map2(f, l1, l2)` - map function `f` over lists `l1` and `l2`, until the shorter is exhausted."
     type: s"(a → b → c) → [a] → [b] → [c]" }
 map2(f, l1, l2): if(nil?(l1) || nil?(l2), [], cons(f(l1 head, l2 head), map2(f, l1 tail, l2 tail)))
+
+##
+## Combining Lists
+##
 
 ` { doc: "`zip-with(f, l1, l2)` - map function `f` over lists `l1` and `l2`, until the shorter is exhausted."
     type: s"(a → b → c) → [a] → [b] → [c]" }
@@ -1783,6 +1960,10 @@ interleave(a, b): if(a nil?, b, cons(a head, interleave(b, a tail)))
     type: s"(a → b → c) → [a] → [b] → [c]" }
 cross(f, xs, ys): xs mapcat({x: •}.(ys map(f(x))))
 
+##
+## Transformations
+##
+
 ` { doc: "`filter(p?, l)` - return list of elements of list `l` that satisfy predicate `p?`."
     type: s"(a → bool) → [a] → [a]"
     blame: :transparent }
@@ -1790,18 +1971,18 @@ filter(p?, l): __filter-by(p?)(l)
 
 ` { doc: "`__filter-by(p?)` - internal: the loop behind `filter`, applied to the predicate only. It is built in a frame that holds `p?` but not the list, so walking the result does not keep the list's consumed prefix alive (eu-j9mbo), and it skips a rejected element with a direct tail call, so a long run of rejected elements runs in constant stack and heap (eu-fz2co)."
     type: s"(a → bool) → [a] → [a]"
-    export: :suppress
+    export: :internal
     blame: :transparent }
 __filter-by(p?): __filter-loop(p?, __keep-cell)
 
 ` { doc: "`__keep-cell(x, rest)` - internal: `cons(x, rest)`, built in a frame of its own. A cell is a closure over the frame it is built in, so a loop that built its result cells in its own frame would let a consumer holding a cell keep the loop's walked input alive. `__filter-loop` and `__uniq-loop` take it as a parameter, so it stays a call there and is never inlined into the loop (eu-fz2co)."
     type: s"a → [a] → [a]"
-    export: :suppress }
+    export: :internal }
 __keep-cell(x, rest): cons(x, rest)
 
 ` { doc: "`__filter-loop(p?, keep)` - internal: the loop behind `__filter-by`. Its frame holds `p?` and `keep` but not the list; a rejected element is skipped by a direct tail call, and a kept one is returned in a cell built by `keep` (eu-fz2co)."
     type: s"(a → bool) → (a → [a] → [a]) → [a] → [a]"
-    export: :suppress
+    export: :internal
     blame: :transparent }
 __filter-loop(p?, keep): {
   go(l): if(l nil?, [], { h: l head }.(if(h p?, keep(h, go(l tail)), go(l tail))))
@@ -1810,6 +1991,10 @@ __filter-loop(p?, keep): {
 ` { doc: "`remove(p?, l)` - return list of elements of list `l` that do not satisfy predicate `p?`."
     type: s"(a → bool) → [a] → [a]" }
 remove(p?, l): l filter(p? complement)
+
+##
+## Combining Lists
+##
 
 ` { doc: "`append(l1, l2)` - concatenate two lists `l1` and `l2`."
     type: s"[a] → [b] → [(a | b)]" }
@@ -1832,12 +2017,12 @@ concat(ls): __concat-loop(__head-cell)(ls)
 
 ` { doc: "`__head-cell(xs, rest)` - internal: `cons(xs head, rest)`, built in a frame that holds only `xs` and `rest`. `__concat-loop` takes it as a parameter, so it stays a call and is never inlined: built in the loop's own frame, which holds the rest of the outer list, a cell held by a consumer would keep alive every empty sublist the rest walks past (eu-fz2co)."
     type: s"[a] → [a] → [a]"
-    export: :suppress }
+    export: :internal }
 __head-cell(xs, rest): cons(xs head, rest)
 
 ` { doc: "`__concat-loop(cell)` - internal: the loop behind `concat`. `go(xs, ls)` returns the elements of the sublist `xs` and then of the sublists in `ls`; when `xs` is empty it moves to the next sublist by a direct tail call, so a long run of empty sublists runs in constant stack and heap. Each element is returned in a cell built by `cell` (eu-fz2co)."
     type: s"([a] → [a] → [a]) → [[a]] → [a]"
-    export: :suppress }
+    export: :internal }
 __concat-loop(cell): {
   go(xs, ls): if(xs nil?, if(ls nil?, [], go(ls head, ls tail)), cell(xs, go(xs tail, ls)))
 }.go([])
@@ -1851,9 +2036,17 @@ mapcat(f): concat ∘ map(f)
     type: s"[(a → b)] → [a] → [b]" }
 zip-apply(fs, vs): zip-with(_0(_1), fs, vs)
 
+##
+## Transformations
+##
+
 ` { doc: "`enumerate(xs)` - pair each element of `xs` with its 0-based index: `[[0, x0], [1, x1], ...]`."
     type: s"[a] → [(number, a)]" }
 enumerate(xs): zip(ℕ, xs)
+
+##
+## Access and Search
+##
 
 ` { doc: "`find(p?, xs)` - the first element of `xs` satisfying `p?`, or `null` if none does (so a `null` result is ambiguous if `null` is itself a matching element)."
     type: s"(a → bool) → [a] → (a | null)" }
@@ -1866,12 +2059,16 @@ index-of(x, xs): {
   r: enumerate(xs) filter(hit?)
 }.(r nil? then(null, r head first))
 
+##
+## Counting and Combinations
+##
+
 ` { doc: "`frequencies(xs)` - a dict mapping each distinct element of `xs` to the number of times it occurs. Elements must be valid dict keys (numbers, strings, symbols or lists of those). Runs in constant stack."
     type: s"[k] → dict(k, number)" }
 frequencies(xs): foldl-strict(__count-step, dict.empty, xs)
 
 ` { doc: "`__count-step(d, x)` - internal: add one to the count of `x` in dict `d`, evaluating the count so repeated keys build no thunk chain."
-    export: :suppress }
+    export: :internal }
 __count-step(d, x): { n: dict.get-or(x, 0, d) + 1 }.(seq(n, dict.assoc(x, n, d)))
 
 ` { doc: "`combinations(n, xs)` - all `n`-element combinations of `xs` as lists, in input order (lexicographic by position), produced lazily. `combinations(0, xs)` is `[[]]`; there are none if `n` exceeds the length of `xs` or is negative. A non-integer `n` is an error."
@@ -1879,7 +2076,7 @@ __count-step(d, x): { n: dict.get-or(x, 0, d) + 1 }.(seq(n, dict.assoc(x, n, d))
 combinations(n, xs): __require-int("combinations count", n, __combinations(n, xs))
 
 ` { doc: "`__combinations(n, xs)` - internal: `combinations` without its integer check."
-    export: :suppress }
+    export: :internal }
 __combinations(n, xs): cond[
   n < 0 => [],
   n = 0 => [[]],
@@ -1888,7 +2085,7 @@ __combinations(n, xs): cond[
 ]
 
 ` { doc: "`__fewer-than?(n, xs)` - internal: true when the positive count `n` exceeds the length of `xs`; looks at no more than `n` cells, so it is safe on an infinite list."
-    export: :suppress }
+    export: :internal }
 __fewer-than?(n, xs): __drop(n - 1, xs) nil?
 
 ` { doc: "`permutations(xs)` - all permutations of `xs` as lists, in input order (lexicographic by position), produced lazily. `permutations([])` is `[[]]`. Elements are distinguished by position, so duplicates give repeated permutations."
@@ -1898,56 +2095,68 @@ permutations(xs): {
 }.(xs nil? then([[]], mapcat(with-pick, __picks([], xs))))
 
 ` { doc: "`__picks(front, xs)` - internal: for each element of `xs`, `[element, everything else]` with `front` (the already-passed elements) kept before the rest, in order."
-    export: :suppress }
+    export: :internal }
 __picks(front, xs): xs nil? then([], cons([head(xs), front ++ tail(xs)], __picks(front ++ [head(xs)], tail(xs))))
+
+##
+## Combining Lists
+##
 
 ` { doc: "`merge-intervals(is)` - merge closed integer intervals `[lo, hi]`: sort by `lo`, then merge those that overlap or are adjacent. Sorted intervals `[lo1, hi1]` and `[lo2, hi2]` merge when `lo2 <= hi1 + 1`, so `[1, 3]` and `[3, 5]` give `[1, 5]`, `[1, 3]` and `[4, 6]` give `[1, 6]`, and `[1, 3]` and `[5, 6]` stay separate. Nested intervals are absorbed. Empty input gives `[]`. An interval list without exactly two elements, a non-number or non-integer bound, or an inverted interval (`lo > hi`), is an error naming `merge-intervals`."
     type: s"[[number]] → [[number]]" }
 merge-intervals(is): __require-int-bounds(is, __merge-sorted(is sort-by-num(first)))
 
 ` { doc: "`__require-int-bounds(is, v)` - internal: `v`, or an error naming `merge-intervals` when an interval list in `is` does not have exactly two elements, has a non-number or non-integer bound, or has `lo > hi`."
-    export: :suppress }
+    export: :internal }
 __require-int-bounds(is, v): is foldr(__check-interval, v)
 
 ` { doc: "`__check-interval(i, v)` - internal: `v`, or an error naming `merge-intervals` when the interval list `i` does not have exactly two elements, or its bounds fail `__check-pair`. Counts at most three cells of `i`, so it is safe on an infinite interval."
-    export: :suppress }
+    export: :internal }
 __check-interval(i, v): (i list?) then(__check-length(i take(3) count, i, v), __check-pair(i, v))
 
 ` { doc: "`__check-length(n, i, v)` - internal: `__check-pair(i, v)` when `n`, the length of the interval `i` capped at 3, is 2, else an error naming `merge-intervals`."
-    export: :suppress }
+    export: :internal }
 __check-length(n, i, v): (n = 2) then(__check-pair(i, v), __wrong-length(__interval-length-text(n)))
 
 ` { doc: "`__wrong-length(len)` - internal: the error naming `merge-intervals` for an interval of length `len`, given as text."
-    export: :suppress }
+    export: :internal }
 __wrong-length(len): panic("merge-intervals interval of length {len} must be a pair [lo, hi]")
 
 ` { doc: "`__interval-length-text(n)` - internal: `n` as text for a wrong-length interval error, where `n` is a length capped at 3, so 3 reads `3 or more`."
-    export: :suppress }
+    export: :internal }
 __interval-length-text(n): (n < 3) then(str.of(n), "3 or more")
 
 ` { doc: "`__check-pair([lo, hi], v)` - internal: `v`, or an error naming `merge-intervals` when `lo` or `hi` is not an integer, or `lo > hi`."
-    export: :suppress }
+    export: :internal }
 __check-pair([lo, hi], v): __check-bound(lo, __check-bound(hi, (lo > hi) then(panic("merge-intervals interval [{lo}, {hi}] is inverted: lo must not exceed hi"), v)))
 
 ` { doc: "`__check-bound(b, v)` - internal: `v`, or an error naming `merge-intervals` when `b` is not an integer."
-    export: :suppress }
+    export: :internal }
 __check-bound(b, v): (b number?) then(__require-int("merge-intervals bound", b, v), panic("merge-intervals bound must be a number"))
 
 ` { doc: "`__merge-sorted(s)` - internal: merge the intervals `s`, already sorted by `lo`."
-    export: :suppress }
+    export: :internal }
 __merge-sorted(s): s nil? then([], __merge-from(head(s), tail(s)))
 
 ` { doc: "`__merge-from(cur, rest)` - internal: merge the sorted intervals `rest` into the running interval `cur`; an interval whose `lo` is at most one past the running `hi` joins it."
-    export: :suppress }
+    export: :internal }
 __merge-from([lo, hi], rest): rest nil? then([[lo, hi]], __merge-step(lo, hi, head(rest), tail(rest)))
 
 ` { doc: "`__merge-step(lo, hi, next, rest)` - internal: join `next` to the running interval `[lo, hi]` when its `lo` is at most `hi + 1`, else emit `[lo, hi]`."
-    export: :suppress }
+    export: :internal }
 __merge-step(lo, hi, [nlo, nhi], rest): (nlo <= (hi + 1)) then(__merge-from([lo, max(hi, nhi)], rest), cons([lo, hi], __merge-from([nlo, nhi], rest)))
+
+##
+## Transformations
+##
 
 ` { doc: "`reverse(l)` - reverse list `l`."
     type: s"[a] → [a]" }
 reverse(l): foldl(cons flip, [], l)
+
+##
+## Predicates
+##
 
 ` { doc: "`all-true?(l)` - true if and only if all items in list `l` are true. Stops at the first false item, so it can answer for an infinite list; tail-recursive, so a long list runs in constant stack."
     type: s"[bool] → bool" }
@@ -1964,6 +2173,10 @@ any-true?(l): if(l nil?, false, if(l head, true, any-true?(l tail)))
 ` { doc: "`any(p?, l)` - true if and only if any items in list `l` satisfy predicate `p?`. Stops at the first item that satisfies `p?`, and runs in constant stack."
     type: s"(a → bool) → [a] → bool" }
 any(p?, l): l map(p?) any-true?
+
+##
+## Splitting Lists
+##
 
 ` { doc: "`window(n, step, l)` - list of lists of sliding windows over list `l` of size `n` and offset `step`; a size or step that is not a positive integer is an error."
     type: s"number → number → [a] → [[a]]"
@@ -1991,6 +2204,10 @@ window-all(n, step, l): {
     type: s"number → [a] → [[a]]" }
 partition-all(n): window-all(n, n)
 
+##
+## Transformations
+##
+
 ` { doc: "`over-sliding-pairs(f, l)` - apply binary fn `f` to each overlapping pair in `l` to form new list."
     type: s"(a → a → b) → [a] → [b]" }
 over-sliding-pairs(f, l):
@@ -2001,11 +2218,19 @@ over-sliding-pairs(f, l):
     type: s"[number] → [number]" }
 differences: over-sliding-pairs(_1 - _0)
 
+##
+## Splitting Lists
+##
+
 ` { doc: "`discriminate(pred, xs)` - return pair of `xs` for which `pred(_)` is true and `xs` for which `pred(_)` is false."
     type: s"(a → bool) → [a] → ([a], [a])" }
 discriminate(pred, xs): {
   acc(a, e): a if(e pred, bimap(cons(e), identity), bimap(identity, cons(e)))
 }.(xs foldl(acc, [[], []]) bimap(reverse, reverse))
+
+##
+## Sorting
+##
 
 ` { doc: "`group-by(k, xs)` - group xs by key function returning block of key to subgroups, maintains order. A key that is a string becomes the symbol with its text."
     type: s"(a → any) → [a] → block([a])" }
@@ -2013,12 +2238,16 @@ group-by(k, xs): {
   acc(a, e): a _block.update-or-any(e._k, cons(e._v), [e._v])
 }.(xs map({ _k: _block.as-key(k(•0)), _v: •0 }) foldl(acc, {}) map-values(reverse))
 
+##
+## Splitting Lists
+##
+
 ` "`group-consecutive-by(f, xs)` - group consecutive elements where `f` returns equal values into sublists. Lazy: a group is produced without comparing its first element with the next, and each group's remaining elements are found as they are needed."
 group-consecutive-by(f, xs): __group-consecutive-by(f)(xs)
 
 ` { doc: "`__group-consecutive-by(f)` - internal: the loop behind `group-consecutive-by`, applied to the key function only, so its frame holds `f` but not the list. Each group is its first element followed, lazily, by the run after it with the same key; the next group starts where `skip` leaves that run, by a direct tail call, so a long run takes constant stack, and counting the groups takes constant heap (eu-fz2co). Unlike `filter` and `uniq`, the cell needs no frame of its own: the group it holds references the start of its run in any case."
     type: s"(a → any) → [a] → [[a]]"
-    export: :suppress }
+    export: :internal }
 __group-consecutive-by(f): {
   run(k, zs): if(zs nil?, [], if(f(zs head) = k, cons(zs head, run(k, zs tail)), []))
   skip(k, zs): if(zs nil?, [], if(f(zs head) = k, skip(k, zs tail), go(zs)))
@@ -2028,18 +2257,22 @@ __group-consecutive-by(f): {
 ` "`group-consecutive(xs)` - group consecutive equal elements into sublists."
 group-consecutive: group-consecutive-by(identity)
 
+##
+## Transformations
+##
+
 ` { doc: "`uniq(xs)` - remove consecutive duplicates from a list. Lazy: an element is produced without comparing it with the next."
     type: s"[a] → [a]" }
 uniq(xs): __uniq-by(identity)(xs)
 
 ` { doc: "`__uniq-by(f)` - internal: the loop behind `uniq`, applied to the key function only, so its frame holds `f` but not the list. Each kept element is followed, lazily, by `skip`, which passes over the run with the same key by a direct tail call, so a long run takes constant stack and heap (eu-fz2co)."
     type: s"(a → any) → [a] → [a]"
-    export: :suppress }
+    export: :internal }
 __uniq-by(f): __uniq-loop(f, __keep-cell)
 
 ` { doc: "`__uniq-loop(f, keep)` - internal: the loop behind `__uniq-by`. Its frame holds `f` and `keep` but not the list; each kept element is returned in a cell built by `keep`, followed lazily by `skip`, which passes over the run with the same key by a direct tail call (eu-fz2co)."
     type: s"(a → any) → (a → [a] → [a]) → [a] → [a]"
-    export: :suppress }
+    export: :internal }
 __uniq-loop(f, keep): {
   skip(k, zs): if(zs nil?, [], if(f(zs head) = k, skip(k, zs tail), go(zs)))
   go(ys): ys nil? then([], { x: ys head }.(keep(x, skip(f(x), ys tail))))
@@ -2061,6 +2294,10 @@ nub-by(key, xs): {
   ]))
 }.(((xs count) < 2) then(xs, aux(xs, ∅, [], [])))
 
+##
+## Splitting Lists
+##
+
 ` "`split-on(pred, xs)` - split list `xs` into sublists, breaking on
 elements that satisfy `pred`. Matching elements are discarded."
 split-on(pred, xs): {
@@ -2076,7 +2313,7 @@ split-on(pred, xs): {
 # (internal/reports/2026-12-26-inputs-out-of-proportion.md).
 ` { doc: "`__merge(lt, l, r)` - internal: merge the sorted lists `l` and `r`, taking from `l` first where neither head is less."
     type: s"(a → a → bool) → [a] → [a] → [a]"
-    export: :suppress }
+    export: :internal }
 __merge(lt, l, r): if(l nil?, r, if(r nil?, l,
   if(lt(r head, l head),
      cons(r head, __merge(lt, l, r tail)),
@@ -2084,19 +2321,23 @@ __merge(lt, l, r): if(l nil?, r, if(r nil?, l,
 
 ` { doc: "`__merge-pairs(lt, ls)` - internal: merge the sorted lists in `ls` two by two, halving their number."
     type: s"(a → a → bool) → [[a]] → [[a]]"
-    export: :suppress }
+    export: :internal }
 __merge-pairs(lt, ls): if(ls nil?, ls, if(ls tail nil?, ls,
   cons(__merge(lt, ls head, ls tail head), __merge-pairs(lt, ls tail tail))))
 
 ` { doc: "`__merge-all(lt, ls)` - internal: merge the sorted lists in `ls`, of which there is at least one, into one."
     type: s"(a → a → bool) → [[a]] → [a]"
-    export: :suppress }
+    export: :internal }
 __merge-all(lt, ls): if(ls tail nil?, ls head, __merge-all(lt, __merge-pairs(lt, ls)))
 
 ` { doc: "`__singleton(x)` - internal: the list of `x` alone."
     type: s"a → [a]"
-    export: :suppress }
+    export: :internal }
 __singleton(x): [x]
+
+##
+## Sorting
+##
 
 ` { doc: "`qsort(lt, xs)` - sort `xs` using 'less-than' function `lt`. Elements that compare equal keep their order."
     type: s"(a → a → bool) → [a] → [a]" }
@@ -2105,6 +2346,10 @@ qsort(lt, xs): if(xs nil?, xs, __merge-all(lt, xs map(__singleton)))
 ` { doc: "`sort-nums(xs)` - sort list of numbers ascending (Rust-level intrinsic)."
     type: s"[number] → [number]" }
 sort-nums: '__SORT_NUM_LIST'
+
+##
+## Folds and Scans
+##
 
 ` "`running-max(nums)` - running maximum over a number list.
 `[3, 1, 4, 1]` → `[3, 3, 4, 4]`. (Rust-level intrinsic)."
@@ -2117,6 +2362,10 @@ running-min: '__RUNNING_MIN'
 ` "`running-sum(nums)` - cumulative sum over a number list.
 `[3, 1, 4, 1]` → `[3, 4, 8, 9]`. (Rust-level intrinsic)."
 running-sum: '__RUNNING_SUM'
+
+##
+## Sorting
+##
 
 ` { doc: "`sort-strs(xs)` - sort list of strings or symbols ascending."
     type: s"[string] → [string]" }
@@ -2145,7 +2394,9 @@ sort-by-str(key-fn): sort-by(key-fn, <)
 sort-by-zdt(key-fn): sort-by(key-fn, <)
 
 #
-## Block library functions
+##
+## Block Utilities
+##
 #
 
 ` { doc: "`merge-all(bs)` - merge all blocks in list `bs` together, later overriding earlier."
@@ -2260,7 +2511,7 @@ dissoc(ks, b):
   b filter-items(by-key(∉ set.from-list(ks))) block
 
 ` { doc: "Internal namespace holding the helpers of `alter-value`, `update-value` and friends."
-    export: :suppress }
+    export: :internal }
 _block: {
   ` { doc: "Default passed to `lookup-or` to test for a key's presence without a pass over the block."
       export: :suppress }
@@ -2318,7 +2569,9 @@ _block: {
   }.final-block
 }
 
-## By property alteration of blocks
+##
+## Block Alteration
+##
 
 ` { doc: "`alter-value(k, v, b)` - alter `b.k` to value `v`, leaving `b` unchanged if it has no key `k`. Rebuilds every field without evaluating the old value; `b`'s metadata is dropped. A string `k` is taken as the symbol with its text."
     type: s"symbol → any → {..} → {..}" }
@@ -2373,6 +2626,10 @@ deep-merge-at(ks, v, b): if(ks nil?,
 
 
 
+##
+## Date and Time Functions
+##
+
 ` { export: :suppress
     doc: "Function for working with a human view of time." }
 cal: {
@@ -2411,7 +2668,7 @@ cal: {
 
 
 ##
-## Sets
+## Set Operations
 ##
 
 ` { export: :suppress
@@ -2482,15 +2739,15 @@ set: {
       type: s"any → any → bool" }
   subset?(b, a): ((a size) > (b size)) then(false, (diff(b, a) size) = 0)
 
-  ` :suppress
+  ` { doc: "`set.sample-raw(floats, s)` - `set.sample` with its random numbers given: one from 0 up to 1 in `floats` for each element." export: :suppress }
   sample-raw: '__SET.SAMPLE'
 
-  ` { doc: "`set.sample(n, s)` - random monad action: pick `n` random elements from set `s`. Returns value/rest block; a negative `n` samples nothing; a non-integer `n` is an error."
+  ` { doc: "`set.sample(n, s, stream)` - random monad action: pick `n` random elements from set `s`. Returns value/rest block; a negative `n` samples nothing; a non-integer `n` is an error."
       type: s"number → any → any → {..}" }
-  sample(k, s, stream): __require-int("set.sample count", k, {
-    floats: (stream random.as-list) __take(k)
+  sample(n, s, stream): __require-int("set.sample count", n, {
+    floats: (stream random.as-list) __take(n)
     value: s sample-raw(floats)
-    rest: stream-advance(k, stream)
+    rest: stream-advance(n, stream)
   })
 }
 
@@ -2540,7 +2797,7 @@ set: {
 
 
 ##
-## Dicts (persistent ordered dictionaries)
+## Dict Operations
 ##
 
 ` { export: :suppress
@@ -2655,7 +2912,7 @@ dict: {
 
 
 ##
-## Vecs (O(1) indexed access)
+## Vecs
 ##
 
 ` { export: :suppress
@@ -2682,10 +2939,10 @@ vec: {
       type: s"number → number → vec → vec" }
   slice: '__VEC.SLICE'
 
-  ` :suppress
+  ` { doc: "`vec.sample-raw(floats, v)` - `vec.sample` with its random numbers given: one from 0 up to 1 in `floats` for each element." export: :suppress }
   sample-raw: '__VEC.SAMPLE'
 
-  ` { doc: "`vec.sample(n, v)` - random monad action: pick `n` random elements from vec `v` without replacement; a negative `n` samples nothing; a non-integer `n` is an error."
+  ` { doc: "`vec.sample(n, v, stream)` - random monad action: pick `n` random elements from vec `v` without replacement; a negative `n` samples nothing; a non-integer `n` is an error."
       type: s"number → vec → any → {..}" }
   sample(n, v, stream): __require-int("vec.sample count", n, {
     floats: (stream random.as-list) __take(n)
@@ -2693,10 +2950,10 @@ vec: {
     rest: stream-advance(n, stream)
   })
 
-  ` :suppress
+  ` { doc: "`vec.shuffle-raw(floats, v)` - `vec.shuffle` with its random numbers given: one from 0 up to 1 in `floats` for each element but one." export: :suppress }
   shuffle-raw: '__VEC.SHUFFLE'
 
-  ` { doc: "`vec.shuffle(v)` - random monad action: return vec `v` in random order."
+  ` { doc: "`vec.shuffle(v, stream)` - random monad action: return vec `v` in random order."
       type: s"vec → any → {..}" }
   shuffle(v, stream): {
     needed: (v vec.len) - 1
@@ -2713,7 +2970,7 @@ vec: {
 
 
 ##
-## N-dimensional arrays (tensors)
+## N-dimensional Arrays
 ##
 
 ` { export: :suppress
@@ -2786,7 +3043,7 @@ arr: {
       type: s"[number] → array → array" }
   reshape: '__ARRAY.RESHAPE'
 
-  ` :suppress
+  ` { doc: "`arr.slice-raw(a, axis, idx)` - `arr.slice` with the array first." export: :suppress }
   slice-raw: '__ARRAY.SLICE'
 
   ` { doc: "`arr.slice(axis, idx, a)` - take a slice along `axis` at `idx`, reducing rank by 1. Pipeline: `a arr.slice(axis, idx)`."
@@ -2904,7 +3161,7 @@ is-array?(x): x arr.array?
 
 
 ##
-## Linear algebra
+## Linear Algebra Functions
 ##
 
 ` { export: :suppress
@@ -2941,11 +3198,11 @@ linalg: {
 }
 
 ` { doc: "`__linalg-rref(fname, tol, a)` - internal: Gauss-Jordan elimination of matrix `a` with absolute tolerance `tol`, giving the block with keys `rref`, `pivots` and `rank` that `linalg.rref-tol` documents; `fname` names the prelude function in errors."
-    export: :suppress }
+    export: :internal }
 __linalg-rref(fname, tol, a): __linalg-eliminate(fname, tol, a arr.dim(1), tol, a)
 
 ` { doc: "`__linalg-eliminate(fname, tol, split, tol-rest, a)` - internal: as `__linalg-rref`, but a column of `a` from index `split` on has a pivot only where an entry exceeds `tol-rest` instead of `tol`."
-    export: :suppress }
+    export: :internal }
 __linalg-eliminate(fname, tol, split, tol-rest, a): {
   rows: a arr.dim(0)
   cols: a arr.dim(1)
@@ -2984,26 +3241,26 @@ __linalg-eliminate(fname, tol, split, tol-rest, a): {
 }.(__linalg-check-matrix(fname, a, go(0, 0, a, arr.fill([rows], 1), [], [])))
 
 ` { doc: "`__linalg-reduce(fname, a)` - internal: `__linalg-rref` of matrix `a` with the default tolerance, 0.000000001 times its largest magnitude; `fname` names the prelude function in errors."
-    export: :suppress }
+    export: :internal }
 __linalg-reduce(fname, a): __linalg-rref(fname, __linalg-default-tol(fname, a), a)
 
 ` { doc: "`__linalg-default-tol(fname, a)` - internal: the default tolerance for matrix `a`, 0.000000001 times its largest magnitude (0 when `a` is empty or all zero); `fname` names the prelude function in errors."
-    export: :suppress }
+    export: :internal }
 __linalg-default-tol(fname, a): 0.000000001 * __linalg-max-abs(fname, a)
 
 ` { doc: "`__linalg-check-matrix(fname, a, v)` - internal: `v` when `a` is a matrix (an array of rank 2) of finite numbers, otherwise an error naming `fname`."
-    export: :suppress }
+    export: :internal }
 __linalg-check-matrix(fname, a, v): { desc: __linalg-describe(a) }.(
   ((a arr.array?) ∧ ((a arr.rank) = 2)) then(
     __linalg-finite?(a) then(v, panic("{fname} expects a matrix of finite numbers, but an entry is infinite or NaN")),
     panic("{fname} expects a matrix (an array of rank 2), but got {desc}")))
 
 ` { doc: "`__linalg-finite?(a)` - internal: true when every element of array `a` is finite: `a - a` is 0 exactly where `a` is, and NaN where it is infinite or NaN."
-    export: :suppress }
+    export: :internal }
 __linalg-finite?(a): arr.close?(0, arr.sub(a, a), arr.zeros(a arr.shape))
 
 ` { doc: "`__linalg-check-vector(fname, m, b, v)` - internal: `v` when `b` is a vector (an array of rank 1) of `m` finite numbers, otherwise an error naming `fname`."
-    export: :suppress }
+    export: :internal }
 __linalg-check-vector(fname, m, b, v): {
   len: b arr.dim(0)
   desc: __linalg-describe(b)
@@ -3014,23 +3271,23 @@ __linalg-check-vector(fname, m, b, v): {
      panic("{fname} expects a vector (an array of rank 1) for the right-hand side, but got {desc}")))
 
 ` { doc: "`__linalg-check-tol(fname, tol, v)` - internal: `v` when `tol` is a number at least 0, otherwise an error naming `fname`. An infinite `tol` cannot arise: number arithmetic that overflows is an error, and so is reading an infinite array element."
-    export: :suppress }
+    export: :internal }
 __linalg-check-tol(fname, tol, v): { got: (tol number?) then("{tol}", "a value that is not a number") }.(
   ((tol number?) ∧ (tol >= 0)) then(v, panic("{fname} expects a tolerance that is a number at least 0, but got {got}")))
 
 ` { doc: "`__linalg-describe(x)` - internal: a phrase describing `x` for an error message: its rank if it is an array."
-    export: :suppress }
+    export: :internal }
 __linalg-describe(x): { k: x arr.rank }.((x arr.array?) then("an array of rank {k}", "a value that is not an array"))
 
 ` { doc: "`__linalg-max-abs(fname, a)` - internal: the largest magnitude in matrix `a`, or 0 when `a` is empty, after checking `a` as `__linalg-check-matrix` does."
-    export: :suppress }
+    export: :internal }
 __linalg-max-abs(fname, a):
   __linalg-check-matrix(fname, a, (a arr.length zero?) then(0, a arr.abs arr.max(1) arr.max(0)))
 
 
 
 ##
-## Graph algorithms
+## Graph Functions
 ##
 
 ` { export: :suppress
@@ -3055,23 +3312,22 @@ graph: {
 }
 
 ##
-## Identity monad (let blocks)
+## Monads
 ##
+# Identity monad (let blocks)
 
 ` { doc: "Identity monad for sequential let-bindings. Use :let blocks for sequential evaluation without the self-reference gotcha."
     monad: s"a" }
 let: monad({bind(m, f): f(m), return: identity})
 
-##
-## List monad (for blocks / list comprehensions)
-##
+# List monad (for blocks / list comprehensions)
 
 ` { doc: "List monad for list comprehensions. Each binding draws from a list; subsequent bindings can depend on earlier ones. Use [x] filter(pred?) for guards."
     monad: s"[a]" }
 for: monad({bind(m, f): m mapcat(f), return(v): [v]})
 
 ##
-## Type specs
+## Structural Matching
 ##
 
 ` { doc: "`as-spec(t)` - convert type-data to a match?-compatible pattern.
@@ -3148,7 +3404,7 @@ as-spec(t):
   }.(to-spec-td(td))
 
 ##
-## Structured argument parsing
+## Command-line Arguments
 ##
 
 ` { doc: "Parse command-line argument list against a defaults block. Each key in `defaults` defines an option with its default value. Field metadata configures parsing: `short` (symbol for short flag), `doc` (description), `flag` (true for boolean toggle). Returns the `defaults` block updated with parsed values, plus an `args` key containing positional arguments as a list. Unknown options cause a runtime error. Use `--help` for auto-generated help text."

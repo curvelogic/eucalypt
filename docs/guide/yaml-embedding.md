@@ -137,7 +137,7 @@ for larger chunks of text, combined with `!eu`. Using this workaround
 you can access capabilities of eucalypt that are not yet available in
 the YAML embedding. (Although operators cannot be made available in
 YAML blocks because of the way that operator names are bound - see
-[Operator Precedence Table](../reference/operators-and-identifiers.md).)
+[Operators and Identifiers](../reference/operators-and-identifiers.md).)
 
 ```yaml,file=example.yaml
 block: !eu |

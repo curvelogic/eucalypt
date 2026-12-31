@@ -202,16 +202,17 @@ pub struct DocCliArgs {
     #[arg(long = "prelude")]
     pub prelude: bool,
 
-    /// Report documentation coverage instead of generating docs
+    /// Report documentation coverage, and fail if a doc string disagrees with
+    /// its definition; with --output-dir, fail if the pages there are stale
     #[arg(long = "check")]
     pub check_coverage: bool,
 
-    /// Output directory for multi-file categorised output (implies --prelude)
-    #[arg(long = "output-dir", value_name = "DIR")]
+    /// Directory for the pages of the prelude reference (implies --prelude)
+    #[arg(long = "output-dir", value_name = "DIR", conflicts_with = "files")]
     pub output_dir: Option<PathBuf>,
 
     /// Files to document
-    #[arg(value_name = "FILES")]
+    #[arg(value_name = "FILES", conflicts_with = "prelude")]
     pub files: Vec<String>,
 }
 

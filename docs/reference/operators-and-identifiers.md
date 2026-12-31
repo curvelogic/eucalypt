@@ -158,43 +158,9 @@ But:
 ## Operator Precedence Table
 
 Operator precedence determines how operator expressions are parsed
-when parentheses are omitted — higher numbers bind more tightly. This
-table is verified against `named_precedence` in
-`src/core/metadata.rs` and the operator declarations in
-`lib/prelude.eu`:
-
-| Prec | Name | Assoc | Operators | Description |
-|------|------|-------|-----------|-------------|
-| 95 | -- | prefix | `↑` | Head (tight prefix) |
-| 90 | lookup | left | `.` (built-in) | Property lookup |
-| 90 | lookup | left | `~` | Safe key lookup (null-propagating) |
-| 90 | call | left | (built-in) | Function call |
-| 88 | bool-unary | prefix | `!`, `¬` | Boolean negation |
-| 88 | bool-unary | postfix | `✓` | Not-null check (true if not null) |
-| 88 | -- | right/left | `∘`, `;` | Composition (right-to-left, left-to-right) |
-| 85 | exp | right | `^` | Power |
-| 85 | exp | left | `!!` (nth) | Indexing |
-| 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
-| 80 | prod | left | `∩` | Set intersection |
-| 75 | sum | left | `+`, `-` | Addition, subtraction |
-| 75 | sum | left | `∪`, `∖` | Set union, set difference (`a ∖ b` is `a` minus `b`; `∖` is U+2216, not `\`) |
-| 60 | shift | left | `≪`, `≫` | Shift left, shift right |
-| 55 | bitwise | left | `&`, `\|`, `⊕` | Bitwise AND, OR, exclusive OR |
-| 55 | -- | right | `‖` | List cons (prepend element) |
-| 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
-| 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
-| 45 | append | left | `++` | List concatenation |
-| 45 | append | left | `<<` | Deep merge |
-| 42 | map | left | `<$>` | Functor map |
-| 40 | eq | left | `=`, `!=` | Equality |
-| 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
-| 40 | eq | left | `∈`, `∉` | Set membership, non-membership |
-| 35 | bool-prod | left | `&&`, `∧` | Logical AND |
-| 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
-| 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |
-| 15 | clause | left | `=>`, `⇒` | Cond clause builder (`condition => result`) |
-| 10 | apply | left | `@` | Function application |
-| 5 | meta | left | `//`, `//<<`, `//=`, `//=>`, `//=?`, `//=?>`, `//!` | Metadata and assertions |
+when parentheses are omitted — higher numbers bind more tightly. The
+[Operator Precedence Table](prelude/operators.md) lists every operator with
+its precedence and grouping. It is generated from the prelude.
 
 **User-defined operators** default to left-associative, precedence 50.
 Set custom values via metadata:
@@ -204,5 +170,5 @@ Set custom values via metadata:
 (x +++ y): x + y
 ```
 
-See [Agent Reference §2](agent-reference.md) for the full named-level
-list and more examples.
+The [named levels](prelude/operators.md#precedence-levels), such as `:sum`,
+are on the same page.

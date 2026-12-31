@@ -49,8 +49,9 @@
 # Reference
 
 - [Language Syntax Reference](reference/syntax.md)
-- [Operator Precedence Table](reference/operators-and-identifiers.md)
+- [Operators and Identifiers](reference/operators-and-identifiers.md)
 - [Prelude Reference](reference/prelude/index.md)
+  - [Operator Precedence Table](reference/prelude/operators.md)
   - [Lists](reference/prelude/lists.md)
   - [Blocks](reference/prelude/blocks.md)
   - [Strings](reference/prelude/strings.md)

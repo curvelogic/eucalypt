@@ -4,7 +4,7 @@ use crate::common::pipe::emit_to_stderr;
 use crate::common::sourcemap::*;
 use crate::core::desugar::desugarable::Desugarable;
 use crate::core::desugar::{Content, Desugarer};
-use crate::core::expr::RcExpr;
+use crate::core::expr::{mask_internal_free_vars, RcExpr};
 use crate::core::transform::passes::{CompiledPrelude, CoreErrors, DeclaredTypes, Pass, Program};
 use crate::core::unit::TranslationUnit;
 use crate::core::verify::closed::verify_prelude_closed;
@@ -1241,7 +1241,19 @@ impl SourceLoader {
             .iter()
             .map(|i| self.translation_units.get(i).expect("merging unknown unit"));
         self.core = TranslationUnit::merge(units.cloned())?;
+        self.hide_prelude_internals();
         Ok(())
+    }
+
+    /// Keep the program from the `:internal` bindings of a compiled prelude,
+    /// as merging one from source does.
+    ///
+    /// A compiled prelude is not part of the core, so any reference to it is
+    /// still free here, and nothing of the prelude's own has been inlined.
+    fn hide_prelude_internals(&mut self) {
+        if let Some(blob) = &self.prelude_blob {
+            self.core.expr = mask_internal_free_vars(&blob.internal_names, &self.core.expr);
+        }
     }
 
     /// Keep every declaration of the `named` inputs, and of the files of the
@@ -1328,6 +1340,7 @@ impl SourceLoader {
                 .chain(epilogue_units)
                 .cloned(),
         )?;
+        self.hide_prelude_internals();
 
         Ok(())
     }

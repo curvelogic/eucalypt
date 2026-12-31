@@ -117,7 +117,12 @@ use sha2::{Digest, Sha256};
 ///   choose `DirectApp` in place of the demand signature's length.
 ///   Postcard is positional, so a v14 blob would fail to decode; the bump
 ///   makes that staleness detected.
-pub const BYTECODE_WIRE_FORMAT_VERSION: u32 = 15;
+/// - v16: `PreludeBlob::internal_names` added (the prelude's `:internal`
+///   bindings, eu-xind0.13), so that a program cannot refer to them, as it
+///   cannot when the prelude is loaded from source. Postcard is positional,
+///   so a v15 blob would fail to decode; the bump makes that staleness
+///   detected.
+pub const BYTECODE_WIRE_FORMAT_VERSION: u32 = 16;
 
 /// Path, relative to the workspace root, of the prelude source baked into the
 /// blob.

@@ -147,6 +147,8 @@ pub static IMPORT: MetadataKey = MetadataKey {
 pub static PARSE_EMBED: MetadataKey = desugar("parse-embed", BLOCKS, ValueKind::Text);
 pub static PRELUDE: MetadataKey = desugar("prelude", UNIT, ValueKind::Text);
 pub static REQUIRES: MetadataKey = desugar("requires", UNIT, ValueKind::Str);
+/// The pages of the prelude's reference documentation, for `eu doc --prelude`.
+pub static DOC_PAGES: MetadataKey = desugar("doc-pages", UNIT, ValueKind::Any);
 pub static DOC: MetadataKey = kept("doc", EVERYWHERE, ValueKind::Text);
 pub static EXPORT: MetadataKey = kept(
     "export",
@@ -172,7 +174,7 @@ pub static TEST_SHELL: MetadataKey = kept("test-shell", UNIT, ValueKind::Str);
 pub static REQUIRES_IO: MetadataKey = kept("requires-io", &[Declaration, Unit], ValueKind::Bool);
 
 /// Every metadata key that `eu` reads.
-pub static KEYS: [&MetadataKey; 28] = [
+pub static KEYS: [&MetadataKey; 29] = [
     &ASSOCIATES,
     &PRECEDENCE,
     &TARGET,
@@ -187,6 +189,7 @@ pub static KEYS: [&MetadataKey; 28] = [
     &PARSE_EMBED,
     &PRELUDE,
     &REQUIRES,
+    &DOC_PAGES,
     &DOC,
     &EXPORT,
     &TYPE,

@@ -312,28 +312,40 @@ pub(crate) const DEFAULT_PRECEDENCE: i32 = 50;
 /// The precedence of the dot in `a.b`.
 pub(crate) const LOOKUP_PRECEDENCE: i32 = 90;
 
+/// The precedence of a call, `f(x)`.
+pub(crate) const CALL_PRECEDENCE: i32 = 90;
+
+/// The precedence of catenation, `x f`.
+pub(crate) const CATENATION_PRECEDENCE: i32 = 20;
+
+/// The names that `precedence:` accepts and the precedence each stands for,
+/// from the tightest to the loosest.
+pub(crate) const PRECEDENCE_LEVELS: &[(&str, i32)] = &[
+    ("lookup", LOOKUP_PRECEDENCE),
+    ("call", CALL_PRECEDENCE),
+    ("bool-unary", 88),
+    ("exp", 85),
+    ("prod", 80),
+    ("sum", 75),
+    ("shift", 60),
+    ("bitwise", 55),
+    ("cmp", 50),
+    ("append", 45),
+    ("map", 42),
+    ("eq", 40),
+    ("bool-prod", 35),
+    ("bool-sum", 30),
+    ("cat", CATENATION_PRECEDENCE),
+    ("apply", 10),
+    ("meta", 5),
+];
+
 /// Resolve a named precedence to its precedence value
 pub(crate) fn named_precedence(name: &str) -> Option<i32> {
-    match name {
-        "lookup" => Some(LOOKUP_PRECEDENCE),
-        "call" => Some(90),
-        "bool-unary" => Some(88),
-        "exp" => Some(85),
-        "prod" => Some(80),
-        "sum" => Some(75),
-        "shift" => Some(60),
-        "bitwise" => Some(55),
-        "cmp" => Some(50),
-        "append" => Some(45),
-        "map" => Some(42),
-        "eq" => Some(40),
-        "bool-prod" => Some(35),
-        "bool-sum" => Some(30),
-        "cat" => Some(20),
-        "apply" => Some(10),
-        "meta" => Some(5),
-        _ => None,
-    }
+    PRECEDENCE_LEVELS
+        .iter()
+        .find(|(level, _)| *level == name)
+        .map(|(_, precedence)| *precedence)
 }
 
 /// Test file header metadata

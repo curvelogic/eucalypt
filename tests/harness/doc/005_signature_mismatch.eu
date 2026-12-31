@@ -1,0 +1,20 @@
+` "`renamed(a)` - the parameter has another name."
+renamed(b): b
+
+` "`short(a)` - a parameter is missing."
+short(a, b): a + b
+
+` "`old-name(x)` - the function has another name."
+moved(x): x
+
+` "`a <+> b` - the operands have other names."
+(x <+> y): x + y
+
+` { doc: "`typed(a, b)` - takes one argument." type: "number → number" }
+typed: inc
+
+` "`right(x, y)` - as defined."
+right(x, y): x + y
+
+` "`right-too(x, y, z)` - `x` and what the result takes."
+right-too(x): { f(y, z): x + y + z }.f
