@@ -582,6 +582,38 @@ fn inlay_hints_on_monadic_binding_without_pipeline() {
     );
 }
 
+#[test]
+fn inlay_hints_on_the_names_of_a_pattern_in_a_step() {
+    let mut s = LspTestSession::new();
+    s.run_pipeline(
+        "m: { :for [x, {k: y}]: [[1, { k: true }]], {z}: [{ z: 2 }] }.[x, y, z]\n\
+         ` { monad: \"[a]\" }\n\
+         ⟦{}⟧: { :monad bind: for.bind return: for.return }\n\
+         n: ⟦ [u, _]: [[1, 2]] ⟧.(u)\n",
+    );
+    let mut hints: Vec<(u32, u32, String)> = s
+        .inlay_hints()
+        .into_iter()
+        .filter_map(|h| match h.label {
+            lsp_types::InlayHintLabel::String(s) => {
+                Some((h.position.line, h.position.character, s))
+            }
+            _ => None,
+        })
+        .collect();
+    hints.sort();
+    let expected = [
+        (0, 12, ": number"),
+        (0, 19, ": bool"),
+        (0, 45, ": number"),
+        (3, 7, ": number"),
+    ];
+    assert_eq!(
+        hints,
+        expected.map(|(line, character, hint)| (line, character, hint.to_string()))
+    );
+}
+
 // ── Feature: monadic bound variable type hinting ─────────────────────────────
 
 #[test]

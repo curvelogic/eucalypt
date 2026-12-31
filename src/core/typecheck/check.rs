@@ -1077,11 +1077,17 @@ impl Checker {
             Expr::Meta(smid, inner, meta) => self.synthesise_meta(*smid, inner, meta),
 
             // ── Let ───────────────────────────────────────────────────────────
-            Expr::Let(_, scope, _) => {
+            Expr::Let(_, scope, let_type) => {
                 let outer = self.enter_let_aliases(expr);
                 self.register_sibling_aliases(&scope.pattern);
                 self.push_annotated_frame(&scope.pattern);
                 self.synthesise_bindings(&scope.pattern);
+                if matches!(
+                    let_type,
+                    LetType::DestructureBlockLet | LetType::DestructureListLet
+                ) {
+                    self.record_pattern_types(&scope.pattern);
+                }
                 let body_type = self.synthesise(&scope.body);
                 self.pop_scope();
                 self.aliases.enter(outer);
@@ -2558,6 +2564,24 @@ impl Checker {
         }
         if !params.is_empty() {
             self.lambda_params.insert(lam_smid, params);
+        }
+    }
+
+    /// Record the types of the names that a pattern binds in a lambda, each
+    /// keyed by the `Smid` of its piece of the parameter, beside those of
+    /// lambda parameters.
+    fn record_pattern_types(&mut self, pattern: &[CoreBinding<RcExpr>]) {
+        let Some(frame) = self.scope_stack.front() else {
+            return;
+        };
+        for b in pattern {
+            let Some(ty) = frame.get(&b.name).map(|scheme| &scheme.body) else {
+                continue;
+            };
+            if is_informative(ty) && !matches!(ty, Type::Var(_, _)) {
+                self.lambda_params
+                    .insert(b.expr.smid(), vec![(b.name.clone(), ty.clone())]);
+            }
         }
     }
 

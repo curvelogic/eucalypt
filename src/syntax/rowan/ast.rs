@@ -7,7 +7,7 @@ use super::{
     ParseError,
 };
 
-use rowan::{ast::AstNode, TextRange, TextSize};
+use rowan::{ast::AstNode, TextRange, TextSize, WalkEvent};
 use serde_json::Number;
 
 // Basic interface of a syntax token (as per Rowan's own AstNode)
@@ -910,14 +910,20 @@ fn classify_pattern(pattern: Element) -> DeclarationKind {
 /// In `{x: a}` the name is `a`, and `x` is only the field it is read from.
 /// `_` is for a part that is not wanted, and is no name.
 pub fn pattern_names(pattern: &SyntaxNode) -> impl Iterator<Item = NormalIdentifier> {
-    pattern
-        .descendants()
-        .filter(|node| {
-            node.parent()
-                .is_none_or(|p| p.kind() != SyntaxKind::DECL_HEAD)
-        })
-        .filter_map(|node| Name::cast(node)?.identifier()?.as_normal())
-        .filter(|name| name.value() != "_")
+    let mut walk = pattern.preorder();
+    std::iter::from_fn(move || loop {
+        let WalkEvent::Enter(node) = walk.next()? else {
+            continue;
+        };
+        // The field of `{x: a}`, or metadata on it
+        if matches!(node.kind(), SyntaxKind::DECL_HEAD | SyntaxKind::DECL_META) {
+            walk.skip_subtree();
+            continue;
+        }
+        return Some(node);
+    })
+    .filter_map(|node| Name::cast(node)?.identifier()?.as_normal())
+    .filter(|name| name.value() != "_")
 }
 
 impl DeclarationHead {
@@ -1564,6 +1570,7 @@ mod tests {
         assert_eq!(heads("` :suppress [a, _, {k: [b]}]: r"), ["a b"]);
         assert_eq!(heads("` :suppress[a, b]: r"), ["a b"]);
         assert_eq!(heads("` { doc: \"d\" }\n{x}: r"), ["x"]);
+        assert_eq!(heads("{ `foo x: y, z }: r"), ["y z"]);
     }
 
     #[test]

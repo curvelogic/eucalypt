@@ -13,6 +13,7 @@ use lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Range};
 use rowan::ast::AstNode;
 
 use super::diagnostics::LineIndex;
+use super::scope;
 use super::symbol_table::SymbolTable;
 
 /// Compute inlay hints for the given range of a document.
@@ -147,48 +148,8 @@ fn collect_monadic_binding_hints(
         None => return,
     };
 
-    // Add type hints on each binding declaration.
-    // When the pipeline has inferred an element type for the bound
-    // variable (via check_lambda), show that instead of the raw wrapper.
-    for decl in block.declarations() {
-        if let Some(head) = decl.head() {
-            let kind = head.classify_declaration();
-            let (name_token, decl_name) = match &kind {
-                DeclarationKind::Property(id) => (id.syntax().clone(), id.text().to_string()),
-                DeclarationKind::Function(id, _) => (id.syntax().clone(), id.text().to_string()),
-                _ => continue,
-            };
-            let token_range = lines.range(name_token.text_range());
-
-            // Show the inferred element type from the pipeline's
-            // lambda_params (e.g. x: number).  If the pipeline hasn't
-            // resolved the type, skip the hint entirely — showing the
-            // raw wrapper type (e.g. [a]) would be misleading.
-            let hint_type = lambda_params.and_then(|params| {
-                let line = token_range.start.line;
-                let col = token_range.start.character;
-                params
-                    .get(&(line, col, decl_name.clone()))
-                    .map(|ty| crate::core::typecheck::types::humanise(ty).to_string())
-            });
-            let hint_type = match hint_type {
-                Some(t) => t,
-                None => continue, // No resolved type — skip hint
-            };
-            hints.push(InlayHint {
-                position: token_range.end,
-                label: InlayHintLabel::String(format!(": {hint_type}")),
-                kind: Some(InlayHintKind::TYPE),
-                text_edits: None,
-                tooltip: Some(lsp_types::InlayHintTooltip::String(format!(
-                    "Monad binding — element type inferred from {monad_type}",
-                ))),
-                padding_left: Some(false),
-                padding_right: Some(true),
-                data: None,
-            });
-        }
-    }
+    let tooltip = format!("Monad binding — element type inferred from {monad_type}");
+    collect_step_hints(lines, block.declarations(), lambda_params, &tooltip, hints);
 }
 
 /// Collect inlay hints for monadic bracket block bindings showing the expected type.
@@ -224,41 +185,68 @@ fn collect_bracket_block_binding_hints(
         None => return,
     };
 
-    // Show binding type hints on each declaration inside the bracket block
-    for decl in block.declarations() {
-        if let Some(head) = decl.head() {
-            let kind = head.classify_declaration();
-            let (name_token, decl_name) = match &kind {
-                DeclarationKind::Property(id) => (id.syntax().clone(), id.text().to_string()),
-                DeclarationKind::Function(id, _) => (id.syntax().clone(), id.text().to_string()),
-                _ => continue,
-            };
-            let token_range = lines.range(name_token.text_range());
+    let tooltip = format!("Bracket pair monad binding — element type inferred from {monad_type}");
+    collect_step_hints(lines, block.declarations(), lambda_params, &tooltip, hints);
+}
 
-            let hint_type = lambda_params.and_then(|params| {
-                let line = token_range.start.line;
-                let col = token_range.start.character;
-                params
-                    .get(&(line, col, decl_name.clone()))
-                    .map(|ty| crate::core::typecheck::types::humanise(ty).to_string())
-            });
-            let hint_type = match hint_type {
-                Some(t) => t,
-                None => continue,
+/// Add a type hint to each name that the steps of a monadic block bind.
+///
+/// The types are those that the checker found for the parameters of the
+/// lambdas in the chain of binds, and for the parts that a pattern takes from
+/// one. A name with none gets no hint: the monad's own type, such as `[a]`,
+/// would be misleading.
+fn collect_step_hints(
+    lines: &LineIndex,
+    steps: impl Iterator<Item = ast::Declaration>,
+    lambda_params: Option<&HashMap<(u32, u32, String), Type>>,
+    tooltip: &str,
+    hints: &mut Vec<InlayHint>,
+) {
+    let Some(params) = lambda_params else {
+        return;
+    };
+    for kind in steps.filter_map(|step| Some(step.head()?.classify_declaration())) {
+        for name in declared_identifiers(&kind) {
+            // The checker locates a part of a pattern at the field it is read
+            // from: at `k` in `{k: x}`.
+            let field = name
+                .syntax()
+                .parent_ancestors()
+                .find_map(ast::Declaration::cast)
+                .and_then(|decl| scope::declared_name(&decl.head()?));
+            let position = lines.range(name.syntax().text_range());
+            let found = [Some(name.syntax().clone()), field]
+                .into_iter()
+                .flatten()
+                .find_map(|token| {
+                    let start = lines.range(token.text_range()).start;
+                    params.get(&(start.line, start.character, name.value().to_string()))
+                });
+            let Some(ty) = found else {
+                continue;
             };
+            let ty = crate::core::typecheck::types::humanise(ty);
             hints.push(InlayHint {
-                position: token_range.end,
-                label: InlayHintLabel::String(format!(": {hint_type}")),
+                position: position.end,
+                label: InlayHintLabel::String(format!(": {ty}")),
                 kind: Some(InlayHintKind::TYPE),
                 text_edits: None,
-                tooltip: Some(lsp_types::InlayHintTooltip::String(format!(
-                    "Bracket pair monad binding — element type inferred from {monad_type}",
-                ))),
+                tooltip: Some(lsp_types::InlayHintTooltip::String(tooltip.to_string())),
                 padding_left: Some(false),
                 padding_right: Some(true),
                 data: None,
             });
         }
+    }
+}
+
+/// The names that a declaration of this kind gives a value to, except for an
+/// operator.
+fn declared_identifiers(kind: &DeclarationKind) -> Vec<ast::NormalIdentifier> {
+    match kind {
+        DeclarationKind::Property(id) | DeclarationKind::Function(id, _) => vec![id.clone()],
+        DeclarationKind::Destructure(pattern) => ast::pattern_names(pattern.syntax()).collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -320,13 +308,7 @@ fn collect_type_hint_for_decl(
     type_env: &HashMap<String, Type>,
     hints: &mut Vec<InlayHint>,
 ) {
-    let names = match kind {
-        DeclarationKind::Property(id) | DeclarationKind::Function(id, _) => vec![id.clone()],
-        DeclarationKind::Destructure(pattern) => ast::pattern_names(pattern.syntax()).collect(),
-        _ => return,
-    };
-
-    for name in names {
+    for name in declared_identifiers(kind) {
         let Some(ty) = type_env.get(name.value()).filter(|ty| **ty != Type::Any) else {
             continue;
         };
@@ -607,6 +589,26 @@ mod tests {
             },
         };
         assert!(!ranges_overlap(&a, &c));
+    }
+
+    #[test]
+    fn each_name_of_a_pattern_has_its_type() {
+        let source = "[a, {k: b}]: r\n";
+        let root = parse_unit(source).syntax_node();
+        let env = HashMap::from([
+            ("a".to_string(), Type::Number),
+            ("b".to_string(), Type::Symbol),
+        ]);
+        let table = SymbolTable::new();
+        let hints: Vec<_> = inlay_hints(source, &root, &full_range(), &table, Some(&env), None)
+            .into_iter()
+            .map(|h| match h.label {
+                InlayHintLabel::String(label) => (h.position.character, label),
+                label => panic!("{label:?}"),
+            })
+            .collect();
+        let expected = [(2, ": number"), (8, ": symbol")];
+        assert_eq!(hints, expected.map(|(at, hint)| (at, hint.to_string())));
     }
 
     #[test]

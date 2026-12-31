@@ -391,6 +391,8 @@ impl<'smap> Desugarer<'smap> {
         imports: Vec<Input>,
     ) -> Result<Vec<RcExpr>, CoreError> {
         let outer = std::mem::take(&mut self.import_scope);
+        // A target in the file is out of reach only of a pattern in the file.
+        let values_taken_apart = std::mem::take(&mut self.values_taken_apart);
         self.open_imports.push(OpenImport {
             file: None,
             smid,
@@ -400,6 +402,7 @@ impl<'smap> Desugarer<'smap> {
         let exprs = self.translate_unit_imports(smid, imports);
         self.open_imports.pop();
         self.import_scope = outer;
+        self.values_taken_apart = values_taken_apart;
         exprs
     }
 

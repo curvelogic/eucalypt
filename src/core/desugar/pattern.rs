@@ -373,7 +373,7 @@ pub(super) fn hidden_names() -> impl Iterator<Item = String> {
 const HIDDEN_NAME_PREFIX: &str = "__d'";
 
 /// Whether `name` is one of the [`hidden_names`], and so no key of a block.
-pub(super) fn is_hidden_name(name: &str) -> bool {
+pub(crate) fn is_hidden_name(name: &str) -> bool {
     name.starts_with(HIDDEN_NAME_PREFIX)
 }
 

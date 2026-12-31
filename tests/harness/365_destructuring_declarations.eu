@@ -78,7 +78,13 @@ test-metadata: {
   t-note: [(told.x meta).note, (told.y meta).note] = ["n", "n"]
   typed: { ` { type: "(number, string)" } [n, s]: [1, "one"] }
   t-typed: typed = { n: 1, s: "one" }
-  RESULT: [t-suppress, t-note, t-typed]
+  # Metadata can hold a pattern too, on a declaration, a block or a file.
+  held: { ` { {k: [a, b]}: { k: [1, 2] } } x: 1, y: { { [c]: [3] } z: 1 } }
+  t-held: [held.x meta, held.y meta] = [{ a: 1, b: 2 }, { c: 3 }]
+  # A name in the metadata of a field is not one that the pattern declares.
+  noted: { { `foo x: y }: { x: 1 }, foo: 3 }
+  t-field-metadata: noted = { y: 1, foo: 3 }
+  RESULT: [t-suppress, t-note, t-typed, t-held, t-field-metadata]
     all-true?
     then(:PASS, :FAIL)
 }
@@ -119,9 +125,21 @@ test-every-monad: {
     then(:PASS, :FAIL)
 }
 
+` { target: :test-imports
+    doc: "the value can come from a file with targets of its own" }
+test-imports: {
+  ` { import: "testdata/pair_and_target.eu" }
+  [a, b]: imported-pair
+  [c, d]: { { import: "testdata/pair_and_target.eu" } p: imported-pair }.p
+  RESULT: ([a, b, c, d] = [1, 2, 1, 2]) then(:PASS, :FAIL)
+}
+
+` :suppress
+echo-cmd: if(eu.os = "windows", "Write-Output hello", "echo hello")
+
 ` { target: :test-io
     requires-io: true
     doc: "the result of an action is taken apart" }
-test-io: { :io {stdout exit-code: code}: io.shell("echo hi") }.{
-  RESULT: ([stdout, code] = [c"hi\n", 0]) then(:PASS, :FAIL)
+test-io: { :io {stdout exit-code: code}: io.shell(echo-cmd) }.{
+  RESULT: ([stdout str.trim, code] = ["hello", 0]) then(:PASS, :FAIL)
 }

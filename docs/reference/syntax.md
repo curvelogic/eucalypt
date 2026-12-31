@@ -212,8 +212,9 @@ which then declares **a name for each part of a value**:
 sum: low + high + x + z + first
 ```
 
-- `[]`, and a pattern with a part that is not a name, a list pattern or a
-  block pattern, are errors.
+- As in a function's parameters, `[]` is an error, and so is a pattern with a
+  part that is not a name, a list pattern or a block pattern. `{}` and `[_]`
+  are patterns that declare nothing.
 - The names are keys of the block, in the order they are written, and must
   differ from its other keys. `_` declares nothing.
 - The value is evaluated once at most, when one of the names is first used.
@@ -389,10 +390,10 @@ bind(ma, (a): bind(mb, (b): return(return_expr)))
 
 All declarations are bind steps.  Each bound name is in scope for later actions
 and for the return expression.  A step may have a list or block pattern in place
-of its name (`[a, b]: action`), which binds a name for each part of the result.  With an explicit `.expr`, the return expression
-may be any single element: a name (`.r`), a parenthesised expression
-(`.(x + y)`), a list, or a block.  With implicit return, bound names
-(excluding `_`) are collected into a return block automatically.
+of its name (`[a, b]: action`), which binds a name for each part of the
+result.  With an explicit `.expr`, the return expression may be any single
+element: a name (`.r`), a parenthesised expression (`.(x + y)`), a list, or
+a block.  With implicit return, bound names (excluding `_`) are collected into a return block automatically.
 
 **Example — identity monad (bracket pair, explicit return):**
 

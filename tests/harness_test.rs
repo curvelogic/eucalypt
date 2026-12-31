@@ -9988,6 +9988,14 @@ pub fn test_nested_too_deeply() {
     let steps: String = (0..LEVELS).map(|i| format!("a{i}: 1\n")).collect();
     let source = format!("r: {{ :let\n{steps}}}.a0\n");
     assert_nested_too_deeply("monadic block", &source, "5002:1");
+
+    // So is each list in a step's pattern: 102 levels a step.
+    let (open, close) = ("[".repeat(100), "]".repeat(100));
+    let steps: String = (0..100)
+        .map(|i| format!("{open}a{i}{close}: 1\n"))
+        .collect();
+    let source = format!("r: {{ :let\n{steps}}}.a0\n");
+    assert_nested_too_deeply("patterns in a monadic block", &source, "100:1");
 }
 
 /// Run `eu` with `args` on a file holding `source`.
