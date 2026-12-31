@@ -117,9 +117,15 @@ mod tests {
 
     #[test]
     fn each_name_of_a_pattern_is_there() {
-        let unit = parse_unit("[a, {k: b}]: r\nns: { [c : d]: r }\n").tree();
+        let unit = parse_unit(
+            "[a, {k: b}]: r\nmonad(d): { [e, f]: d }\nns: monad{ bind: r } { [c : d]: r }\n",
+        )
+        .tree();
         let names: Value = serde_json::from_str(&names_json(&unit)).unwrap();
         assert_eq!(names["properties"], json!(["a", "b", "ns"]));
-        assert_eq!(names["namespaces"]["ns"]["properties"], json!(["c", "d"]));
+        assert_eq!(
+            names["namespaces"]["ns"]["properties"],
+            json!(["c", "d", "e", "f"])
+        );
     }
 }

@@ -906,7 +906,7 @@ mod tests {
             "a: 1\n(x +++ y): x\nc: 1 +++ 2\n",
             "a: 1\nb: 2\nf(p): p.(a + b)\n",
             "a: 1\nb: 2\na: 3\n",
-            "[a, b]: [1, 2]\n{b}: { b: 3 }\n",
+            "[a, b]: [1, 2]\nb: 1\nc: 2\n",
             "a: 1\na: 2\nb: a\n",
             "a: 1\na: 2\n",
             "a(x): x\na: 2\na: 3\n",

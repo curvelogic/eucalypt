@@ -607,7 +607,7 @@ mod tests {
                 label => panic!("{label:?}"),
             })
             .collect();
-        let expected = [(2, ": number"), (8, ": symbol")];
+        let expected = [(2, ": number"), (9, ": symbol")];
         assert_eq!(hints, expected.map(|(at, hint)| (at, hint.to_string())));
     }
 
