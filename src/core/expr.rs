@@ -728,7 +728,7 @@ impl RcExpr {
                         }
                     })
                     .collect();
-                let closed_body = bind_free_vars(&names, 0, &rebodied);
+                let closed_body = bind_free_vars(&BinderNames::new(names), 0, &rebodied);
                 let ret = RcExpr::from(Expr::Let(
                     *s,
                     Scope {
@@ -1301,15 +1301,15 @@ pub fn open_lam_scope(scope: &LamScope<RcExpr>) -> RcExpr {
 /// Used in `rebody_int` when the expression already has correct de Bruijn indices
 /// from a previous scope-building step, and we only need to bind additional free
 /// variables without disturbing the existing structure.
-pub fn bind_free_vars(names: &[&str], depth: u32, expr: &RcExpr) -> RcExpr {
+pub fn bind_free_vars(names: &BinderNames, depth: u32, expr: &RcExpr) -> RcExpr {
     match &*expr.inner {
         Expr::Var(s, Var::Free(name)) => {
-            if let Some(i) = names.iter().position(|&n| n == name.as_str()) {
+            if let Some(i) = names.position(name) {
                 RcExpr::from(Expr::Var(
                     *s,
                     Var::Bound(BoundVar {
                         scope: depth,
-                        binder: i as u32,
+                        binder: i,
                         name: Some(name.clone()),
                     }),
                 ))

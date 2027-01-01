@@ -1,7 +1,6 @@
 //! Distribute fixity metadata from definition site to call site.
-use crate::common::environment::SimpleEnvironment;
 use crate::common::sourcemap::{Smid, SourceMap};
-use crate::core::binding::Var;
+use crate::core::binding::{CoreBinding, Scope, Var};
 use crate::core::error::CoreError;
 use crate::core::expr::*;
 use crate::core::typecheck::check::{extract_string_literal, is_bool_true, is_normal_identifier};
@@ -27,7 +26,7 @@ pub fn distribute_with_prelude(
         .iter()
         .map(|(name, info)| (name.clone(), (info.smid, info.fixity, info.precedence)))
         .collect();
-    d.env.push(seed_frame);
+    d.define(seed_frame);
     d.dist(expr)
 }
 
@@ -113,10 +112,8 @@ fn extract_str_literal(expr: &RcExpr) -> Option<String> {
     }
 }
 
-type Binding = (String, RcExpr);
 type OpMeta = (Smid, Fixity, Precedence);
 type Frame = HashMap<String, OpMeta>;
-type Env = SimpleEnvironment<String, OpMeta>;
 
 /// The entries of a declaration's metadata that the type checker reads, or
 /// `None` if it has none.
@@ -192,9 +189,19 @@ pub fn drop_library_operator_types(expr: &RcExpr, source_map: &SourceMap) -> RcE
 
 /// Distribute maintains state as we traverse through the tree
 /// accumulating correspondence between names and operator metadata
+///
+/// The scopes stay closed throughout: a variable that a let binds is matched
+/// with the operator of its name as that let sees it. Opening each let and
+/// closing it again would cost the size of everything in it, at every level.
 #[derive(Default)]
 pub struct Distributor {
-    env: Env,
+    /// The operators of each name, outermost first, with how many scopes
+    /// enclose its definition: 0 for the prelude's, and one more than the
+    /// position of its let in `scopes` for the rest.
+    operators: HashMap<String, Vec<(usize, OpMeta)>>,
+    /// Whether each scope around the current expression is a let's, innermost
+    /// last. The others are lambdas', which define no operators.
+    scopes: Vec<bool>,
 }
 
 impl Distributor {
@@ -226,57 +233,95 @@ impl Distributor {
         }
     }
 
-    /// Strip the operator metadata from bindings and construct an
+    /// Strip the operator metadata from a let's bindings and construct an
     /// environment frame to record them.
     ///
     /// This is shallow and does not recurse into bindings by itself.
-    fn process_bindings(&self, bindings: &[Binding]) -> (Vec<Binding>, Frame) {
+    fn process_bindings(&self, bindings: &[CoreBinding<RcExpr>]) -> (Vec<RcExpr>, Frame) {
         let mut frame = Frame::new();
-        let mut rebound = Vec::new();
+        let mut values = Vec::with_capacity(bindings.len());
 
-        for (name, value) in bindings {
-            let (expr, op_meta) = self.expose_definition(value.clone());
-            rebound.push((name.clone(), expr));
+        for binding in bindings {
+            let (expr, op_meta) = self.expose_definition(binding.expr.clone());
+            values.push(expr);
             if let Some(op_data) = op_meta {
-                frame.insert(name.clone(), op_data);
+                frame.insert(binding.name.clone(), op_data);
             }
         }
 
-        (rebound, frame)
+        (values, frame)
+    }
+
+    /// Bring the operators in `frame` into scope, returning their names.
+    fn define(&mut self, frame: Frame) -> Vec<String> {
+        let depth = self.scopes.len();
+        let mut names = Vec::with_capacity(frame.len());
+        for (name, op) in frame {
+            names.push(name.clone());
+            self.operators.entry(name).or_default().push((depth, op));
+        }
+        names
+    }
+
+    /// Take the operators last defined with these names out of scope.
+    fn undefine(&mut self, names: Vec<String>) {
+        for name in names {
+            if let Some(ops) = self.operators.get_mut(&name) {
+                ops.pop();
+            }
+        }
+    }
+
+    /// The operator `name`, as seen from inside the outermost `depth` scopes.
+    fn operator(&self, name: &str, depth: usize) -> Option<&OpMeta> {
+        let ops = self.operators.get(name)?;
+        let (_, op) = ops.iter().rev().find(|(at, _)| *at <= depth)?;
+        Some(op)
+    }
+
+    /// The operator a variable refers to, if it does.
+    fn operator_for(&self, var: &Var) -> Option<&OpMeta> {
+        match var {
+            Var::Free(name) => self.operator(name, self.scopes.len()),
+            Var::Bound(bv) => {
+                let depth = self.scopes.len().checked_sub(bv.scope as usize)?;
+                let is_let = depth.checked_sub(1).is_some_and(|i| self.scopes[i]);
+                let name = bv.name.as_deref().filter(|_| is_let)?;
+                self.operator(name, depth)
+            }
+        }
     }
 
     /// Distribute fixity and precedence data from definitions to call sites.
     pub fn dist(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
         match &*expr.inner {
             Expr::Let(s, scope, t) => {
-                // Open the scope fully (both binding values and body), mirroring
-                // the original `scope.clone().unbind()` from the moniker API.
-                // This is necessary so that `dist` can find operator free
-                // variables inside binding values as well as in the body.
-                let (open_bindings, body) = open_let_scope_full(scope);
+                let (values, ops) = self.process_bindings(&scope.pattern);
 
-                let (mut new_bindings, ops) = self.process_bindings(&open_bindings);
+                self.scopes.push(true);
+                let names = self.define(ops);
 
-                self.env.push(ops);
+                let pattern = scope
+                    .pattern
+                    .iter()
+                    .zip(values)
+                    .map(|(b, value)| Ok(CoreBinding::new(b.name.clone(), self.dist(value)?)))
+                    .collect::<Result<_, CoreError>>()?;
+                let body = self.dist(scope.body.clone())?;
 
-                for (_, value) in &mut new_bindings {
-                    *value = self.dist(value.clone())?;
-                }
+                self.undefine(names);
+                self.scopes.pop();
 
-                // Re-close both the binding values and the body with
-                // `close_let_scope` (equivalent to moniker's `Scope::new`).
-                let ret = RcExpr::from(Expr::Let(
-                    *s,
-                    close_let_scope(new_bindings, self.dist(body)?),
-                    *t,
-                ));
-
-                self.env.pop();
-
-                Ok(ret)
+                Ok(RcExpr::from(Expr::Let(*s, Scope { pattern, body }, *t)))
             }
-            Expr::Var(call_smid, Var::Free(name)) => {
-                if let Some((def_smid, fixity, precedence)) = self.env.get(name) {
+            Expr::Lam(_, _, _) => {
+                self.scopes.push(false);
+                let ret = expr.try_walk(|x| self.dist(x.clone()));
+                self.scopes.pop();
+                ret
+            }
+            Expr::Var(call_smid, var) => {
+                if let Some((def_smid, fixity, precedence)) = self.operator_for(var) {
                     // Prefer the call-site Smid (from the user's source) over the
                     // definition-site Smid (from the prelude) so that infix operator
                     // applications carry a source location pointing at the actual
@@ -305,6 +350,7 @@ impl Distributor {
 pub mod tests {
     use super::acore::*;
     use super::*;
+    use crate::core::binding::BoundVar;
 
     #[test]
     pub fn test_sample_1() {
@@ -398,5 +444,66 @@ pub mod tests {
             drop_library_operator_types(&program(typed(Smid::default())), &source_map),
             program(num(1))
         );
+    }
+
+    /// A variable is the operator that its name means where it is bound, and
+    /// one bound by a lambda is none.
+    #[test]
+    fn an_operator_is_found_through_other_scopes() {
+        let plus = || free("+");
+        let uses = |op: fn(RcExpr) -> RcExpr| soup(vec![num(1), op(var(plus())), num(2)]);
+        let program = |outer: RcExpr, inner: RcExpr, outer_use, inner_use| {
+            let_(
+                vec![(plus(), outer), (free("a"), uses(outer_use))],
+                lam(
+                    vec![free("x")],
+                    let_(
+                        vec![(free("b"), uses(outer_use))],
+                        list(vec![
+                            let_(vec![(plus(), inner)], uses(inner_use)),
+                            lam(vec![plus()], uses(|v| v)),
+                            uses(outer_use),
+                        ]),
+                    ),
+                ),
+            )
+        };
+        assert_eq!(
+            distribute(program(
+                infixl(50, bif("FOO")),
+                infixr(90, bif("BAR")),
+                |v| v,
+                |v| v
+            ))
+            .unwrap(),
+            program(bif("FOO"), bif("BAR"), |v| infixl(50, v), |v| infixr(90, v))
+        );
+    }
+
+    /// A variable bound outside a let that defines an operator of the same name
+    /// does not refer to that operator.
+    #[test]
+    fn a_shadowed_operator_keeps_its_fixity() {
+        let outer = Expr::Var(
+            Smid::default(),
+            Var::Bound(BoundVar {
+                scope: 1,
+                binder: 0,
+                name: Some(free("+")),
+            }),
+        );
+        let inner_let = Scope {
+            pattern: vec![CoreBinding::new(free("+"), infixr(90, bif("BAR")))],
+            body: RcExpr::from(outer.clone()),
+        };
+        let program = Scope {
+            pattern: vec![CoreBinding::new(free("+"), infixl(50, bif("FOO")))],
+            body: RcExpr::from(Expr::Let(Smid::default(), inner_let, LetType::OtherLet)),
+        };
+        let program = RcExpr::from(Expr::Let(Smid::default(), program, LetType::OtherLet));
+
+        let distributed = distribute(program).unwrap();
+        let expected = infixl(50, RcExpr::from(outer));
+        assert!(distributed.any_node(|e| *e == *expected.inner));
     }
 }

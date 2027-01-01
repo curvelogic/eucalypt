@@ -7,21 +7,25 @@
 //! Also produces a signature side-table mapping lambda body pointers
 //! to per-argument demand vectors for use by the STG compiler.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use crate::common::sourcemap::Smid;
 use crate::core::binding::{CoreBinding, Scope, Var};
 use crate::core::demand::{Cardinality, Demand, Strictness};
+use crate::core::dependency::strong_components;
 use crate::core::expr::*;
 use crate::eval::intrinsics;
 
-/// A demand environment: maps `(scope, binder)` pairs to their
-/// aggregate demand within a given expression.
+/// A demand environment: maps variables to their aggregate demand within a
+/// given expression.
 ///
-/// The keys are `(scope, binder)` de Bruijn coordinates as seen from
-/// the expression that produced this environment.
-type DemandEnv = HashMap<(u32, u32), Demand>;
+/// The keys are `(level, binder)`, where the level of a scope is how many
+/// enclose it, as [`DemandAnalyser::level_of`] has it. Unlike a de Bruijn
+/// scope index, that is the same wherever in the scope it is seen from, so an
+/// environment leaves a scope by losing that scope's variables: the others
+/// need no renumbering, which would cost their number at every level.
+type DemandEnv = HashMap<(i32, u32), Demand>;
 
 /// Key for the signature side-table: raw pointer to the `Rc` data of
 /// a `Lam` scope body's inner `CoreExpr`.
@@ -202,13 +206,12 @@ pub fn strict_indices_for(name: &str) -> Vec<usize> {
         .unwrap_or_default()
 }
 
-/// Remove entries for scope 0 (current scope) and decrement all
-/// remaining scope indices by 1. Used when leaving a scope.
-fn unshift_env(env: &DemandEnv) -> DemandEnv {
-    env.iter()
-        .filter(|&(&(scope, _), _)| scope > 0)
-        .map(|(&(scope, binder), &demand)| ((scope - 1, binder), demand))
-        .collect()
+/// Take the `count` variables of the scope at `level` out of `env`, as is
+/// needed on leaving that scope.
+fn leave_scope(env: &mut DemandEnv, level: i32, count: usize) {
+    for binder in 0..count as u32 {
+        env.remove(&(level, binder));
+    }
 }
 
 /// Find the root unit's block: follow `Let` and `Meta` bodies from the
@@ -331,15 +334,112 @@ impl PreludeSignatures<'_> {
 /// group converges in a few; the cap bounds pathological cases.
 const MAX_SIGNATURE_ITERATIONS: usize = 8;
 
-/// Merge two demand environments, combining demands for the same
+/// Add the demands in `other` to `env`, combining demands for the same
 /// variable using `plus` (sequential composition).
-fn merge_envs(a: &DemandEnv, b: &DemandEnv) -> DemandEnv {
-    let mut result = a.clone();
-    for (&key, &demand) in b {
-        let entry = result.entry(key).or_insert(Demand::absent());
-        *entry = entry.plus(demand);
+///
+/// This costs the size of the smaller of the two, `plus` being commutative.
+fn merge_into(env: &mut DemandEnv, mut other: DemandEnv) {
+    if other.len() > env.len() {
+        std::mem::swap(env, &mut other);
     }
-    result
+    for (key, demand) in other {
+        env.entry(key)
+            .and_modify(|d| *d = d.plus(demand))
+            .or_insert(demand);
+    }
+}
+
+/// Which bindings of a `Let` group refer to which others.
+struct Uses {
+    /// The bindings that each binding's RHS refers to, in ascending order.
+    deps: Vec<Vec<usize>>,
+    /// The bindings whose RHSs refer to each binding, with the demand each
+    /// places on it.
+    users: Vec<Vec<(usize, Demand)>>,
+}
+
+impl Uses {
+    /// Read them from the demands that the RHSs place on the group's own
+    /// variables, which are those at `level`.
+    fn new(level: i32, rhs_envs: &[DemandEnv]) -> Self {
+        let n = rhs_envs.len();
+        let mut deps = Vec::with_capacity(n);
+        let mut users = vec![Vec::new(); n];
+        for (i, env) in rhs_envs.iter().enumerate() {
+            let mut used = Vec::new();
+            for (&(l, binder), &demand) in env {
+                let j = binder as usize;
+                if l == level && j < n {
+                    used.push(j);
+                    users[j].push((i, demand));
+                }
+            }
+            used.sort_unstable();
+            deps.push(used);
+        }
+        Uses { deps, users }
+    }
+
+    /// Whether each binding is recursive, that is, in the component of those
+    /// it can reach and that can reach it, and refers to one of them.
+    fn recursive(&self, components: &[Vec<usize>]) -> Vec<bool> {
+        let mut recursive = vec![false; self.deps.len()];
+        for component in components {
+            for &i in component {
+                recursive[i] = component.len() > 1 || self.deps[i].binary_search(&i).is_ok();
+            }
+        }
+        recursive
+    }
+
+    /// The bindings in `from`, and every one that they use, directly or not.
+    fn reachable(&self, from: &[bool]) -> Vec<bool> {
+        let mut reached = from.to_vec();
+        let mut queue: Vec<usize> = (0..from.len()).filter(|&i| from[i]).collect();
+        while let Some(i) = queue.pop() {
+            for &j in &self.deps[i] {
+                if !std::mem::replace(&mut reached[j], true) {
+                    queue.push(j);
+                }
+            }
+        }
+        reached
+    }
+
+    /// The demand on each binding, given the demand the body places on it:
+    /// that, and the demand of each RHS that refers to it, scaled by the demand
+    /// on the binding whose RHS it is.
+    ///
+    /// These are sequential uses (each demanded binding's RHS is evaluated
+    /// independently), so they combine with `plus`, not `lub`.
+    ///
+    /// Each binding is worked out after those that use it, and again only if
+    /// one of them changes, which takes a cycle. Scaling and adding never lower
+    /// a demand, and there are few to rise through, so this ends, at the least
+    /// solution, whatever the order.
+    fn propagate(&self, from_body: &[Demand], components: &[Vec<usize>]) -> Vec<Demand> {
+        let mut demands = from_body.to_vec();
+        // Components come with what they use first.
+        let mut queue: VecDeque<usize> = components.iter().rev().flatten().copied().collect();
+        let mut queued = vec![true; demands.len()];
+        while let Some(i) = queue.pop_front() {
+            queued[i] = false;
+            // Start from the body's demand each time, as `plus` would count a
+            // use twice.
+            let demand = self.users[i]
+                .iter()
+                .fold(from_body[i], |d, &(j, on_i)| d.plus(on_i.scale(demands[j])));
+            if demand != demands[i] {
+                demands[i] = demand;
+                for &j in &self.deps[i] {
+                    if !std::mem::replace(&mut queued[j], true) {
+                        queue.push_back(j);
+                    }
+                }
+            }
+        }
+        demands
+    }
 }
 
 /// The demand analyser.
@@ -429,6 +529,13 @@ impl<'p> DemandAnalyser<'p> {
         (new_expr, self.signatures)
     }
 
+    /// The level of the scope with de Bruijn index `scope`, seen from the
+    /// expression being analysed: how many scopes enclose it. Negative if the
+    /// analysed expression does not have it.
+    fn level_of(&self, scope: u32) -> i32 {
+        self.frames.len() as i32 - 1 - scope as i32
+    }
+
     /// Analyse an expression, returning the annotated expression and
     /// the demand environment it places on its free variables.
     fn analyse_expr(&mut self, expr: &RcExpr) -> (RcExpr, DemandEnv) {
@@ -437,7 +544,7 @@ impl<'p> DemandAnalyser<'p> {
             Expr::Var(_s, Var::Bound(bv)) => {
                 let mut env = DemandEnv::new();
                 // A variable reference places strict+once demand
-                env.insert((bv.scope, bv.binder), Demand::strict_once());
+                env.insert((self.level_of(bv.scope), bv.binder), Demand::strict_once());
                 (expr.clone(), env)
             }
 
@@ -458,7 +565,7 @@ impl<'p> DemandAnalyser<'p> {
                 let new_fb = if let Some(fb) = fallback {
                     let (new_fb, fb_env) = self.analyse_expr(fb);
                     // Fallback is lazy+once: merge with main env.
-                    env = merge_envs(&env, &fb_env);
+                    merge_into(&mut env, fb_env);
                     Some(new_fb)
                 } else {
                     None
@@ -475,7 +582,7 @@ impl<'p> DemandAnalyser<'p> {
                 let mut new_xs = Vec::with_capacity(xs.len());
                 for x in xs {
                     let (new_x, x_env) = self.analyse_expr(x);
-                    env = merge_envs(&env, &constructor_env(x_env));
+                    merge_into(&mut env, constructor_env(x_env));
                     new_xs.push(new_x);
                 }
                 (RcExpr::from(Expr::List(*s, new_xs)), env)
@@ -487,9 +594,9 @@ impl<'p> DemandAnalyser<'p> {
             }
 
             Expr::Meta(s, e, m) => {
-                let (new_e, e_env) = self.analyse_expr(e);
+                let (new_e, mut env) = self.analyse_expr(e);
                 let (new_m, m_env) = self.analyse_expr(m);
-                let env = merge_envs(&e_env, &m_env);
+                merge_into(&mut env, m_env);
                 (RcExpr::from(Expr::Meta(*s, new_e, new_m)), env)
             }
 
@@ -498,7 +605,7 @@ impl<'p> DemandAnalyser<'p> {
                 let mut new_xs = Vec::with_capacity(xs.len());
                 for x in xs {
                     let (new_x, x_env) = self.analyse_expr(x);
-                    env = merge_envs(&env, &x_env);
+                    merge_into(&mut env, x_env);
                     new_xs.push(new_x);
                 }
                 (RcExpr::from(Expr::ArgTuple(*s, new_xs)), env)
@@ -535,7 +642,7 @@ impl<'p> DemandAnalyser<'p> {
             } else {
                 constructor_env(v_env)
             };
-            env = merge_envs(&env, &v_env);
+            merge_into(&mut env, v_env);
             new_entries.push((k.clone(), new_v));
         }
         (
@@ -556,12 +663,14 @@ impl<'p> DemandAnalyser<'p> {
     /// 2. Build an intra-scope dependency graph: edge i→j means binding i's
     ///    RHS references binding j at scope 0.
     /// 3. Find recursive bindings: those that can reach themselves through
-    ///    the dependency graph (direct self-loop or cycle).
+    ///    the dependency graph (direct self-loop or cycle), from its strongly
+    ///    connected components.
     /// 4. Propagate "tainted by recursion": if binding i is recursive and
     ///    i→j exists, binding j is also tainted (it could be re-entered
     ///    through i's recursion).
-    /// 5. Fixed-point demand propagation: starting from body_env, iterate
-    ///    propagating demands through RHS references until stable.
+    /// 5. Fixed-point demand propagation: starting from the body's demands,
+    ///    propagate demands through RHS references, from each binding to those
+    ///    it uses, until stable (`Uses::propagate`).
     /// 6. Force Multi cardinality on all recursive/tainted bindings.
     fn analyse_let(
         &mut self,
@@ -579,116 +688,23 @@ impl<'p> DemandAnalyser<'p> {
             branches: Vec::new(),
             consulted: false,
         });
-        let (new_rhs_exprs, rhs_envs) = self.analyse_let_rhss(scope);
-        let (new_body, body_env) = self.analyse_expr(&scope.body);
+        let level = self.level_of(0);
+        let (new_rhs_exprs, mut rhs_envs) = self.analyse_let_rhss(scope);
+        let (new_body, mut body_env) = self.analyse_expr(&scope.body);
         self.frames.pop();
 
-        // Step 3: Build the intra-scope dependency graph.
-        // deps[i] = set of binding indices that binding i's RHS references (at scope 0).
-        let deps: Vec<Vec<usize>> = (0..n)
+        // Steps 3–5.
+        let uses = Uses::new(level, &rhs_envs);
+        let components = strong_components(&uses.deps);
+        let is_recursive = uses.recursive(&components);
+        let is_tainted = uses.reachable(&is_recursive);
+        let from_body: Vec<Demand> = (0..n as u32)
             .map(|i| {
-                (0..n)
-                    .filter(|&j| rhs_envs[i].contains_key(&(0, j as u32)))
-                    .collect()
+                let demand = body_env.get(&(level, i)).copied();
+                demand.unwrap_or(Demand::absent())
             })
             .collect();
-
-        // Step 4a: Find directly recursive bindings (can reach themselves).
-        // A binding is recursive iff there is a path i → … → i in the
-        // dependency graph.  We check this with a BFS from each node.
-        let mut is_recursive = vec![false; n];
-        for start in 0..n {
-            // BFS from start's neighbours; stop if we reach start again.
-            let mut visited = vec![false; n];
-            let mut queue: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
-            for &j in &deps[start] {
-                if j == start {
-                    is_recursive[start] = true;
-                    break;
-                }
-                if !visited[j] {
-                    visited[j] = true;
-                    queue.push_back(j);
-                }
-            }
-            if !is_recursive[start] {
-                'bfs: while let Some(k) = queue.pop_front() {
-                    for &j in &deps[k] {
-                        if j == start {
-                            is_recursive[start] = true;
-                            break 'bfs;
-                        }
-                        if !visited[j] {
-                            visited[j] = true;
-                            queue.push_back(j);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Step 4b: Propagate "tainted by recursion".
-        // If binding i is recursive and i→j, then j is also tainted:
-        // a recursive binding can be evaluated many times, so any binding
-        // it uses could also be evaluated many times.
-        let mut is_tainted = is_recursive.clone();
-        loop {
-            let old = is_tainted.clone();
-            for i in 0..n {
-                if is_tainted[i] {
-                    for &j in &deps[i] {
-                        is_tainted[j] = true;
-                    }
-                }
-            }
-            if old == is_tainted {
-                break;
-            }
-        }
-
-        // Step 5: Fixed-point demand propagation.
-        // Start with demands from the body, then propagate through RHS references
-        // until the demand vector stabilises.
-        let mut demands: Vec<Demand> = (0..n)
-            .map(|i| {
-                body_env
-                    .get(&(0, i as u32))
-                    .copied()
-                    .unwrap_or(Demand::absent())
-            })
-            .collect();
-
-        loop {
-            let old = demands.clone();
-            for i in 0..n {
-                // Recompute from body demand fresh each iteration to avoid
-                // double-counting when using `plus`.
-                let mut d = body_env
-                    .get(&(0, i as u32))
-                    .copied()
-                    .unwrap_or(Demand::absent());
-
-                // Propagated demand: for each binding j whose RHS references i,
-                // if j is demanded with demand d_j, then i gets an additional
-                // demand of d_j scaled by the demand j's RHS places on i.
-                //
-                // These are SEQUENTIAL uses (each demanded binding's RHS is
-                // evaluated independently), so combine with `plus`, not `lub`.
-                for j in 0..n {
-                    if let Some(&d_ji) = rhs_envs[j].get(&(0, i as u32)) {
-                        // d_ji: demand j's RHS places on i
-                        // demands[j]: how often binding j itself is demanded
-                        let contribution = d_ji.scale(demands[j]);
-                        d = d.plus(contribution);
-                    }
-                }
-
-                demands[i] = d;
-            }
-            if demands == old {
-                break;
-            }
-        }
+        let mut demands = uses.propagate(&from_body, &components);
 
         // Step 6: Force Multi cardinality on recursive/tainted bindings
         // that are actually used (not Absent).  Also mark bindings that
@@ -723,7 +739,8 @@ impl<'p> DemandAnalyser<'p> {
         }
 
         // Build annotated bindings and propagate demands to the outer scope.
-        let mut outer_env = unshift_env(&body_env);
+        leave_scope(&mut body_env, level, n);
+        let mut outer_env = body_env;
         let mut new_bindings = Vec::with_capacity(n);
 
         for (i, binding) in scope.pattern.iter().enumerate() {
@@ -756,8 +773,9 @@ impl<'p> DemandAnalyser<'p> {
                 && binding_demand.cardinality != Cardinality::Unknown
             {
                 let is_alias = matches!(&*new_rhs_exprs[i].inner, Expr::Var(_, Var::Bound(_)));
-                let shifted: DemandEnv = unshift_env(&rhs_envs[i])
+                let outward: DemandEnv = std::mem::take(&mut rhs_envs[i])
                     .into_iter()
+                    .filter(|&((l, _), _)| l != level)
                     .map(|(k, d)| {
                         let scaled = d.scale(binding_demand);
                         let cardinality = if is_alias {
@@ -775,7 +793,7 @@ impl<'p> DemandAnalyser<'p> {
                         )
                     })
                     .collect();
-                outer_env = merge_envs(&outer_env, &shifted);
+                merge_into(&mut outer_env, outward);
             }
 
             // If the binding's RHS is a Lam with a known signature, leave
@@ -1086,14 +1104,15 @@ impl<'p> DemandAnalyser<'p> {
             branches: Vec::new(),
             consulted: false,
         });
-        let (new_body, body_env) = self.analyse_expr(&scope.body);
+        let level = self.level_of(0);
+        let (new_body, mut env) = self.analyse_expr(&scope.body);
         self.frames.pop();
 
         // Extract the demand signature: one Demand per parameter
         let mut sig = Vec::with_capacity(num_params);
         for i in 0..num_params {
-            let param_demand = body_env
-                .get(&(0, i as u32))
+            let param_demand = env
+                .get(&(level, i as u32))
                 .copied()
                 .unwrap_or(Demand::absent());
             sig.push(param_demand);
@@ -1104,15 +1123,15 @@ impl<'p> DemandAnalyser<'p> {
         self.signatures.insert(sig_key, sig);
         self.sig_log.push(sig_key);
 
-        // The outer env is the body env with scope-0 entries removed
-        let outer_env = unshift_env(&body_env);
+        // The outer env is the body env without the parameters
+        leave_scope(&mut env, level, num_params);
 
         let new_scope = Scope {
             pattern: scope.pattern.clone(),
             body: new_body,
         };
 
-        (RcExpr::from(Expr::Lam(s, inl, new_scope)), outer_env)
+        (RcExpr::from(Expr::Lam(s, inl, new_scope)), env)
     }
 
     /// Analyse an `App` expression.
@@ -1188,7 +1207,7 @@ impl<'p> DemandAnalyser<'p> {
                     .iter()
                     .map(|(&k, &d)| (k, d.scale(arg_demand)))
                     .collect();
-                env = merge_envs(&env, &scaled_env);
+                merge_into(&mut env, scaled_env);
             }
 
             match shape {
@@ -1746,7 +1765,7 @@ mod tests {
                 // the IF signature marks branches as lazy_once, so the
                 // branch envs are each scaled by AtMostOnce. x's total
                 // demand from the two branches is lub(once, once) = once,
-                // but it also appears twice via merge_envs (plus) giving
+                // but it also appears twice via merge_into (plus) giving
                 // Multi.  This is conservative-correct: the analysis
                 // cannot know at compile time which branch is taken, so
                 // treating the variable as Multi is safe.
@@ -2553,5 +2572,93 @@ mod tests {
             deep < shallow * 4,
             "analysis work at depth 16 ({deep}) should be about twice that at depth 8 ({shallow})"
         );
+    }
+
+    /// The demands on a group's bindings, worked out as the definition has it:
+    /// each from all the others, over and over until none changes.
+    fn propagate_slowly(from_body: &[Demand], rhs_envs: &[DemandEnv]) -> Vec<Demand> {
+        let mut demands = from_body.to_vec();
+        loop {
+            let old = demands.clone();
+            for i in 0..demands.len() {
+                demands[i] = (0..demands.len()).fold(from_body[i], |d, j| {
+                    match rhs_envs[j].get(&(0, i as u32)) {
+                        Some(on_i) => d.plus(on_i.scale(demands[j])),
+                        None => d,
+                    }
+                });
+            }
+            if demands == old {
+                return demands;
+            }
+        }
+    }
+
+    /// Following uses gives what comparing every binding with every other does,
+    /// for groups of all shapes, cycles included.
+    #[test]
+    fn propagating_along_uses_gives_the_same_demands() {
+        let choices = [
+            Demand::strict_once(),
+            Demand::lazy_once(),
+            Demand::strict_multi(),
+            Demand::lazy_multi(),
+        ];
+        let mut state = 1u32;
+        let mut random = |below: usize| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (state >> 16) as usize % below
+        };
+        for round in 0..2_000 {
+            let n = 1 + random(8);
+            let mut rhs_envs = vec![DemandEnv::new(); n];
+            for _ in 0..random(2 * n + 1) {
+                rhs_envs[random(n)].insert((0, random(n) as u32), choices[random(4)]);
+            }
+            let from_body: Vec<Demand> = (0..n)
+                .map(|_| match random(3) {
+                    0 => choices[random(4)],
+                    _ => Demand::absent(),
+                })
+                .collect();
+
+            let uses = Uses::new(0, &rhs_envs);
+            let components = strong_components(&uses.deps);
+            assert_eq!(
+                uses.propagate(&from_body, &components),
+                propagate_slowly(&from_body, &rhs_envs),
+                "round {round}: {from_body:?} {rhs_envs:?}"
+            );
+
+            // A binding is recursive if it is among those its own RHS reaches.
+            let recursive = uses.recursive(&components);
+            for (i, &is_recursive) in recursive.iter().enumerate() {
+                let mut from = vec![false; n];
+                uses.deps[i].iter().for_each(|&j| from[j] = true);
+                assert_eq!(is_recursive, uses.reachable(&from)[i], "round {round}");
+            }
+        }
+    }
+
+    /// A long chain of declarations, only the last of which the body uses, is
+    /// analysed in time that grows with its length (eu-92f0m.9). Comparing each
+    /// with every other, this would not finish.
+    #[test]
+    fn a_long_chain_of_declarations_is_analysed() {
+        let n = 20_000;
+        let name = |i: usize| format!("a{i}");
+        let bindings = (0..n)
+            .map(|i| match i {
+                0 => (name(0), num(1)),
+                _ => (name(i), app(bif("ADD"), vec![var(name(i - 1)), num(1)])),
+            })
+            .collect();
+        let (result, _) = analyse_demands(&let_(bindings, var(name(n - 1))));
+        let Expr::Let(_, scope, _) = &*result.inner else {
+            panic!("expected Let, got: {result:?}");
+        };
+        for binding in &scope.pattern {
+            assert_eq!(binding.demand, Demand::strict_once(), "{}", binding.name);
+        }
     }
 }

@@ -10964,6 +10964,11 @@ pub fn test_365_destructuring_declarations() {
 }
 
 #[test]
+pub fn test_366_chains_and_scopes() {
+    run_test(&opts("366_chains_and_scopes.eu"));
+}
+
+#[test]
 pub fn test_error_680_pattern_names_repeated() {
     run_error_test(&error_opts("680_pattern_names_repeated.eu"));
 }
