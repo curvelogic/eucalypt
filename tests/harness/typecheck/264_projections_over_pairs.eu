@@ -1,0 +1,210 @@
+{ doc: "`first`, `second`, `key` and `value` give the item at one place of a pair, given as functions as well as called (eu-8ri2p)." }
+
+` { type: s"[(string, number)]" }
+ps: [["b", 1], ["a", 2]]
+
+` { type: s"string → string → bool" }
+before(a, b): a str.lt(b)
+
+` { type: s"{ .. }" }
+accepted: {
+  ` { type: s"[(string, number)]" }
+  by-first: ps sort-by(first, before)
+  ` { type: s"[(string, number)]" }
+  by-second: ps sort-by(second, <) sort-by-num(value)
+  ` { type: s"[(string, number)]" }
+  by-key: ps sort-by(key, before)
+  ` { type: s"[string]" }
+  firsts: ps map(first) sort-by(identity, before)
+  ` { type: s"[string]" }
+  composed: ps map(first ; str.to-upper)
+  ` { type: s"[string]" }
+  composed-after: ps map(str.to-upper ∘ key)
+  ` { type: s"[(string, number)] → [(string, number)]" }
+  sorter: sort-by-num(second)
+  ` { type: s"(string, number) → number" }
+  size: second
+  size-of: second
+  ` { type: s"[(string, number)]" }
+  by-alias: ps sort-by-num(size-of)
+  ` { type: s"[(string, (number, symbol))]" }
+  nested: [["a", [1, :b]]]
+  ` { type: s"[symbol]" }
+  inner: nested map(second ; second)
+  ` { type: s"[(symbol, number) | (string, number)]" }
+  mixed: [[:a, 1], ["b", 2]]
+  ` { type: s"[number]" }
+  mixed-seconds: mixed map(second)
+  ` { type: s"[[symbol, number…]]" }
+  rows: [[:a, 1], [:b]]
+  ` { type: s"[symbol]" }
+  tags: rows map(first)
+  ` { type: s"[number]" }
+  of-none: [] map(first)
+  ` { type: s"[number]" }
+  of-lists: [[1, 2], [3]] map(first)
+}
+
+` { type: s"[[a]] → [a]" }
+heads(xs): xs map(first)
+
+` { type: s"<(b, b) => (a → b) → [a] → b" }
+top-by(f, xs): xs map(f) head
+
+` { type: s"string" }
+top-name: ps top-by(first)
+
+` { type: s"(string → string → bool) → [(string, number)] → [(string, number)]" }
+sorter-by-first: sort-by(first)
+
+` { type: s"(a → b) → a → a → [b]" }
+both(f, x, y): [f(x), f(y)]
+
+` { type: s"[number]" }
+of-two-lengths: both(first, [1, 2], [1, 2, 3])
+
+` { type: s"[[number]]" }
+rows-of-numbers: [[1, 2], [3]]
+in-block: rows-of-numbers { f(p): p head z: 1 }.(map(f))
+
+` { type: s"string" }
+k: "a"
+shadowed-in-block: rows-of-numbers { k: first }.(sort-by-num(k))
+
+wrong-key: ps sort-by-num(first)
+wrong-value: ps sort-by(value, before)
+wrong-composed: ps map(second ; str.to-upper)
+wrong-item: [1, 2] map(first)
+wrong-place: ps map(second ; second)
+
+` { type: s"[number]" }
+wrong-list: ps map(key)
+
+` { type: s"[(string, number)] → [string]" }
+wrong-partial: map(second)
+
+` { type: s"(string, number) → string" }
+wrong-annotation: value
+
+` { type: s"[(string, number)] → [(string, number)]" }
+wrong-sorter: sort-by-num(key)
+
+` { type: s"number" }
+wrong-top: ps top-by(first)
+
+third(p): p tail tail head
+wrong-third: ps map(third)
+
+` { type: s"[(symbol, number) | (string, number)]" }
+either-pairs: [[:a, 1], ["b", 2]]
+right-of-either: either-pairs sort-by-num(value)
+wrong-of-either: either-pairs sort-by-str(value)
+
+wrong-filter: filter(first ; str.to-upper)
+wrong-unfinished: sort-by-num(first ; str.to-upper)
+
+` { type: s"[string] → string" }
+name(xs): xs head
+wrong-name: ps map(name)
+
+` { type: s"(string, any) → number" }
+age(p): p tail head
+
+` { type: s"[(string, any)]" }
+people: [["b", 1], ["a", 2]]
+
+` { type: s"[string]" }
+wrong-age: people map(age)
+
+` { type: s"(string, number)" }
+one-pair: ["a", 1]
+
+` { type: s"(a → b) → a → (b → c) → a → c" }
+pick(f, x, g, y): g(f(x))
+function-before-pair: pick(first, [1, 2], inc, [1, 2, 3])
+wrong-function: pick(first, one-pair, inc, one-pair)
+
+` { type: s"(a → b) → [a] → b → b" }
+first-or(f, xs, d): xs map(f) head
+another-type-of-item: first-or(first, [[:a, 1], ["b", 2]], "x")
+other-default: first-or(first, ps, 3)
+lists-not-pairs: both(first, ["a", 1], [1, 2, 3])
+
+` { type: s"<(b, b) => (a → b) → a → a → b" }
+greatest(f, x, y): f(x)
+constrained-lengths: [1, 2, 3] greatest(first, [1, 2])
+
+` { type: s"(:asc | :desc) → string" }
+direction(d): d str.of
+
+` { type: s"[(:asc | :desc, number)]" }
+orders: [[:asc, 1], [:desc, 2]]
+
+` { type: s"(a → b) → [a] → (b → c) → [a] → [c]" }
+via(f, xs, g, ys): xs map(f) map(g)
+keeps-literals: via(first, orders, direction, orders)
+
+` { type: s"forall a. [a] → a" }
+quantified(xs): xs tail head
+
+` { type: s"[a] → a!" }
+fallible(xs): xs tail head
+own-annotations: [ps sort-by-num(quantified), ps sort-by-num(fallible)]
+
+` { type: s"(a → number) → a → string → string" }
+tag(f, x, s): "{f(x)}{s}"
+wrong-tag: tag(first, one-pair)
+
+` { type: s"(a → number) → a → a → string" }
+tag-both(f, x, y): "{f(x)}{f(y)}"
+wrong-tag-both: tag-both(first, one-pair)
+
+` { type: s"((string, number) → number) → [(string, number)] → number" }
+total(f, xs): xs map(f) foldl(+, 0)
+wrong-total: total(first)
+
+` { type: s"(a → b) → [a] → number? → [b]" }
+tops(f, xs, n): xs map(f)
+
+` { type: s"[(string, number)] → number → [number]" }
+wrong-tops: tops(first)
+
+default-for-any: first-or(second, people, "x")
+default-for-none: first-or(first, [], "x")
+
+` { type: s"string?" }
+perhaps: "z"
+wider-default: first-or(first, ps, perhaps)
+longer-default: first-or(second, [["a", [1, 2]]], [1, 2, 3])
+
+` { type: s"[(string, (:asc | :desc, number))]" }
+named-orders: [["a", [:asc, 1]]]
+other-symbol-default: first-or(second, named-orders, [:other, 1])
+of-several-pairs: both(first, ["a", 1], ["b", 2, 3]) map(str.to-upper)
+
+` { type: s"(a → b) → [a] → [b → c] → [a] → [c]" }
+run(f, xs, gs, ys): ys map(f) map(gs head)
+within-list: run(first, orders, [direction], orders)
+
+` { type: s"(string, number) → string" }
+label(p): p first str.to-upper
+wrong-with-label: juxt(second, label, [1, 2, 3])
+wrong-second-pair: pick(second, ["a", 1], inc, ["b", "c"])
+wrong-fallible: rows-of-numbers map(fallible) map(inc)
+wrong-fallible-composed: rows-of-numbers map(inc ∘ fallible)
+wrong-place-in-partial: pick(third, one-pair)
+wrong-list-of-functions: run(second ; first, named-orders, [first], named-orders)
+wrong-anaphor: one-pair pick(first, ["a", 1], (_ + 1))
+wrong-constraint: greatest(first, [["a", 1], 1], [["b", 2], 2])
+
+wrong-annotation-within: pick(second, one-pair, { ` { type: "numbr[" } q: • }, one-pair)
+out-of-block: ps { z: 1 }.(sort-by(first, before))
+anaphor-out-of-block: one-pair { k: 1 z: 2 }.(pick(second, one-pair, (_ + k)))
+out-of-two-blocks: ps { k: 1 }.({ j: 2 }.(map((_ + k + j) ∘ second)))
+wrong-once-out-of-block: "s" { z: 1 }.(tag(first, one-pair))
+wrong-out-of-block: ps { k: 1 }.(sort-by(second, before))
+
+lifted: map(fallible)
+wrong-fallible-by-name: rows-of-numbers lifted map(inc)
+
+in-function-of-block: { f(k): filter(first ; (_ = k)) }.(f)
