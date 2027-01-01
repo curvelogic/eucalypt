@@ -41,7 +41,7 @@ evaluation and purely functional semantics.
 - [Sets](https://eucalypt.curvelogic.info/docs/guide/sets/): Creating sets, membership, adding and removing, least and greatest elements, set algebra and its operators
 - [Date, Time, and Random Numbers](https://eucalypt.curvelogic.info/docs/guide/date-time-random/): ZDT literals, parsing/formatting dates, date arithmetic, the random stream, `{ :random ... }` blocks, and seeds
 - [Structural Contracts](https://eucalypt.curvelogic.info/docs/guide/contracts/): Checking imported data against a type with `validate` and `ensure` from `contract.eu`
-- [IO and Shell Commands](https://eucalypt.curvelogic.info/docs/guide/io/): The IO monad, `io.shell`/`io.exec`, `{ :io ... }` blocks, and the `--allow-io` safety gate
+- [IO and Shell Commands](https://eucalypt.curvelogic.info/docs/guide/io/): The IO monad, `io.shell`/`io.exec`, reading files and directories, `{ :io ... }` blocks, and the `--allow-io` safety gate
 - [Monads and the monad() Utility](https://eucalypt.curvelogic.info/docs/guide/monads/): Monadic blocks and bracket pairs, the list monad (`{ :for ... }`), and building custom monads with `monad()`
 - [The State Monad](https://eucalypt.curvelogic.info/docs/guide/state-monad/): Threading block-valued state through a sequence of operations with the optional `state.eu` library
 - [Combining Effects: the do Monad](https://eucalypt.curvelogic.info/docs/guide/do-monad/): IO, random values and state in one `{ :do ... }` block, with the optional `do.eu` library

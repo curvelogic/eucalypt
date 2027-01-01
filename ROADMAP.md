@@ -179,15 +179,10 @@ of a name alone, is not shown.
 
 ### 5.2 Effects and IO
 
-**EF2: native filesystem IO** (0.17, eu-1tkk.3). IO is `io.shell`, `io.exec` and
-their variants, with the environment, the arguments and the time. Reading a
-directory tree means running `ls` or `find`, splitting one large string and
-rebuilding a list. Native `io.read-file`, `io.walk`, `io.ls`, `io.stat` and
-`io.glob` remove the subprocess and the text round trip, give structured
-results, and can be lazy, so that a large tree is not held in full. This is a
-gap in capability, not in speed. Done means that `io.walk` reads a tree of
-several thousand files into a structured value in well under a second, lazily
-where the consumer is lazy, with no shell.
+**EF2: native filesystem IO** (0.17, eu-1tkk.3). Built:
+`io.read-file`, `io.stat`, `io.ls`, `io.walk` and `io.glob` read files and
+directories with no shell, and give structured results. `io.walk` is lazy, so
+that a large tree is not held in full.
 
 **EF1: composing effects** (0.17+, eu-kc98.3). The `do` monad carries state,
 random numbers and IO in one block. The next step is one effect context that

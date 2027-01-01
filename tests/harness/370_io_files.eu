@@ -1,0 +1,79 @@
+"The native file functions: io.read-file, io.stat, io.ls, io.walk and io.glob. Uses --allow-io. Symbolic links and deleted files are in the unit tests of `src/driver/io_files.rs`, because a checkout may hold neither."
+
+` :suppress
+root: "tests/harness/testdata/io-files"
+
+` :suppress
+in-root(p): "{root}/{p}"
+
+` { target: :test-read-file requires-io: true }
+test-read-file: { :io
+  text: in-root("a.txt") io.read-file
+  data: in-root("sub/b.json") io.read-file io.map(parse-as(:json))
+  both: ["a.txt", "sub/deep/c.txt"] io.map-m(in-root ; io.read-file)
+}.({
+  text-ok: text //= "hello"
+  data-ok: data //= { x: 1 }
+  both-ok: both //= ["hello", "deep"]
+  RESULT: [text-ok, data-ok, both-ok] all-true? then(:PASS, :FAIL)
+})
+
+` { target: :test-stat requires-io: true }
+test-stat: { :io
+  file: in-root("a.txt") io.stat
+  dir: io.stat(root)
+  here: io.stat(".")
+}.({
+  file-ok: (file dissoc[:modified]) = { path: in-root("a.txt") name: "a.txt" type: :file size: 5 }
+  time-ok: file.modified > t"2000-01-01"
+  dir-ok: [dir.path, dir.name, dir.type] = [root, "io-files", :dir]
+  here-ok: here.name = "."
+  RESULT: [file-ok, time-ok, dir-ok, here-ok] all-true? then(:PASS, :FAIL)
+})
+
+` { doc: "Everything is listed, hidden files included, in order of name and with the path to open it by."
+    target: :test-ls requires-io: true }
+test-ls: { :io
+  entries: io.ls(root)
+  slash: io.ls("{root}/")
+}.({
+  names-ok: (entries map(.name)) = [".hidden", "a.txt", "latin1.dat", "sub"]
+  types-ok: (entries map(.type)) = [:file, :file, :file, :dir]
+  paths-ok: (entries map(.path)) = (entries map(.name) map(in-root))
+  slash-ok: (slash map(.path)) = (entries map(.path))
+  RESULT: [names-ok, types-ok, paths-ok, slash-ok] all-true? then(:PASS, :FAIL)
+})
+
+` { doc: "A directory comes before what it holds, and a list that is used twice is the same each time."
+    target: :test-walk requires-io: true }
+test-walk: { :io
+  entries: io.walk(root)
+  leaf: in-root("sub/deep") io.walk
+}.({
+  paths-ok: (entries map(.path)) = ([".hidden", "a.txt", "latin1.dat", "sub", "sub/b.json", "sub/deep", "sub/deep/c.txt"] map(in-root))
+  again-ok: (entries count) = 7
+  size-ok: (entries filter(_.type = :file) map(.size) sum) = 27
+  leaf-ok: (leaf map(.name)) = ["c.txt"]
+  RESULT: [paths-ok, again-ok, size-ok, leaf-ok] all-true? then(:PASS, :FAIL)
+})
+
+` { target: :test-glob requires-io: true }
+test-glob: { :io
+  star: in-root("*.txt") io.glob
+  deep: in-root("**/*.txt") io.glob
+  below: in-root("sub/**") io.glob
+  dirs: in-root("*/") io.glob
+  any: in-root("[ab].tx?") io.glob
+  name: in-root("sub/b.json") io.glob
+  past-file: in-root("a.txt/b") io.glob
+  none: in-root("*.nothing") io.glob
+}.({
+  star-ok: star = (["a.txt"] map(in-root))
+  deep-ok: deep = (["a.txt", "sub/deep/c.txt"] map(in-root))
+  below-ok: below = (["sub/b.json", "sub/deep", "sub/deep/c.txt"] map(in-root))
+  dirs-ok: dirs = (["sub"] map(in-root))
+  any-ok: any = star
+  name-ok: name = (["sub/b.json"] map(in-root))
+  none-ok: [past-file, none] = [[], []]
+  RESULT: [star-ok, deep-ok, below-ok, dirs-ok, any-ok, name-ok, none-ok] all-true? then(:PASS, :FAIL)
+})

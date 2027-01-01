@@ -289,13 +289,18 @@
         "exec-with",
         "fail",
         "filter-m",
+        "glob",
         "join",
+        "ls",
         "map",
         "map-m",
+        "read-file",
         "sequence",
         "shell",
         "shell-with",
-        "then"
+        "stat",
+        "then",
+        "walk"
       ],
       "properties": [
         "RANDOM_SEED",

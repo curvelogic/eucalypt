@@ -1,0 +1,3 @@
+exit: 1
+stderr: "io.read-file: 'tests/harness/testdata/io-files' is a directory"
+location: 2:7

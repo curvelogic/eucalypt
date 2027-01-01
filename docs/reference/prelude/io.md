@@ -32,6 +32,11 @@
 | `io.shell-with(opts, c)` | Run a shell command via sh -c with extra options merged in. Options may include stdin and timeout |
 | `io.exec(command)` | Run a command, given as a list of the program and its arguments, directly without a shell. Returns a block with stdout, stderr, and exit-code fields |
 | `io.exec-with(opts, command)` | As `io.exec`, with extra options merged in. Options may include stdin and timeout |
+| `io.read-file(p)` | The text of the file at path `p`, which must be UTF-8 |
+| `io.stat(p)` | Describe the file or directory at path `p`: a block of its `path`, `name`, `type` (`:file`, `:dir`, `:symlink` or `:other`), `size` in bytes and time last `modified`. A symbolic link is described itself, not what it points to |
+| `io.ls(p)` | What the directory `p` holds, in order of name, each described as by `io.stat` |
+| `io.walk(p)` | Everything below the directory `p`, each described as by `io.stat`, and each directory before what it holds. Directories are read as the list is used. Symbolic links are listed but not followed |
+| `io.glob(pattern)` | The paths that match a pattern, in order, or `[]`. `*` and `?` match within a name, `**` matches any number of directories and `[…]` one of some characters |
 | `io.check(result)` | Check a command result: if exit-code is non-zero, fail with the stderr message; otherwise return the result |
 | `io.checked` | Pipeline-friendly check: bind the preceding IO action through check |
 | `io.fail(msg)` | Fail the IO action with the given error message |

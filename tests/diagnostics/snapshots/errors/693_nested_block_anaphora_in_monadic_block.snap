@@ -28,4 +28,3 @@ error: a block with its own '•' cannot be inside another block with its own
   │
   = each `•` makes a function of the block it is in, and which block that is would not be clear
   = write one of the blocks as a named function: `f(y): { y: y }`
-
