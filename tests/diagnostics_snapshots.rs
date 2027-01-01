@@ -335,7 +335,7 @@ fn divergence_inventory_is_current() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 mod normalisation {
-    use super::engine::{facts, normalise, Primary};
+    use super::engine::{facts, header_path_with_slashes, normalise, Primary};
     use std::path::Path;
 
     fn norm(s: &str) -> String {
@@ -372,6 +372,32 @@ mod normalisation {
     fn replaces_the_checkout_path() {
         let raw = "error: could not read /tmp/some/checkout/foo.eu\n";
         assert_eq!(norm(raw), "error: could not read <root>/foo.eu\n");
+    }
+
+    /// A location in an imported file is rendered with the platform's
+    /// separator, so the goldens hold one spelling for all of them. A
+    /// backslash outside the header is content, and stays.
+    #[test]
+    fn location_headers_use_forward_slashes() {
+        let header = "  ┌─ tests\\harness\\errors\\testdata\\infinity.yaml:2:8";
+        let slashed = "  ┌─ tests/harness/errors/testdata/infinity.yaml:2:8";
+        assert_eq!(header_path_with_slashes(header, '\\'), slashed);
+        assert_eq!(header_path_with_slashes(header, '/'), header);
+
+        for content in ["2 │ result: c\"a\\tb\"", "  help: write it as \\{"] {
+            assert_eq!(header_path_with_slashes(content, '\\'), content);
+        }
+    }
+
+    /// The same through `normalise`, with a header this platform would render.
+    #[test]
+    fn normalises_separators_in_location_headers() {
+        let file = ["tests", "harness", "a.yaml"].join(std::path::MAIN_SEPARATOR_STR);
+        let excerpt = "  │\n2 │ x: c\"a\\tb\"\n";
+        assert_eq!(
+            norm(&format!("error: boom\n  ┌─ {file}:2:8\n{excerpt}")),
+            format!("error: boom\n  ┌─ tests/harness/a.yaml:2:8\n{excerpt}")
+        );
     }
 
     #[test]
