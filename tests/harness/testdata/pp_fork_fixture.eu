@@ -1,10 +1,9 @@
 # eu-u9xj.6 (PP) fixture for the out-of-process fork-path equivalence test
-# (test_pp_fork_path_equivalence_both_dispatch_configs in harness_test.rs). Rendered
-# under three configurations — fork/default, fork/byte-dispatch, sequential — whose
-# stdout must be byte-identical. Mixes scalar, string, and block results so
+# (test_pp_fork_path_equivalence in harness_test.rs). Rendered under two
+# configurations — forked and sequential — whose stdout must be byte-identical. Mixes scalar, string, and block results so
 # the value serialiser's subset is exercised across the fork boundary.
 #
-# Comparing the three configurations proves the fork path agrees with the
+# Comparing the two configurations proves the fork path agrees with the
 # sequential path, but NOT that either agrees with ordinary evaluation: both
 # share the same serialise/deserialise codec, so no codec defect could ever
 # fail that comparison. The `-ok` bindings below therefore compare against

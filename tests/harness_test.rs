@@ -1054,9 +1054,7 @@ pub fn test_harness_127() {
 /// value, not behind an alias over that frame, which would pin the frame
 /// and its `st` in every merged block (eu-mjbfu). Unfixed, it still
 /// completes under the heap limit (about 2,000 blocks), so the peak-blocks
-/// bound is what gates it. It runs under both dispatch paths, because the
-/// pre-decoded and byte-dispatch argument builders each have their own
-/// settledness predicate (`bc_is_settled_pd`, `bc_is_settled`).
+/// bound is what gates it. The settledness predicate is `bc_is_settled`.
 #[test]
 pub fn test_harness_127_merge_retention() {
     let file = "127_merge_metadata.eu";
@@ -1078,21 +1076,18 @@ pub fn test_harness_127_merge_retention() {
              their predecessors (eu-5ehp6)"
         );
     }
-    for predecode in ["1", "0"] {
-        let peak = stat_with_env(
-            file,
-            "merge-chain-arg",
-            &["--heap-limit-mib", "64"],
-            &[("EU_PREDECODE", predecode)],
-            "Peak Blocks",
-        );
-        assert!(
-            peak < 1500,
-            "merge-chain-arg (EU_PREDECODE={predecode}) peaked at {peak} heap \
-             blocks: an evaluated native argument is passed as an alias over the \
-             caller's frame, pinning every earlier version (eu-mjbfu)"
-        );
-    }
+    let peak = stat(
+        file,
+        "merge-chain-arg",
+        &["--heap-limit-mib", "64"],
+        "Peak Blocks",
+    );
+    assert!(
+        peak < 1500,
+        "merge-chain-arg peaked at {peak} heap blocks: an evaluated native \
+         argument is passed as an alias over the caller's frame, pinning every \
+         earlier version (eu-mjbfu)"
+    );
 }
 
 /// Merging onto a block with 80,000 layers of metadata takes time in
@@ -3892,33 +3887,11 @@ fn ticks(file: &str, target: &str, flags: &[&str]) -> u64 {
 /// One numeric `-S` statistic (e.g. `Ticks`, `Peak Blocks`) for one target
 /// of a harness file.
 fn stat(file: &str, target: &str, flags: &[&str], name: &str) -> u64 {
-    stat_with_env(file, target, flags, &[], name)
-}
-
-/// [`stat`], with extra environment variables set for the `eu` process.
-fn stat_with_env(
-    file: &str,
-    target: &str,
-    flags: &[&str],
-    env: &[(&str, &str)],
-    name: &str,
-) -> u64 {
-    stat_env_stdout(file, target, flags, env, name).0
+    stat_and_stdout(file, target, flags, name).0
 }
 
 /// [`stat`], with the target's rendered output.
 fn stat_and_stdout(file: &str, target: &str, flags: &[&str], name: &str) -> (u64, String) {
-    stat_env_stdout(file, target, flags, &[], name)
-}
-
-/// [`stat_with_env`], with the target's rendered output.
-fn stat_env_stdout(
-    file: &str,
-    target: &str,
-    flags: &[&str],
-    env: &[(&str, &str)],
-    name: &str,
-) -> (u64, String) {
     let path = format!("tests/harness/{file}");
     let mut args = vec!["run"];
     if !flags.contains(&"--heap-limit-mib") {
@@ -3930,7 +3903,6 @@ fn stat_env_stdout(
     args.extend_from_slice(&["-S", "-t", target, &path]);
     let output = std::process::Command::new(eu_binary())
         .args(&args)
-        .envs(env.iter().copied())
         .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -5010,27 +4982,24 @@ pub fn test_223_max_of_linear() {
 }
 
 /// eu-u9xj.6 (PP) — the actual COW-fork path, validated out of process (a
-/// fresh single-threaded-at-fork `eu` binary, safe to fork) on BOTH bytecode
-/// dispatch configurations (default pre-decoded, and `EU_PREDECODE=0`
-/// byte-dispatch). Their stdout must be byte-identical to the sequential
-/// (oracle) run — the core "never semantically observable" guarantee (spec
-/// §8) plus dispatch-config equivalence (spike R5). eu-1hcw retains the
-/// byte-dispatch path through a soak period.
+/// fresh single-threaded-at-fork `eu` binary, safe to fork). Its stdout must
+/// be byte-identical to the sequential (oracle) run — the core "never
+/// semantically observable" guarantee (spec §8).
 ///
 /// GC verification of the fork path is not forced here (a blob-less debug
 /// binary compiling the prelude from source under `EU_GC_VERIFY=2`, spawned
-/// three times, is far too slow for the shared blob-less `test` job). Instead
+/// twice, is far too slow for the shared blob-less `test` job). Instead
 /// the dedicated `test-pp-parallelism` CI job runs this test with a prelude
 /// blob generated first and `EU_GC_VERIFY=2` in the job environment, which the
 /// spawned binary inherits — forking under verification, quickly.
 ///
-/// The parallel runs assert on `EU_PP_TRACE` that they DID fork. Without that
+/// The parallel run asserts on `EU_PP_TRACE` that it DID fork. Without that
 /// the test is a tautology: the whole point of the design is that the fork is
 /// unobservable in the output, so a build that silently never forks — because
 /// the process is not a declared fork-safe host, say — would pass by matching
 /// the oracle it never left.
 #[test]
-pub fn test_pp_fork_path_equivalence_both_dispatch_configs() {
+pub fn test_pp_fork_path_equivalence() {
     let fixture = "tests/harness/testdata/pp_fork_fixture.eu";
 
     let run = |env: &[(&str, &str)], must_fork: bool| -> String {
@@ -5062,9 +5031,8 @@ pub fn test_pp_fork_path_equivalence_both_dispatch_configs() {
         }
         let stdout = String::from_utf8(out.stdout).expect("eu stdout was not utf-8");
         // The fixture's own oracle checks: `par-*` compared against `map`
-        // itself, as rendered text. Comparing the three configurations with
-        // each other cannot catch a codec defect — they all share the codec —
-        // so these are what gate it (metadata loss, eu-u9xj.6 review A2).
+        // itself, as rendered text. Comparing the two configurations with each
+        // other cannot catch a codec defect — they share the codec — so these are what gate it (metadata loss, eu-u9xj.6 review A2).
         for key in ["map-ok", "meta-ok"] {
             assert!(
                 stdout.contains(&format!("{key}: true")),
@@ -5078,21 +5046,10 @@ pub fn test_pp_fork_path_equivalence_both_dispatch_configs() {
     // 16 elements now clear the default threshold too — the oracle must
     // force the sequential path explicitly (it no longer falls out of
     // "just don't override anything") to stay a genuine sequential baseline
-    // rather than silently becoming a third fork run.
+    // rather than silently becoming a second fork run.
     let oracle = run(&[("EU_PP_THRESHOLD", "999999999")], false);
-    let fork_predecoded = run(
+    let forked = run(
         &[
-            ("EU_PP_THRESHOLD", "1"),
-            ("EU_PP_WORKERS", "4"),
-            ("EU_PP_TRACE", "1"),
-        ],
-        true,
-    );
-    // eu-1hcw: the byte-dispatch path within the bytecode engine, retained
-    // through a soak period.
-    let fork_byte_dispatch = run(
-        &[
-            ("EU_PREDECODE", "0"),
             ("EU_PP_THRESHOLD", "1"),
             ("EU_PP_WORKERS", "4"),
             ("EU_PP_TRACE", "1"),
@@ -5101,12 +5058,8 @@ pub fn test_pp_fork_path_equivalence_both_dispatch_configs() {
     );
 
     assert_eq!(
-        fork_predecoded, oracle,
-        "pre-decoded fork path diverged from the sequential result"
-    );
-    assert_eq!(
-        fork_byte_dispatch, oracle,
-        "byte-dispatch fork path diverged from the sequential result"
+        forked, oracle,
+        "the fork path diverged from the sequential result"
     );
 }
 
@@ -5312,11 +5265,6 @@ pub fn test_pp_arena_overflow_falls_back_to_sequential() {
 /// Fault-injection verified: holding the element and result handles on the
 /// Rust stack across the forces (the pre-fix shape) makes this SIGSEGV or
 /// panic 3/3 in both configurations; restoring the root set makes it pass.
-///
-/// The sequential configuration runs with the default dispatch only. The
-/// driver and serialiser are written entirely against the `IntrinsicMachine`
-/// ABI, so there is one implementation for both dispatch paths, and byte
-/// dispatch is covered by the fork configuration below.
 #[test]
 pub fn test_pp_gc_collects_during_par_map() {
     let seq_fixture = "tests/harness/testdata/pp_gc_stress_fixture.eu";
@@ -5335,7 +5283,7 @@ pub fn test_pp_gc_collects_during_par_map() {
         // a fixture chosen to collect as often as possible multiplied the job
         // from under two minutes to sixteen. The fork path still runs under
         // `EU_GC_VERIFY=2` in that job via
-        // `test_pp_fork_path_equivalence_both_dispatch_configs`, so no
+        // `test_pp_fork_path_equivalence`, so no
         // coverage is lost.
         cmd.env_remove("EU_GC_VERIFY");
         for (k, v) in env {
@@ -5385,30 +5333,26 @@ pub fn test_pp_gc_collects_during_par_map() {
     // Only unix has a fork path; elsewhere this is a second sequential run and
     // the flag has no effect.
     //
-    // Both dispatch paths: the default, and byte dispatch (`EU_PREDECODE=0`),
-    // which eu-1hcw retains through a soak period.
-    for dispatch in [None, Some(("EU_PREDECODE", "0"))] {
-        let mut env = vec![
+    // A larger fixture than the sequential configuration above: the fork path
+    // splits the work four ways, so each worker needs enough allocation
+    // *within its own chunk* to trigger a collection. On a smaller shape no
+    // worker collects and removing the worker-loop root set goes undetected —
+    // verified (again after eu-oaz72.4 changed the trigger), which is why
+    // there are two fixtures.
+    let forked = run(
+        fork_fixture,
+        &[
             ("EU_GC_STRESS", "1"),
             ("EU_PP_THRESHOLD", "1"),
             ("EU_PP_WORKERS", "4"),
             ("EU_PP_STRICT", "1"),
-        ];
-        if let Some(e) = dispatch {
-            env.push(e);
-        }
-        // A larger fixture than the sequential configuration above: the fork
-        // path splits the work four ways, so each worker needs enough
-        // allocation *within its own chunk* to trigger a collection. On a
-        // smaller shape no worker collects and removing the worker-loop root
-        // set goes undetected — verified (again after eu-oaz72.4 changed the
-        // trigger), which is why there are two fixtures.
-        let forked = run(fork_fixture, &env, "8");
-        assert_eq!(
-            forked, fork_oracle,
-            "par-map (fork path, dispatch {dispatch:?}) diverged from map under GC stress"
-        );
-    }
+        ],
+        "8",
+    );
+    assert_eq!(
+        forked, fork_oracle,
+        "par-map (fork path) diverged from map under GC stress"
+    );
 }
 
 /// The parallel driver and its codec root everything they hold: a collection
@@ -5509,28 +5453,19 @@ pub fn test_pp_gc_collects_while_building_result() {
 
     // The fork path: the parent rebuilds every worker's results through the
     // codec and builds the list from them. `EU_PP_STRICT=1` so a fault is an
-    // error rather than a silent sequential re-run. Both dispatch configs, as
-    // in the test above. On non-unix these are further sequential runs.
-    let fork_envs: Vec<Vec<(&str, &str)>> = [None, Some(("EU_PREDECODE", "0"))]
-        .into_iter()
-        .map(|dispatch| {
-            knob.iter()
-                .copied()
-                .chain([
-                    ("EU_PP_THRESHOLD", "1"),
-                    ("EU_PP_WORKERS", "4"),
-                    ("EU_PP_STRICT", "1"),
-                ])
-                .chain(dispatch)
-                .collect()
-        })
+    // error rather than a silent sequential re-run. On non-unix this is a
+    // second sequential run.
+    let fork_env: Vec<(&str, &str)> = knob
+        .iter()
+        .copied()
+        .chain([
+            ("EU_PP_THRESHOLD", "1"),
+            ("EU_PP_WORKERS", "4"),
+            ("EU_PP_STRICT", "1"),
+        ])
         .collect();
 
-    let configs: Vec<(&str, &Vec<(&str, &str)>)> = std::iter::once(("sequential", &sequential_env))
-        .chain(fork_envs.iter().map(|e| ("fork", e)))
-        .collect();
-
-    for (path, env) in configs {
+    for (path, env) in [("sequential", &sequential_env), ("fork", &fork_env)] {
         // `EU_PP_TRACE` only reports on unix, where there is a fork path to
         // tell apart from; elsewhere every run is sequential.
         let (expect_trace, expected) = match path {

@@ -1521,11 +1521,10 @@ impl ProtoSyntax for ProtoAppGroup {
         // `Update` continuation with it (eu-1tkk.7.18), and that continuation
         // stays on the stack for the whole of the callee's evaluation.
         //
-        // Cost: none on the default engine. Pre-decoded bytecode dispatch folds
-        // `Op::Ann` out at decode time (BV2 design §3, `Decoder::ordinal_for`),
-        // recording its smid in the `smids` side table that the dispatch prologue
-        // already reads unconditionally, so no dispatch step is added. The blob
-        // and source prelude are both compiled with `generate_annotations: false`,
+        // Cost: none. The engine folds `Op::Ann` out at decode time (BV2 design
+        // §3, `Decoder::ordinal_for`), recording its smid in the `smids` side
+        // table that the dispatch prologue already reads unconditionally, so no
+        // dispatch step is added. The blob and source prelude are both compiled with `generate_annotations: false`,
         // so no prelude call site is affected at all.
         let stg = if compiler.generate_annotations() && self.smid.is_valid() {
             dsl::ann(self.smid, stg)

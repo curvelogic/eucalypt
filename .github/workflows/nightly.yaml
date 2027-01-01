@@ -153,54 +153,6 @@ jobs:
         env:
           EU_GC_STRESS: "1"
 
-  test-byte-dispatch-baseline:
-    name: Byte-dispatch harness (soak baseline)
-    needs: commit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ needs.commit.outputs.sha }}
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-      - name: Build release binary
-        run: cargo build --release
-      # Pre-decoded dispatch is the default within the bytecode engine as of
-      # Phase 2 (eu-vcr8); the standard `test` job exercises it. The
-      # byte-dispatch path is retained for the soak period ahead of Phase 3
-      # deletion (eu-1hcw), so run the full harness on it too (behind
-      # EU_PREDECODE=0) to keep it from silently rotting before deletion.
-      - name: Run harness on byte-dispatch path
-        run: ./target/release/eu test --allow-io tests/harness
-        env:
-          EU_PREDECODE: "0"
-
-  test-byte-dispatch-blob:
-    # The blob-mode half of the byte-dispatch soak (eu-oaz72.102). The job
-    # above runs with no `lib/prelude.blob` (it is gitignored), so the
-    # byte-dispatch side of a blob-only fix — e.g. LookupLit's Update of a
-    # Global thunk (PR #1184) — was exercised by no CI job. This one builds
-    # the blob first, as released binaries do, and runs the same harness.
-    name: Byte-dispatch + blob harness (soak baseline)
-    needs: commit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ needs.commit.outputs.sha }}
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-      - name: Generate prelude blob
-        run: cargo run --package xtask -- prelude-compile
-      - name: Build release binary
-        run: cargo build --release
-      - name: Run harness on byte-dispatch + blob path
-        run: ./target/release/eu test --allow-io tests/harness
-        env:
-          EU_PREDECODE: "0"
-
   release-candidate-linux:
     name: Release Linux x86_64
     needs: commit
@@ -384,8 +336,6 @@ jobs:
       - test-gc-verified
       - asan
       - test-aarch64-sequential
-      - test-byte-dispatch-baseline
-      - test-byte-dispatch-blob
       - release-candidate-linux
       - release-candidate-linux-arm
       - release-candidate-macos

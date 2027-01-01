@@ -1,6 +1,6 @@
 //! Bytecode continuations (spec §6.2).
 //!
-//! Code pointers are `CodeRef` bytecode offsets, so the GC impl has none to
+//! Code pointers are `CodeRef` instruction ordinals, so the GC impl has none to
 //! scan: branch bodies, fallbacks, handlers and seq bodies are inert `u32`s.
 //! Only heap values — env frames, `ApplyTo`/`LookupLitForce` closures, and the
 //! `Array` backings — are traced. The exception is `Update`'s `Array` backing,
@@ -25,32 +25,13 @@ use super::{BcClosure, BcEnvFrame, BcValue, CodeRef};
 #[derive(Clone)]
 pub enum BcContinuation {
     /// Expect a data constructor and match to a branch (or native to fallback).
+    ///
+    /// It names the Case's densified branch table by `(start, len)` into the
+    /// **off-heap, immutable** `DecodedProgram::branches` pool (design §1.2),
+    /// so a `Case` allocates nothing and the only GC pointer to scan is
+    /// `environment`. The branch for a tag is
+    /// `branches[branch_start + (tag - min_tag)]`.
     Branch {
-        /// Lowest tag in the branch table.
-        min_tag: Tag,
-        /// Indexed branch table: entry at `[tag - min_tag]` holds the code
-        /// offset for that tag, or `None` if no branch exists.
-        branch_table: Array<Option<CodeRef>>,
-        /// Fallback code offset for unmatched data or native.
-        fallback: Option<CodeRef>,
-        /// Environment of the case statement.
-        environment: RefPtr<BcEnvFrame>,
-        /// Source annotation at the point the case was pushed.
-        annotation: Smid,
-    },
-    /// The pre-decoded (`EU_PREDECODE`) form of [`BcContinuation::Branch`]
-    /// (design §1.2, drop_cons residual): instead of owning a fresh GC-heap
-    /// `Array<Option<CodeRef>>` rebuilt on every `Case` dispatch, it references
-    /// the Case's densified branch table by `(start, len)` index into the
-    /// **off-heap, immutable** `DecodedProgram::branches` pool. Every field is
-    /// inert — the pool indices, the fallback ordinal (with the `NO_BRANCH`
-    /// sentinel) and `min_tag` are all plain scalars — so the only GC pointer to
-    /// scan is `environment` (see the `GcScannable` impl below), strictly less
-    /// surface than `Branch`'s scanned `Array` backing. `(start, len)` indices
-    /// (not a slice) are used deliberately so the reference survives any pool
-    /// growth (the pool is a `Vec`); the resolver reads `branches[start + (tag -
-    /// min_tag)]` at match time.
-    BranchPredecoded {
         /// Lowest tag in the branch run.
         min_tag: Tag,
         /// Start index into `DecodedProgram::branches`.
@@ -164,28 +145,6 @@ pub enum BcContinuation {
 
 impl StgObject for BcContinuation {}
 
-impl BcContinuation {
-    /// O(1) tag dispatch for a `Branch` continuation: look up the branch
-    /// code offset for `tag` by direct indexing (mirrors
-    /// `cont::match_tag`). Returns `None` for any non-`Branch` variant.
-    pub fn match_tag(&self, tag: Tag) -> Option<CodeRef> {
-        match self {
-            BcContinuation::Branch {
-                min_tag,
-                branch_table,
-                ..
-            } => {
-                if tag < *min_tag {
-                    return None;
-                }
-                let index = (tag - *min_tag) as usize;
-                branch_table.get(index).flatten()
-            }
-            _ => None,
-        }
-    }
-}
-
 #[deny(clippy::wildcard_enum_match_arm)]
 impl GcScannable for BcContinuation {
     fn scan<'a>(
@@ -195,22 +154,6 @@ impl GcScannable for BcContinuation {
         out: &mut Vec<ScanPtr<'a>>,
     ) {
         match self {
-            BcContinuation::Branch {
-                min_tag: _,
-                branch_table,
-                fallback: _,
-                environment,
-                annotation: _,
-            } => {
-                // The branch table is a heap `Array`, so its backing is
-                // marked/evacuated — but its entries are inert `CodeRef`s,
-                // so no entry is traced.
-                marker.scan_backing(branch_table, scope, out);
-                // `fallback` is an inert `CodeRef` — not traced.
-                if marker.mark(*environment) {
-                    out.push(ScanPtr::from_non_null(scope, *environment));
-                }
-            }
             BcContinuation::Update {
                 bindings: _,
                 index: _,
@@ -220,7 +163,7 @@ impl GcScannable for BcContinuation {
                 // reaches it; `release_unreachable_slot` clears it otherwise
                 // (eu-x4ygj).
             }
-            BcContinuation::BranchPredecoded {
+            BcContinuation::Branch {
                 min_tag: _,
                 branch_start: _,
                 branch_len: _,
@@ -313,20 +256,6 @@ impl GcScannable for BcContinuation {
 
     fn scan_and_update(&mut self, heap: &CollectorHeapView<'_>) {
         match self {
-            BcContinuation::Branch {
-                min_tag: _,
-                branch_table,
-                fallback: _,
-                environment,
-                annotation: _,
-            } => {
-                // Update the backing ptr if the branch_table was evacuated.
-                // Entries are inert `CodeRef`s and need no per-entry fixup.
-                heap.update_backing(branch_table);
-                if let Some(new) = heap.forwarded_to(*environment) {
-                    *environment = new;
-                }
-            }
             BcContinuation::Update {
                 bindings,
                 index: _,
@@ -336,7 +265,7 @@ impl GcScannable for BcContinuation {
                 // one has no backing and is left alone.
                 heap.update_backing(bindings);
             }
-            BcContinuation::BranchPredecoded {
+            BcContinuation::Branch {
                 min_tag: _,
                 branch_start: _,
                 branch_len: _,
@@ -443,46 +372,5 @@ impl BcContinuation {
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::eval::memory::alloc::ScopedAllocator;
-    use crate::eval::memory::heap::Heap;
-    use crate::eval::memory::mutator::MutatorHeapView;
-
-    #[test]
-    fn branch_match_tag_indexes_table() {
-        let heap = Heap::new();
-        let view = MutatorHeapView::new(&heap);
-
-        let env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
-        let branch_table: Array<Option<CodeRef>> =
-            view.array(&[Some(100u32), Some(200u32)]).unwrap();
-
-        let cont = BcContinuation::Branch {
-            min_tag: 5,
-            branch_table,
-            fallback: Some(999),
-            environment: env,
-            annotation: Smid::default(),
-        };
-
-        assert_eq!(cont.match_tag(5), Some(100));
-        assert_eq!(cont.match_tag(6), Some(200));
-        assert_eq!(cont.match_tag(4), None); // below min_tag
-        assert_eq!(cont.match_tag(99), None); // out of range
-    }
-
-    #[test]
-    fn non_branch_match_tag_is_none() {
-        let cont = BcContinuation::Update {
-            bindings: Array::default(),
-            index: 0,
-            annotation: Smid::default(),
-        };
-        assert_eq!(cont.match_tag(0), None);
     }
 }

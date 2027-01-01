@@ -13,7 +13,7 @@
 //! Two representation changes accompany the decode (design §2.3, §3):
 //!
 //! - **`CodeRef` means an instruction ordinal**, not a byte offset, in every
-//!   structure the pre-decoded engine reads (closures, program tables,
+//!   structure the engine reads (closures, program tables,
 //!   continuations, pool entries). A [`DecodedProgram`] therefore carries
 //!   ordinal-space copies of every root table (`blackhole`, `templates`, the
 //!   apply/meta/producer templates, `pap`, and the per-slot global entries);
@@ -306,11 +306,10 @@ impl<'a> Decoder<'a> {
     /// ordinal in the `smids` side table. Every reference to the `Ann` offset
     /// therefore resolves straight to the body ordinal (cached in `ord_of`), so
     /// the dispatch loop never steps an `Ann`. Chained `Ann`s collapse onto the
-    /// same body ordinal, innermost-smid-wins (first assignment) — matching the
-    /// byte path, where the innermost `Ann` sets `state.annotation` last before
-    /// the body runs. The body's own smid (a `DirectApp`/`LookupLit` inline
-    /// smid, set when it is decoded later) still overwrites, matching the byte
-    /// path's per-op `state.annotation = smid`.
+    /// same body ordinal, innermost-smid-wins (first assignment) — the
+    /// annotation nearest the body is the one in force when it runs. The
+    /// body's own smid (a `DirectApp`/`LookupLit` inline smid, set when it is
+    /// decoded later) still overwrites it.
     fn ordinal_for(&mut self, byte_off: CodeRef) -> CodeRef {
         if let Some(&ord) = self.ord_of.get(&byte_off) {
             return ord;
