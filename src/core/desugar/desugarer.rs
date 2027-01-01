@@ -279,10 +279,9 @@ impl<'smap> Desugarer<'smap> {
         self.bracket_pairs.clone()
     }
 
-    /// Give each bracket pair of `outer` the meaning it has there, where a
-    /// declaration now out of scope has changed it.
+    /// Go back to the bracket pairs of `outer`, and no others.
     pub fn leave_bracket_scope(&mut self, outer: BracketPairs) {
-        self.bracket_pairs.extend(outer);
+        self.bracket_pairs = outer;
     }
 
     /// Start with the bracket pairs that the inputs before this one declare.

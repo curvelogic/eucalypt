@@ -57,6 +57,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu -e` reads piped input when no input is named** (see *Fixed*). It therefore waits for standard input to end: a program that runs `eu -e` with standard input left open, or in a shell `while read` loop whose lines it would take, should redirect it from `/dev/null`.
 - **Importing standard input or a pipe as a stream in two declarations is an error** (see *Fixed*): the first to be read got the lines and the other got none.
 - **`-t` with `-e` is a usage error** (see *Fixed*).
+- **A monadic bracket pair cannot be used outside its scope** (see *Fixed*): where its `bind` and `return` are names, as in `⟦{}⟧: { :monad bind: my-bind return: my-return }` from outside the block that declares it, it also worked after that block.
 - **The first file found is the one read** (see *Fixed*): one that is not UTF-8 text is an error, where the search went on to the next of that name.
 - **`eu x.xml` and an import of `x.xml` read XML** (see *Fixed*): without `xml@` the file was read as eucalypt.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
@@ -266,7 +267,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The browser build compiles a program as `eu` does**: it left out several steps. Some `:for`, `:let` and other monad blocks gave a wrong value or an error, a `main` target was ignored, a type string such as `s"Shape"` did not see the type it names, and `x: x` ran until it failed where `eu` reports it at once.
 - **`eu dump ast` shows files in the order they are read**: with several files, the order was different on each run.
 - **A parameter that cannot be read as a pattern is reported**: `f([1], y): y` and `g([]): 3` left the parameter out, so `f` took one argument and `g` none. Each is now an error at the part that gives no name.
-- **A monadic bracket pair declared in one input can be used in the next**: `eu m.eu o.eu`, with `⟦{}⟧` declared in `m.eu`, failed with `block-style content inside non-monad bracket pair`, and so did `eu m.eu -e '⟦ … ⟧'`. A bracket pair that is a function, `⟦x⟧: …`, also hides an imported monadic one of the same brackets now, and one declared in an inner block no longer replaces the outer one after that block. A declaration can use a bracket pair that its own metadata imports (eu-xind0.31).
+- **A monadic bracket pair declared in one input can be used in the next**: `eu m.eu o.eu`, with `⟦{}⟧` declared in `m.eu`, failed with `block-style content inside non-monad bracket pair`, and so did `eu m.eu -e '⟦ … ⟧'`. Bracket pairs now follow the scope of other names: one can be used before its declaration, and in a declaration whose own metadata imports it; one that is a function, `⟦x⟧: …`, hides an imported monadic one; and one ends with the block, or the named import, that it is in (eu-xind0.31).
 
 ### Documentation
 
