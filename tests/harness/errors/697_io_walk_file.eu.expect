@@ -1,0 +1,3 @@
+exit: 1
+stderr: "io.walk: cannot read 'tests/harness/testdata/io-files/a.txt': not a directory"
+location: 2:22

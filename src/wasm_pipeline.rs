@@ -365,7 +365,7 @@ fn run_pipeline(
         );
         let mut d = Desugarer::new(&contents, &mut source_map);
         let unit = d.translate_unit(&prelude_input);
-        interface.drain_desugarer_monad_registries(&mut d);
+        interface.drain_desugarer_monad_registries(&prelude_input, &mut d);
         unit.map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?
     };
 

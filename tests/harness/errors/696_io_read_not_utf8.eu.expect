@@ -1,0 +1,3 @@
+exit: 1
+stderr: "is not UTF-8 text: byte 3 is not valid"
+location: 2:7

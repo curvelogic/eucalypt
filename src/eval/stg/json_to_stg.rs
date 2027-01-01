@@ -44,25 +44,24 @@ fn json_array_to_stg(items: &[Value]) -> Rc<StgSyn> {
 
 /// Convert a JSON object to an STG block.
 fn json_object_to_stg(map: &serde_json::Map<String, Value>) -> Rc<StgSyn> {
-    if map.is_empty() {
-        // Empty block: BLOCK(NIL)
-        let bindings: Vec<LambdaForm> = vec![value(nil()), value(block(lref(0)))];
-        return letrec_(bindings, local(1));
-    }
+    block_to_stg(
+        map.iter()
+            .map(|(key, val)| (key.as_str(), json_to_stg(val)))
+            .collect(),
+    )
+}
 
-    // Build pair list then wrap in BLOCK
+/// An STG block of `fields`, each a key and a value that is a data literal.
+pub fn block_to_stg(fields: Vec<(&str, Rc<StgSyn>)>) -> Rc<StgSyn> {
+    // A list of pairs, built from its end and wrapped in BLOCK.
     let mut bindings: Vec<LambdaForm> = vec![value(nil())];
-    for (key, val) in map.iter().rev() {
-        let val_stg = json_to_stg(val);
-        bindings.push(value(val_stg));
-        let val_idx = bindings.len() - 1;
-        bindings.push(value(pair(key.as_str(), lref(val_idx))));
-        let pair_idx = bindings.len() - 1;
-        let prev_list = pair_idx - 2;
-        bindings.push(value(cons(lref(pair_idx), lref(prev_list))));
+    for (key, val) in fields.into_iter().rev() {
+        let list = bindings.len() - 1;
+        bindings.push(value(val));
+        bindings.push(value(pair(key, lref(list + 1))));
+        bindings.push(value(cons(lref(list + 2), lref(list))));
     }
-    let list_idx = bindings.len() - 1;
-    bindings.push(value(block(lref(list_idx))));
-    let block_idx = bindings.len() - 1;
-    letrec_(bindings, local(block_idx))
+    let list = bindings.len() - 1;
+    bindings.push(value(block(lref(list))));
+    letrec_(bindings, local(list + 1))
 }

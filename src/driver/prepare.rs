@@ -170,7 +170,13 @@ pub fn prepare(
         let mut translate_errors: Vec<EucalyptError> = Vec::new();
 
         for i in &effective_inputs {
-            if let Err(e) = loader.translate(i) {
+            let collected = opt.collection().is_some() && opt.explicit_inputs().contains(i);
+            let translated = if collected {
+                loader.translate_apart(i)
+            } else {
+                loader.translate(i).map(|_| ())
+            };
+            if let Err(e) = translated {
                 translate_errors.push(e);
             }
         }

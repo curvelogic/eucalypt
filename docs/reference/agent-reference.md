@@ -1445,6 +1445,25 @@ Returns defaults block with parsed values overridden, plus `args` key for positi
 
 See `docs/reference/prelude/io.md` for full documentation.
 
+### 3.7 Reading Files and Directories
+
+IO actions, so they need `-I` and an `:io` block (or `io.map`) to use the result. Paths are relative to the working directory. None of them runs a command, and there is no function that writes a file.
+
+| Function | Result |
+|----------|--------|
+| `io.read-file(path)` | The text of a UTF-8 file |
+| `io.stat(path)` | `{path, name, type, size, modified}`; `type` is `:file`, `:dir`, `:symlink` or `:other` |
+| `io.ls(path)` | A list of such blocks for what a directory holds, in order of name |
+| `io.walk(path)` | The same for everything below a directory, read lazily |
+| `io.glob(pattern)` | Paths that match a pattern with `*`, `?`, `[…]` or `**`, or `[]` |
+
+<!-- notest: reads the working directory -->
+```eu,notest
+main: { :io entries: io.walk("src") }.(entries filter(_.type = :file) map(.size) sum)
+```
+
+To run a program instead, see `io.shell` and `io.exec` in `docs/guide/io.md`.
+
 ---
 
 ## 4. Pipeline Patterns and Idioms

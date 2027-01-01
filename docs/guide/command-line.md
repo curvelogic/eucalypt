@@ -299,17 +299,17 @@ eu --seed 42 template.eu
 
 ## IO Permission
 
-Programs that use the IO monad (`io.shell`, `io.exec`, and friends)
-must be run with `-I`/`--allow-io`, or evaluation fails with a
-permission error before any shell command runs:
+Programs that use the IO monad (`io.shell`, `io.exec`, `io.read-file` and
+friends) must be run with `-I`/`--allow-io`, or evaluation fails with a
+permission error before any command runs or file is read:
 
 ```sh
 eu -I deploy.eu
 eu --allow-io deploy.eu
 ```
 
-This is a safety gate — code that shells out is not allowed to run
-by accident. See [IO and Shell Commands](io.md) for the full IO
+This is a safety gate — code that shells out or reads files is not
+allowed to run by accident. See [IO and Shell Commands](io.md) for the full IO
 monad guide.
 
 ## The Formatter

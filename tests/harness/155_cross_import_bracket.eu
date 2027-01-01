@@ -1,6 +1,9 @@
 { doc: "Cross-import bracket: a block-mode bracket defined in an imported file."
   import: "testdata/155_cross_import_bracket_lib.eu" }
 
+list-bind(m, f): m mapcat(f)
+list-return(v): [v]
+
 ` :main
 tests: {
   ` "bracket pair defined in the library parses as block mode via colon heuristic"
@@ -8,4 +11,73 @@ tests: {
 
   ` "two bindings in cross-imported block bracket"
   cross-two: ⟦ a: 10  b: a + 5 ⟧.b //= 15
+
+  ` "a bracket pair that is a function hides it, in the block that declares it"
+  hidden-by-function: { ⟦xs⟧: xs count  n: ⟦ 7 8 9 ⟧ }.n //= 3
+
+  ` "after that block, the library's is in scope again"
+  after-function: ⟦ x: [1, 2] ⟧.(x count) //= 2
+
+  ` "and beside that block, in one expression"
+  beside-function: [{ ⟦xs⟧: xs count  n: ⟦ 7 8 9 ⟧ }.n, ⟦ r: 42 ⟧.r] //= [3, 42]
+
+  ` "one with a monad of its own hides it too"
+  hidden-by-monad: {
+    ⟦{}⟧: { :monad bind: list-bind  return: list-return }
+    n: ⟦ x: [1, 2] ⟧.(x + 1)
+  }.n //= [2, 3]
+
+  ` "after that block, the library's is in scope again"
+  after-monad: ⟦ x: [1, 2] ⟧.(x count) //= 2
+
+  ` { doc: "a declaration can use the bracket pair that it imports"
+      import: "testdata/155_list_bracket_lib.eu" }
+  imports-its-own: ⟦ x: [1, 2] ⟧.(x + 1) //= [2, 3]
+
+  ` "after it, the library's is in scope again"
+  after-import: ⟦ x: [1, 2] ⟧.(x count) //= 2
+
+  ` "the same where the declaration takes a value apart"
+  taken-apart: {
+    ` { import: "testdata/155_list_bracket_lib.eu" }
+    [p, q]: ⟦ x: [1, 2] ⟧.(x + 1)
+    after: ⟦ x: [1, 2] ⟧.(x count)
+    all: [p, q, after]
+  }.all //= [2, 3, 2]
+
+  ` "a block's own pair is in scope after its dot, as its names are"
+  after-dot: {
+    ⟦{}⟧: { :monad bind: list-bind  return: list-return }
+    a: [1, 2]
+  }.(⟦ x: a ⟧.[x]) //= [[1], [2]]
+
+  ` "the same through a second block, and with the first in parentheses"
+  after-two-dots: ({
+    ⟦{}⟧: { :monad bind: list-bind  return: list-return }
+    a: [1, 2]
+  }).{ b: a }.(⟦ x: b ⟧.[x]) //= [[1], [2]]
+
+  ` "the same in a monadic block after the dot"
+  after-dot-monadic: {
+    ⟦{}⟧: { :monad bind: list-bind  return: list-return }
+    a: [1, 2]
+  }.{ { :monad bind: list-bind  return: list-return } n: ⟦ x: a ⟧.[x] } //= [{ n: [1] }, { n: [2] }]
+
+  ` "what comes after that is outside the block again"
+  outside-after-dot: [{
+    ⟦{}⟧: { :monad bind: list-bind  return: list-return }
+    a: [1, 2]
+  }.(⟦ x: a ⟧.[x]), ⟦ x: [1, 2] ⟧.(x count)] //= [[[1], [2]], 2]
+
+  ` "and in the same expression"
+  outside-later: {
+    ⟦{}⟧: { :monad bind: list-bind  return: list-return }
+    a: [1, 2, 3]
+  }.(⟦ x: a ⟧.[x] count) + ⟦ x: [1, 2] ⟧.(x count) //= 5
+
+  ` "but a pair from inside an action of a monadic block is not"
+  not-from-an-action: ({
+    { :monad bind: id-bind  return: id-return }
+    n: { ⟦{}⟧: { :monad bind: list-bind  return: list-return }  a: 1 }.a
+  }).(⟦ x: [n, n] ⟧.(x count)) //= 2
 }

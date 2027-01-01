@@ -526,3 +526,238 @@ fn the_keys_of_a_data_file_are_names() {
         assert_prints(&eu(dir.path(), &args, None), "1");
     }
 }
+
+/// Several inputs are one program, so a bracket pair is as visible in those
+/// after its own as any other name.
+#[test]
+fn a_bracket_pair_reaches_the_inputs_after_its_own() {
+    let dir = project(&[
+        // for lists, with the functions of the monad in place or elsewhere
+        (
+            "list.eu",
+            "⟦{}⟧: { :monad bind(m, f): m mapcat(f)  return(v): [v] }".as_bytes(),
+        ),
+        (
+            "named-functions.eu",
+            "lb(m, f): m mapcat(f)\nlr(v): [v]\n⟦{}⟧: { :monad bind: lb  return: lr }".as_bytes(),
+        ),
+        ("imports-it.eu", b"{ import: \"named-functions.eu\" }\na: 1"),
+        // for a value as it is
+        (
+            "identity.eu",
+            "ib(m, f): f(m)\nir(v): v\n⟦{}⟧: { :monad bind: ib  return: ir }".as_bytes(),
+        ),
+        ("function.eu", "⟦x⟧: x count".as_bytes()),
+        // what hides none of the above from the next input
+        ("as-name.eu", b"{ import: \"n=list.eu\" }\na: 1"),
+        (
+            "nested.eu",
+            "n: { ⟦{}⟧: { :monad bind(m, f): f(m)  return(v): v }  q: ⟦ x: 1 ⟧.x }".as_bytes(),
+        ),
+        (
+            "nested-function.eu",
+            "n: { ⟦x⟧: x count  q: ⟦ 7 8 ⟧ }".as_bytes(),
+        ),
+        ("declaration.eu", b"` { import: \"function.eu\" }\na: 1"),
+        (
+            "taken-apart.eu",
+            b"` { import: \"function.eu\" }\n[a, b]: [1, 2]",
+        ),
+    ]);
+    let block = "⟦ x: [1, 2] ⟧.(x count) str.of";
+    let list = "⟦ x: [1, 2] ⟧.(x + 1) map(str.of) str.join-on(\",\")";
+    let call = "⟦ 5 6 7 ⟧";
+    for (inputs, expression, expected) in [
+        (&["list.eu"][..], list, "2,3"),
+        (&["named-functions.eu"], list, "2,3"),
+        (&["imports-it.eu"], list, "2,3"),
+        // The last to declare it is the one that counts.
+        (&["named-functions.eu", "identity.eu"], block, "2"),
+        (&["identity.eu", "list.eu"], list, "2,3"),
+        (&["list.eu", "function.eu"], call, "3"),
+        (&["function.eu", "list.eu"], list, "2,3"),
+        // One that is not in scope does not count.
+        (&["function.eu", "n=list.eu"], call, "3"),
+        (&["function.eu", "as-name.eu"], call, "3"),
+        (&["function.eu", "nested.eu"], call, "3"),
+        (&["named-functions.eu", "nested.eu"], list, "2,3"),
+        (&["list.eu", "nested-function.eu"], list, "2,3"),
+        (&["list.eu", "nested-function.eu"], "n.q", "2"),
+        (&["list.eu", "declaration.eu"], list, "2,3"),
+        (&["list.eu", "taken-apart.eu"], list, "2,3"),
+        // An input that is given again is the last to declare it.
+        (
+            &["named-functions.eu", "identity.eu", "named-functions.eu"],
+            list,
+            "2,3",
+        ),
+        (&["list.eu", "function.eu", "list.eu"], list, "2,3"),
+    ] {
+        let args = [inputs, &["-e", expression, "-x", "text"]].concat();
+        eprintln!("{args:?}");
+        assert_prints(&eu(dir.path(), &args, None), expected);
+    }
+}
+
+/// An input's own bracket pair is the one that it uses, also before the
+/// declaration.
+#[test]
+fn an_input_uses_its_own_bracket_pair_over_an_earlier_one() {
+    let dir = project(&[
+        (
+            "list.eu",
+            "lb(m, f): m mapcat(f)\nlr(v): [v]\n⟦{}⟧: { :monad bind: lb  return: lr }".as_bytes(),
+        ),
+        (
+            "monad.eu",
+            "r: ⟦ x: [5] ⟧.(x count)\n⟦{}⟧: { :monad bind(m, f): f(m)  return(v): v }".as_bytes(),
+        ),
+        (
+            "elsewhere.eu",
+            "m: { bind(m, f): f(m)  return(v): v }\nr: ⟦ x: [5] ⟧.(x count)\n\
+             ⟦{}⟧: { :monad namespace: m }"
+                .as_bytes(),
+        ),
+        ("function.eu", "r: ⟦ 5 6 ⟧\n⟦x⟧: x count".as_bytes()),
+        (
+            "in-parentheses.eu",
+            "r: ⟦ x: [5] ⟧.(x count)\n⟦{}⟧: ({ (:monad) bind(m, f): f(m)  return(v): v })"
+                .as_bytes(),
+        ),
+        (
+            "elsewhere-in-parentheses.eu",
+            "m: { bind(m, f): f(m)  return(v): v }\nr: ⟦ x: [5] ⟧.(x count)\n\
+             ⟦{}⟧: { :monad namespace: (m) }"
+                .as_bytes(),
+        ),
+        // after the dot of the block that declares it
+        (
+            "after-dot.eu",
+            "r: { ⟦{}⟧: { :monad bind(m, f): f(m)  return(v): v }  a: [5] }.(⟦ x: a ⟧.(x count))"
+                .as_bytes(),
+        ),
+        (
+            "after-dot-imports.eu",
+            "ib(m, f): f(m)\nir(v): v\n\
+             r: { { import: \"identity.eu\" } a: [5] }.(⟦ x: a ⟧.(x count))"
+                .as_bytes(),
+        ),
+        // an import that only `r` sees
+        (
+            "imports-it.eu",
+            "` { import: \"identity.eu\" }\nr: ⟦ x: [5] ⟧.(x count)".as_bytes(),
+        ),
+        (
+            "identity.eu",
+            "ib(m, f): f(m)\nir(v): v\n⟦{}⟧: { :monad bind: ib  return: ir }".as_bytes(),
+        ),
+    ]);
+    for (own, expected) in [
+        ("monad.eu", "1"),
+        ("elsewhere.eu", "1"),
+        ("in-parentheses.eu", "1"),
+        ("elsewhere-in-parentheses.eu", "1"),
+        ("after-dot.eu", "1"),
+        ("after-dot-imports.eu", "1"),
+        ("function.eu", "2"),
+        ("imports-it.eu", "1"),
+    ] {
+        // and with no earlier one
+        for inputs in [&["list.eu", own][..], &[own]] {
+            let args = [inputs, &["-e", "r", "-x", "text"]].concat();
+            assert_prints(&eu(dir.path(), &args, None), expected);
+        }
+    }
+}
+
+/// `--collect-as` keeps its inputs apart, and a named input's names are
+/// reached through its name.
+#[test]
+fn a_bracket_pair_does_not_reach_where_its_name_does_not() {
+    let dir = project(&[
+        (
+            "list.eu",
+            "lb(m, f): m mapcat(f)\nlr(v): [v]\n⟦{}⟧: { :monad bind: lb  return: lr }".as_bytes(),
+        ),
+        ("use.eu", "r: ⟦ x: [1, 2] ⟧.(x + 1)".as_bytes()),
+        (
+            "after-block.eu",
+            "lb(m, f): m mapcat(f)\nlr(v): [v]\n\
+             b: { ⟦{}⟧: { :monad bind: lb  return: lr }  a: 1 }\n\
+             r: ⟦ x: [1, 2] ⟧.(x + 1)"
+                .as_bytes(),
+        ),
+        (
+            "after-dot.eu",
+            "lb(m, f): m mapcat(f)\nlr(v): [v]\n\
+             b: { ⟦{}⟧: { :monad bind: lb  return: lr }  a: [1] }.(⟦ x: a ⟧.[x])\n\
+             r: ⟦ x: [1, 2] ⟧.(x + 1)"
+                .as_bytes(),
+        ),
+        (
+            "after-dot-beside.eu",
+            "lb(m, f): m mapcat(f)\nlr(v): [v]\n\
+             r: [{ ⟦{}⟧: { :monad bind: lb  return: lr }  a: [1] }.(a), ⟦ x: [1] ⟧.[x]]"
+                .as_bytes(),
+        ),
+        (
+            "after-import.eu",
+            "` { import: \"list.eu\" }\na: 1\nr: ⟦ x: [1, 2] ⟧.(x + 1)".as_bytes(),
+        ),
+        (
+            "after-taken-apart.eu",
+            "` { import: \"list.eu\" }\n[a, b]: [1, 2]\nr: ⟦ x: [1, 2] ⟧.(x + 1)".as_bytes(),
+        ),
+        (
+            "no-monad.eu",
+            "r: ⟦ x: [1, 2] ⟧.(x + 1)\n⟦{}⟧: { a: 1 }".as_bytes(),
+        ),
+        (
+            "other-mark.eu",
+            "r: ⟦ x: [1, 2] ⟧.(x + 1)\n⟦{}⟧: { :suppress a: 1 }".as_bytes(),
+        ),
+    ]);
+    for args in [
+        &["n=list.eu", "use.eu"][..],
+        &["-c", "all", "list.eu", "use.eu"],
+        // Inside one file, it ends with the block or declaration.
+        &["after-block.eu"],
+        &["after-dot.eu"],
+        &["after-dot-beside.eu"],
+        &["after-import.eu"],
+        &["after-taken-apart.eu"],
+        // A pair of its own that is for no monad hides an earlier one.
+        &["list.eu", "no-monad.eu"],
+        &["list.eu", "other-mark.eu"],
+    ] {
+        let output = eu(dir.path(), args, None);
+        assert_fails(&output, 1, "inside non-monad bracket pair '⟦⟧'");
+    }
+}
+
+/// When one file stops the check of them all, each is checked by itself. What
+/// is then missing from a file, as it is in one before it, is not its mistake.
+#[test]
+fn a_check_does_not_blame_a_file_for_an_earlier_ones_bracket_pair() {
+    let dir = project(&[
+        (
+            "list.eu",
+            "⟦{}⟧: { :monad bind(m, f): m mapcat(f)  return(v): [v] }".as_bytes(),
+        ),
+        ("use.eu", "r: ⟦ x: [1, 2] ⟧.(x + 1)".as_bytes()),
+        ("repeat.eu", b"a: 1\na: 2"),
+    ]);
+    let files = ["check", "list.eu", "use.eu", "repeat.eu"];
+    let output = eu(dir.path(), &files[..3], None);
+    assert!(output.status.success(), "{output:?}");
+    let output = eu(dir.path(), &files, None);
+    assert_fails(&output, 1, "repeat.eu:2:1");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("use.eu"), "{stderr}");
+    // Where no file declares it, it is a mistake.
+    fs::write(dir.path().join("list.eu"), "a: 1").unwrap();
+    for files in [&["check", "use.eu"], &files[..3]] {
+        let output = eu(dir.path(), files, None);
+        assert_fails(&output, 1, "inside non-monad bracket pair");
+    }
+}

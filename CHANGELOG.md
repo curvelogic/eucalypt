@@ -57,6 +57,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu -e` reads piped input when no input is named** (see *Fixed*). It therefore waits for standard input to end: a program that runs `eu -e` with standard input left open, or in a shell `while read` loop whose lines it would take, should redirect it from `/dev/null`.
 - **Importing standard input or a pipe as a stream in two declarations is an error** (see *Fixed*): the first to be read got the lines and the other got none.
 - **`-t` with `-e` is a usage error** (see *Fixed*).
+- **A monadic bracket pair cannot be used outside its scope** (see *Fixed*): where its `bind` and `return` are names, as in `⟦{}⟧: { :monad bind: my-bind return: my-return }` from outside the block that declares it, it also worked after that block.
 - **The first file found is the one read** (see *Fixed*): one that is not UTF-8 text is an error, where the search went on to the next of that name.
 - **`eu x.xml` and an import of `x.xml` read XML** (see *Fixed*): without `xml@` the file was read as eucalypt.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
@@ -119,6 +120,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Fixed
 
+- **An operator may bind more tightly than a call** — with a precedence above 90, `f(2) ⊞ 3` and `f(2)‽` stopped with an internal panic, and `ns.k ⊞ 3` with an internal compiler error. They now work on the result of the call or lookup, as they do at any lower precedence.
 - **Output heeds every layer of a value's metadata** — it read only the outermost, though `meta` combines them all. So a doc string on a declaration hid the YAML tag of its value (`` ` "Doc" z: { p: 1 } // { tag: "!T" } `` was written with no tag), and `{ p: 1 } // { export: :suppress }` was written out under a declaration with any metadata. The outermost layer that has a `tag`, or an `export`, now decides, as in `meta`.
 - **`lookup-or` evaluates its default only when it is needed** — a recursive function that passed the default along evaluated it first, so a default that was an error, or did not end, stopped the run even when the block had the key.
 - **A loop keeps only its last state** — when the state came from `%`, `&`, `str.of`, `not`, `=` or most other built-ins that give a number, string, symbol, date-time or boolean, every state kept the one before it: about 1 GB for a million steps. The same built-ins now run as soon as their value is needed, so `seq`, `foldl-strict`, `scanl` and `iterate` report an error in one, as their documentation says; it was passed over if nothing used the value.
@@ -270,6 +272,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The browser build compiles a program as `eu` does**: it left out several steps. Some `:for`, `:let` and other monad blocks gave a wrong value or an error, a `main` target was ignored, a type string such as `s"Shape"` did not see the type it names, and `x: x` ran until it failed where `eu` reports it at once.
 - **`eu dump ast` shows files in the order they are read**: with several files, the order was different on each run.
 - **A parameter that cannot be read as a pattern is reported**: `f([1], y): y` and `g([]): 3` left the parameter out, so `f` took one argument and `g` none. Each is now an error at the part that gives no name.
+- **A monadic bracket pair declared in one input can be used in the next**: `eu m.eu o.eu`, with `⟦{}⟧` declared in `m.eu`, failed with `block-style content inside non-monad bracket pair`, and so did `eu m.eu -e '⟦ … ⟧'`. Bracket pairs now follow the scope of other names: one can be used before its declaration, and in a declaration whose own metadata imports it; one that is a function, `⟦x⟧: …`, hides an imported monadic one; and one ends with the block, or the named import, that it is in, though what follows the block's dot, as in `{ … }.( … )`, can use it (eu-xind0.31).
 
 ### Documentation
 
@@ -278,6 +281,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Added
 
+- **Files and directories can be read without running a command** — `io.read-file(path)` gives the text of a file, `io.stat(path)` describes a file or directory (its path, name, type, size and time last modified), `io.ls(path)` and `io.walk(path)` describe everything in or below a directory, and `io.glob(pattern)` gives the paths that match a pattern. `io.walk` reads directories only as its list is used. All need `--allow-io`, as commands do.
 - **Block anaphora in monadic blocks** — `{ :for x: • }.(x * 2)` is a function of a list, as `{ x: • }.(x * 2)` is of a number, and so for every monad, and for bracket blocks such as `⟦ x: • ⟧`.
 - **`arr.in-bounds?(coords, a)` and `arr.get-or(coords, default, a)`**: test whether a coordinate list is inside an array, and read an element with a default to give when it is not. A list with the wrong number of coordinates is out of bounds, not an error.
 - **Declarations that take a value apart** — `[a, b]: pair`, `[h : t]: list` and `{name age: years}: person` declare a name for each part, in a file, a block or a step of a monadic block, with the patterns that function parameters have. The value is evaluated once at most, and only when one of the names is used. The type checker gives each name its type, and metadata before the pattern goes to every name in it. `eu fmt`, the language server, and the VS Code, Emacs and tree-sitter modes read the new heads. See [Taking a Value Apart](docs/guide/blocks-and-declarations.md#taking-a-value-apart).

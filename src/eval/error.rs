@@ -1497,6 +1497,10 @@ pub enum ExecutionError {
     IoTimeout(Smid, u64),
     #[error("io.shell-with: command execution error: {1}")]
     IoCommandError(Smid, String),
+    /// A file action (`io.read-file`, `io.stat`, `io.ls`, `io.walk`,
+    /// `io.glob`) that could not be done. `.1` begins with the action's name.
+    #[error("{1}")]
+    IoFile(Smid, String),
     #[error("str.base64-decode: {1}")]
     InvalidBase64(Smid, String),
     #[error("str.base64-decode: decoded bytes are not valid UTF-8: {1}")]
@@ -1815,6 +1819,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::IoFail(s, _) => *s,
             ExecutionError::IoTimeout(s, _) => *s,
             ExecutionError::IoCommandError(s, _) => *s,
+            ExecutionError::IoFile(s, _) => *s,
             ExecutionError::ListIndexOutOfBounds(s, _) => *s,
             ExecutionError::DictKeyNotFound(s, _) => *s,
             ExecutionError::BadDictKey(s, _, _) => *s,
