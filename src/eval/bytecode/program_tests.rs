@@ -143,9 +143,10 @@ mod tests {
     #[test]
     fn not_value_boolean() {
         // Ann(S, __STR(true)) — passing a boolean to an intrinsic that resolves
-        // its argument to a native. It must describe the
-        // boolean ("a boolean (true)", not "expected a native value") and carry the enclosing annotation `S` on the raised
-        // NotValue. Regresses eu-v6c4 RC2 (resolve_native classification).
+        // its argument to a native. It must describe the boolean ("a boolean
+        // (true)", not "expected a native value") and carry the enclosing
+        // annotation `S` on the raised NotValue. Regresses eu-v6c4 RC2
+        // (resolve_native classification).
         let str_idx = crate::eval::intrinsics::bif_index_of("STR");
         let smid = Smid::from(4242);
         let syn = dsl::letrec_(

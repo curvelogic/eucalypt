@@ -5032,7 +5032,8 @@ pub fn test_pp_fork_path_equivalence() {
         let stdout = String::from_utf8(out.stdout).expect("eu stdout was not utf-8");
         // The fixture's own oracle checks: `par-*` compared against `map`
         // itself, as rendered text. Comparing the two configurations with each
-        // other cannot catch a codec defect — they share the codec — so these are what gate it (metadata loss, eu-u9xj.6 review A2).
+        // other cannot catch a codec defect — they share the codec — so these
+        // are what gate it (metadata loss, eu-u9xj.6 review A2).
         for key in ["map-ok", "meta-ok"] {
             assert!(
                 stdout.contains(&format!("{key}: true")),

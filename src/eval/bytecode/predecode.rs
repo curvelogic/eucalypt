@@ -232,7 +232,7 @@ pub struct DecodedProgram {
     // ── Ordinal ↔ byte-offset maps (for the static-peel helpers) ────────
     /// Ordinal → original byte offset. The io-run driver and intrinsic-support
     /// helpers statically peel a closure's code by reading the byte stream;
-    /// under pre-decode a closure carries an ordinal, so `off_of[ord]` recovers
+    /// a closure carries an ordinal, so `off_of[ord]` recovers
     /// the byte offset those peekers start from. Indexed by ordinal (small —
     /// one entry per instruction, not per byte).
     pub off_of: Vec<CodeRef>,

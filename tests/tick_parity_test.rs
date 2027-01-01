@@ -68,8 +68,9 @@
 //! for some binding class), not to tolerate a known gap. Halved 2026-07-16
 //! (owner ruling, eu-vcr8) from the pre-closure cap of 1.13 — with
 //! the measured ratio at ~1.00000002, even the halved cap leaves roughly six
-//! orders of magnitude of headroom over the actual noise floor, so tightening costs nothing in false-positive risk while cutting
-//! the regression window in half.
+//! orders of magnitude of headroom over the actual noise floor, so
+//! tightening costs nothing in false-positive risk while cutting the
+//! regression window in half.
 //!
 //! If the binary under test was built *without* a prelude blob (e.g. a
 //! bare `cargo test` run without first running `cargo xtask

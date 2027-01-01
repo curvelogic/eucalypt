@@ -1404,8 +1404,8 @@ fn bc_classify_args(
 /// preserves thunk memoisation across traversals; the `RequiresCopy` cases
 /// fall back to `env_from_data_args_copy`.
 ///
-/// Kept out of line: inlined into `return_data`, its only caller, it makes
-/// `bench/020_lookup_curve` 4% slower.
+/// Kept out of line: inlined into `return_data`, its only caller, it slows
+/// lookups (`internal/reports/2027-01-01-byte-dispatch-removal.md`).
 #[inline(never)]
 fn env_from_data_args(
     state: &BcMachineState,
@@ -7703,7 +7703,7 @@ mod tests {
         body
     }
 
-    /// A `DirectApp` whose callee is an unforced global thunk memoises it,
+    /// A `DirectApp` whose callee is an unforced global thunk memoises it
     /// (eu-oaz72.104): the thunk's expensive body runs once, not once per
     /// call. Revert-proof: drop the `enter_slot` call in the `DirectApp` arm
     /// (leaving `state.current = callee`) and the tick count passes the
@@ -9151,8 +9151,8 @@ mod tests {
     /// A unit test rather than a harness test: no `.eu` program can reach an
     /// index above 255 until the catalogue has more than 256 entries.
     ///
-    /// Fault injection: truncating the index to a byte in the encoder, in any
-    /// one of the two stream readers, or in the arena's reconstruction
+    /// Fault injection: truncating the index to a byte in the encoder, in
+    /// either of the two stream readers, or in the arena's reconstruction
     /// fails this test.
     mod wide_intrinsic_index {
         use super::*;
