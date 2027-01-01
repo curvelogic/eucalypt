@@ -1,0 +1,5 @@
+"Library defining a list monad's bracket pair for the cross-import bracket test."
+
+lib-bind(m, f): m mapcat(f)
+lib-return(v): [v]
+⟦{}⟧: { :monad bind: lib-bind  return: lib-return }

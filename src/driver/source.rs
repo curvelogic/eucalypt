@@ -1009,6 +1009,7 @@ impl SourceLoader {
     pub fn translate(&mut self, input: &Input) -> Result<&TranslationUnit, EucalyptError> {
         // If we already have a translation, we're done.
         if self.translation_units.contains_key(input) {
+            self.unit_interface.bring_in_brackets(input);
             return Ok(self
                 .translation_units
                 .get(input)

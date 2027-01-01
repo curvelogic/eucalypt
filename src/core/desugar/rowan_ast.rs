@@ -454,6 +454,41 @@ fn find_monad_spec_in_bindings(expr: &RcExpr) -> Option<super::desugarer::MonadS
     }
 }
 
+/// The value of a declaration that is one name, symbol or other literal, as it
+/// is written but for a symbol's `:`.
+fn word_value(decl: &rowan_ast::Declaration) -> Option<String> {
+    let elements: Vec<_> = decl.body()?.soup()?.elements().collect();
+    match elements.as_slice() {
+        [Element::Lit(lit)] => {
+            let text = lit.syntax().text().to_string();
+            Some(text.strip_prefix(':').unwrap_or(&text).to_string())
+        }
+        [Element::Name(name)] => name.identifier().map(|id| id.value().to_string()),
+        _ => None,
+    }
+}
+
+/// Where the declaration of a monadic bracket pair, `name`, has its functions:
+/// in the block that `namespace:` names, or in its own.
+fn bracket_monad_namespace(decl: &rowan_ast::Declaration, name: &str) -> String {
+    let elements: Vec<_> = decl
+        .body()
+        .and_then(|body| body.soup())
+        .map(|soup| soup.elements().collect())
+        .unwrap_or_default();
+    let named = match elements.as_slice() {
+        [Element::Block(block)] => block
+            .declarations()
+            .find(|d| declaration_key(d).as_deref() == Some("namespace"))
+            .and_then(|d| word_value(&d)),
+        _ => None,
+    };
+    named.map_or_else(
+        || name.to_string(),
+        |named| named.trim_matches('"').to_string(),
+    )
+}
+
 /// Extract a MonadSpec from the raw rowan AST metadata of a regular block element.
 ///
 /// Handles these block metadata forms:
@@ -517,27 +552,7 @@ fn extract_block_monad_spec_from_raw(
             if let Some(head) = decl.head() {
                 if let rowan_ast::DeclarationKind::Property(prop) = head.classify_declaration() {
                     let key = prop.value().to_string();
-                    let val = decl.body().and_then(|body| body.soup()).and_then(|s| {
-                        let elems: Vec<rowan_ast::Element> = s.elements().collect();
-                        if elems.len() == 1 {
-                            match &elems[0] {
-                                rowan_ast::Element::Lit(lit) => {
-                                    let text = lit.syntax().text().to_string();
-                                    Some(
-                                        text.strip_prefix(':')
-                                            .map(|s| s.to_string())
-                                            .unwrap_or(text),
-                                    )
-                                }
-                                rowan_ast::Element::Name(name) => {
-                                    name.identifier().map(|id| id.value().to_string())
-                                }
-                                _ => None,
-                            }
-                        } else {
-                            None
-                        }
-                    });
+                    let val = word_value(&decl);
                     match key.as_str() {
                         "monad" => monad_key = val,
                         "namespace" => namespace_val = val,
@@ -1167,7 +1182,6 @@ impl Desugarable for Element {
 /// Rowan equivalent of DeclarationComponents for extracting declaration information
 struct RowanDeclarationComponents {
     pub span: Span,
-    pub metadata: Option<RcExpr>,
     pub name: String,
     pub args: Vec<String>,
     pub body: RcExpr,
@@ -1248,9 +1262,6 @@ fn extract_rowan_declaration_components(
 ) -> Result<RowanDeclarationComponents, CoreError> {
     let span = declaration_span_excluding_metadata(decl);
 
-    // Extract metadata first
-    let metadata = desugar_declaration_metadata(decl, desugarer)?;
-
     // Extract head information (name, args, operator status) BEFORE body
     // so we can push args to environment for body desugaring
     if let Some(head) = decl.head() {
@@ -1262,7 +1273,6 @@ fn extract_rowan_declaration_components(
 
                 Ok(RowanDeclarationComponents {
                     span,
-                    metadata,
                     name: prop.value().to_string(),
                     args: vec![],
                     body,
@@ -1299,7 +1309,6 @@ fn extract_rowan_declaration_components(
                         desugar_declaration_body(decl, desugarer, &arg_names, span)?;
                     Ok(RowanDeclarationComponents {
                         span,
-                        metadata,
                         name: func.value().to_string(),
                         args: arg_names,
                         body,
@@ -1314,7 +1323,6 @@ fn extract_rowan_declaration_components(
                         desugar_declaration_body_with_patterns(decl, desugarer, &patterns, span)?;
                     Ok(RowanDeclarationComponents {
                         span,
-                        metadata,
                         name: func.value().to_string(),
                         args: lambda_param_names,
                         body,
@@ -1330,7 +1338,6 @@ fn extract_rowan_declaration_components(
 
                 Ok(RowanDeclarationComponents {
                     span,
-                    metadata,
                     name: op.text().to_string(),
                     args,
                     body,
@@ -1345,7 +1352,6 @@ fn extract_rowan_declaration_components(
 
                 Ok(RowanDeclarationComponents {
                     span,
-                    metadata,
                     name: op.text().to_string(),
                     args,
                     body,
@@ -1365,7 +1371,6 @@ fn extract_rowan_declaration_components(
 
                 Ok(RowanDeclarationComponents {
                     span,
-                    metadata,
                     name: op.text().to_string(),
                     args,
                     body,
@@ -1379,7 +1384,6 @@ fn extract_rowan_declaration_components(
 
                 Ok(RowanDeclarationComponents {
                     span,
-                    metadata,
                     name: op.text().to_string(),
                     args: vec![],
                     body,
@@ -1410,7 +1414,6 @@ fn extract_rowan_declaration_components(
 
                 Ok(RowanDeclarationComponents {
                     span,
-                    metadata,
                     name: pair_name,
                     args,
                     body,
@@ -1442,7 +1445,6 @@ fn extract_rowan_declaration_components(
 
                 Ok(RowanDeclarationComponents {
                     span,
-                    metadata,
                     name: pair_name,
                     args: vec![],
                     body,
@@ -2518,10 +2520,19 @@ fn desugar_destructuring(
         }
     }
 
+    let outer_brackets = desugarer.bracket_scope();
+    let imports = match spec.imports {
+        Some(inputs) => {
+            let import_smid = desugarer.new_smid(span);
+            desugarer.translate_inner_imports(import_smid, inputs)?
+        }
+        None => Vec::new(),
+    };
     let mut value = match &spec.embedding {
         Some(embedding) => desugar_embedded_body(decl, embedding, span, desugarer)?,
         None => desugar_declaration_body(decl, desugarer, &[], span)?.0,
     };
+    desugarer.leave_bracket_scope(outer_brackets);
     let (for_value, for_names) = match &metadata {
         Some(m) => split_metadata(m, |key| WHOLE_VALUE_KEYS.iter().any(|k| k.name == key)),
         None => (None, None),
@@ -2529,13 +2540,9 @@ fn desugar_destructuring(
     if let Some(m) = for_value {
         value = RcExpr::from(Expr::Meta(desugarer.new_smid(span), value, m));
     }
-    if let Some(inputs) = spec.imports {
-        let import_smid = desugarer.new_smid(span);
-        let imports = desugarer.translate_inner_imports(import_smid, inputs)?;
-        value = imports
-            .iter()
-            .rfold(value, |acc, import| import.rebody(acc));
-    }
+    value = imports
+        .iter()
+        .rfold(value, |acc, import| import.rebody(acc));
     desugarer.pop_pattern();
 
     let mut bindings = vec![(pattern.value.clone(), value)];
@@ -2613,10 +2620,8 @@ fn rowan_declaration_to_binding(
 
     desugarer.push(&name);
 
-    let components = extract_rowan_declaration_components(decl, desugarer)?;
-
     // Process metadata for desugar-phase information
-    let (core_meta, metadata) = match components.metadata {
+    let (core_meta, metadata) = match desugar_declaration_metadata(decl, desugarer)? {
         Some(m) => {
             let mut core_meta = normalise_metadata(&m, Some(&name));
             let metadata: DesugarPhaseDeclarationMetadata =
@@ -2631,6 +2636,19 @@ fn rowan_declaration_to_binding(
             (None, metadata)
         }
     };
+
+    // Handle imports before the body, which can use the bracket pairs in them
+    let outer_brackets = desugarer.bracket_scope();
+    let imports = match metadata.imports {
+        Some(inputs) => {
+            let span = declaration_span_excluding_metadata(decl);
+            let import_smid = desugarer.new_smid(span);
+            desugarer.translate_inner_imports(import_smid, inputs)?
+        }
+        None => Vec::new(),
+    };
+    let components = extract_rowan_declaration_components(decl, desugarer)?;
+    desugarer.leave_bracket_scope(outer_brackets);
 
     // Handle documentation if in base file
     if let Some(doc) = &metadata.doc {
@@ -2670,18 +2688,6 @@ fn rowan_declaration_to_binding(
             metadata.requires_io,
         );
     }
-
-    // Handle imports
-    let imports = match metadata.imports {
-        Some(inputs) => {
-            let import_smid = desugarer.new_smid(components.span);
-            let outer_brackets = desugarer.bracket_scope();
-            let imports = desugarer.translate_inner_imports(import_smid, inputs)?;
-            desugarer.leave_bracket_scope(outer_brackets);
-            imports
-        }
-        None => Vec::new(),
-    };
 
     // Register monad spec from BracketBlockDef body (new-style: ⟦{}⟧: { :monad bind: f return: r })
     // The body is a block with :monad block metadata and bind/return declarations.
@@ -2865,7 +2871,10 @@ fn declare_bracket_pairs(
     declarations: impl Iterator<Item = rowan_ast::Declaration>,
     desugarer: &mut Desugarer,
 ) {
-    for head in declarations.filter_map(|decl| decl.head()) {
+    for decl in declarations {
+        let Some(head) = decl.head() else {
+            continue;
+        };
         match head.classify_declaration() {
             rowan_ast::DeclarationKind::BracketPair(_, pair, _) => {
                 if let Some(name) = pair.bracket_pair_name() {
@@ -2878,7 +2887,7 @@ fn declare_bracket_pairs(
                 if let Some(name) = pair.bracket_pair_name() {
                     if desugarer.monad_spec(&name).is_some() {
                         let pair = BracketPair::Monad {
-                            spec: MonadSpec::Namespace(name.clone()),
+                            spec: MonadSpec::Namespace(bracket_monad_namespace(&decl, &name)),
                             wrapper: None,
                         };
                         desugarer.declare_bracket_pair(name, pair);

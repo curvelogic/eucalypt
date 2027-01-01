@@ -103,6 +103,10 @@ pub struct UnitInterface {
     /// Populated after translate/desugar.
     pub bracket_pairs: BracketPairs,
 
+    /// The bracket pairs that each input translated so far declares or
+    /// imports, for one that is given again.
+    declared_brackets: HashMap<Input, BracketPairs>,
+
     /// Operator metadata extracted from the pre-cook expression, keyed by
     /// operator name (e.g. `"+"`, `"<"`).
     ///
@@ -159,7 +163,17 @@ impl UnitInterface {
             .extend(desugarer.drain_monad_namespace_registry());
         self.monad_type_hints
             .extend(desugarer.drain_monad_type_registry());
-        self.bracket_pairs = desugarer.bracket_pairs_after(input, &self.bracket_pairs);
+        self.declared_brackets
+            .insert(input.clone(), desugarer.bracket_pairs_of(input));
+        self.bring_in_brackets(input);
+    }
+
+    /// Give the bracket pairs of `input`, which has been translated, to the
+    /// input after it.
+    pub fn bring_in_brackets(&mut self, input: &Input) {
+        if let Some(pairs) = self.declared_brackets.get(input) {
+            self.bracket_pairs.extend(pairs.clone());
+        }
     }
 
     /// Populate `self.operators` by walking `expr` before cook strips `Meta` wrappers.
