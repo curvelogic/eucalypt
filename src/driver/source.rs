@@ -1063,7 +1063,7 @@ impl SourceLoader {
         let unit = desugarer.translate_unit(input)?;
         // Persist any newly registered monad namespaces and types for later units.
         self.unit_interface
-            .drain_desugarer_monad_registries(&mut desugarer);
+            .drain_desugarer_monad_registries(input, &mut desugarer);
         // The built-in prelude must not use a name it does not define, as
         // `cargo xtask prelude-compile` requires: pruning would otherwise
         // hide one from this source path (eu-oaz72.125).
@@ -1072,6 +1072,14 @@ impl SourceLoader {
         }
         self.translation_units.insert(input.clone(), unit);
         Ok(&self.translation_units[input])
+    }
+
+    /// [`Self::translate`] an input whose names the inputs after it cannot use.
+    pub fn translate_apart(&mut self, input: &Input) -> Result<(), EucalyptError> {
+        let bracket_pairs = self.unit_interface.bracket_pairs.clone();
+        let result = self.translate(input).map(|_| ());
+        self.unit_interface.bracket_pairs = bracket_pairs;
+        result
     }
 
     /// Pre-populate `translation_units` for a set of `(Input, TranslationUnit)`

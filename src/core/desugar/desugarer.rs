@@ -39,6 +39,22 @@ pub enum MonadSpec {
     Namespace(String),
 }
 
+/// What the brackets of a bracket pair mean.
+#[derive(Debug, Clone)]
+pub enum BracketPair {
+    /// `⟦x⟧: …`, a function of what is between the brackets
+    Function,
+    /// `⟦{}⟧: { :monad … }`, for monadic blocks
+    Monad {
+        spec: MonadSpec,
+        /// The wrapper type, if its metadata gives one (`monad: "[a]"`)
+        wrapper: Option<String>,
+    },
+}
+
+/// The bracket pairs in scope, by name (`⟦⟧`).
+pub type BracketPairs = HashMap<String, BracketPair>;
+
 /// A file read in one format: what binds a name that an import brings in.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct ImportedFile {
@@ -91,7 +107,7 @@ struct KeptName {
     /// Hidden from importers, by `export: :internal`
     internal: bool,
     operator: Option<(Smid, Fixity, Precedence)>,
-    monad: Option<MonadSpec>,
+    bracket_pair: Option<BracketPair>,
     monad_type: Option<String>,
 }
 
@@ -159,11 +175,10 @@ pub struct Desugarer<'smap> {
     env: DefaultingEnvironment<String, String>,
     /// Current usize
     file: Vec<usize>,
-    /// Registry mapping bracket pair names (e.g. `"⟦⟧"`) to their monad spec.
+    /// The bracket pairs declared so far, in this unit or in one before it.
     ///
-    /// Populated when a bracket pair declaration with `bind` and `return` metadata
-    /// is desugared.  Consulted when desugaring `⟦ { ... } ⟧` block expressions.
-    monad_registry: HashMap<String, MonadSpec>,
+    /// Consulted when desugaring `⟦ … ⟧` expressions.
+    bracket_pairs: BracketPairs,
     /// Registry mapping namespace names (e.g. `"io"`) to their monad spec.
     ///
     /// Populated when a top-level declaration carries `monad: true` metadata.
@@ -173,9 +188,9 @@ pub struct Desugarer<'smap> {
     /// Registry mapping monad names to their wrapper type string for type
     /// checking (e.g. `"for" → "[a]"`, `"io" → "IO(a)"`).
     ///
-    /// Populated from `monad: "<type>"` metadata on namespace or bracket pair
-    /// declarations.  Consulted during monadic block desugaring to inject
-    /// `__type_hint` metadata on binding values.
+    /// Populated from `monad: "<type>"` metadata on namespace declarations (a
+    /// bracket pair's is in `bracket_pairs`).  Consulted during monadic block
+    /// desugaring to inject `__type_hint` metadata on binding values.
     monad_type_registry: HashMap<String, String>,
     /// The imports in scope where the next import goes. A nested import that
     /// is already visible is not repeated.
@@ -216,7 +231,7 @@ impl<'smap> Desugarer<'smap> {
             source_map,
             env: DefaultingEnvironment::new(|k: &String| k.clone()),
             file: vec![],
-            monad_registry: HashMap::new(),
+            bracket_pairs: BracketPairs::new(),
             monad_namespace_registry: HashMap::new(),
             monad_type_registry: HashMap::new(),
             import_scope: ImportScope::default(),
@@ -245,17 +260,56 @@ impl<'smap> Desugarer<'smap> {
         self.bind_levels = levels;
     }
 
-    /// Register a monad spec for a bracket pair.
-    ///
-    /// Called when a bracket pair declaration with `bind` and `return` metadata
-    /// is processed so that subsequent monadic block usages can look up the spec.
-    pub fn register_monad_spec(&mut self, pair_name: String, spec: MonadSpec) {
-        self.monad_registry.insert(pair_name, spec);
+    /// Record what a bracket pair means from here on.
+    pub fn declare_bracket_pair(&mut self, name: String, pair: BracketPair) {
+        self.bracket_pairs.insert(name, pair);
     }
 
-    /// Look up the monad spec for a bracket pair, if one has been registered.
+    /// Look up the monad spec for a bracket pair, if it is for monadic blocks.
     pub fn monad_spec(&self, pair_name: &str) -> Option<&MonadSpec> {
-        self.monad_registry.get(pair_name)
+        match self.bracket_pairs.get(pair_name)? {
+            BracketPair::Monad { spec, .. } => Some(spec),
+            BracketPair::Function => None,
+        }
+    }
+
+    /// The bracket pairs in scope, to go back to with
+    /// [`Self::leave_bracket_scope`].
+    pub fn bracket_scope(&self) -> BracketPairs {
+        self.bracket_pairs.clone()
+    }
+
+    /// Give each bracket pair of `outer` the meaning it has there, where a
+    /// declaration now out of scope has changed it.
+    pub fn leave_bracket_scope(&mut self, outer: BracketPairs) {
+        self.bracket_pairs.extend(outer);
+    }
+
+    /// Start with the bracket pairs that the inputs before this one declare.
+    pub fn seed_bracket_pairs(&mut self, pairs: &BracketPairs) {
+        self.bracket_pairs.extend(pairs.clone());
+    }
+
+    /// The bracket pairs that the input after `input`, which has been
+    /// translated, can use: those of `before`, which this one was given, and
+    /// those among the names that `input` declares or imports.
+    pub fn bracket_pairs_after(&self, input: &Input, before: &BracketPairs) -> BracketPairs {
+        if input.name().is_some() {
+            return before.clone();
+        }
+        let own = self
+            .find_content(input)
+            .map(|c| c.content().bound_names())
+            .unwrap_or_default();
+        self.bracket_pairs
+            .iter()
+            .filter(|(name, _)| {
+                before.contains_key(*name)
+                    || own.contains(name)
+                    || self.import_scope.names.contains_key(*name)
+            })
+            .map(|(name, pair)| (name.clone(), pair.clone()))
+            .collect()
     }
 
     /// Return `true` if the desugarer is currently at the top level of a unit
@@ -294,8 +348,12 @@ impl<'smap> Desugarer<'smap> {
         self.monad_type_registry.insert(name, type_str);
     }
 
-    /// Look up the monadic wrapper type for a monad name.
+    /// Look up the monadic wrapper type for a monad name, or the name of a
+    /// bracket pair.
     pub fn monad_type(&self, name: &str) -> Option<&str> {
+        if let Some(BracketPair::Monad { wrapper, .. }) = self.bracket_pairs.get(name) {
+            return wrapper.as_deref();
+        }
         self.monad_type_registry.get(name).map(|s| s.as_str())
     }
 
@@ -474,7 +532,7 @@ impl<'smap> Desugarer<'smap> {
                 continue;
             }
             if !kept.internal {
-                kept.monad = self.monad_registry.get(&name).cloned();
+                kept.bracket_pair = self.bracket_pairs.get(&name).cloned();
                 kept.monad_type = self.monad_type_registry.get(&name).cloned();
                 bindings.push((
                     kept_name(&name, file),
@@ -533,8 +591,8 @@ impl<'smap> Desugarer<'smap> {
                 continue;
             }
             let value = Self::name_for(smid, kept_as, &kept);
-            if let Some(spec) = kept.monad {
-                self.monad_registry.insert(name.clone(), spec);
+            if let Some(pair) = kept.bracket_pair {
+                self.bracket_pairs.insert(name.clone(), pair);
             }
             if let Some(monad_type) = kept.monad_type {
                 self.monad_type_registry.insert(name.clone(), monad_type);
@@ -646,7 +704,10 @@ impl<'smap> Desugarer<'smap> {
             names: Binders::new(),
             own: Vec::new(),
         });
-        let outside = import.name().as_ref().map(|_| self.import_scope.clone());
+        let outside = import
+            .name()
+            .as_ref()
+            .map(|_| (self.import_scope.clone(), self.bracket_scope()));
 
         // Snapshot targets before desugaring the import so we can
         // identify which targets were added by the imported file.
@@ -676,7 +737,8 @@ impl<'smap> Desugarer<'smap> {
         let open = self.open_imports.pop();
         if let (Some(name), Some(outside)) = (import.name(), outside) {
             // Only the name is visible outside.
-            self.import_scope = outside;
+            self.import_scope = outside.0;
+            self.leave_bracket_scope(outside.1);
             expr = self.bind_import_name(smid, &this, name, expr);
         } else if let Some(open) = open {
             self.close_import(&this, open.names);

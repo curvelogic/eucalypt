@@ -8,4 +8,16 @@ tests: {
 
   ` "two bindings in cross-imported block bracket"
   cross-two: ⟦ a: 10  b: a + 5 ⟧.b //= 15
+
+  ` "a bracket pair that is a function hides it, in the block that declares it"
+  hidden-by-function: { ⟦xs⟧: xs count  n: ⟦ 7 8 9 ⟧ }.n //= 3
+
+  ` "so does one with a monad of its own"
+  hidden-by-monad: {
+    ⟦{}⟧: { :monad bind(m, f): m mapcat(f)  return(v): [v] }
+    n: ⟦ x: [1, 2] ⟧.(x + 1)
+  }.n //= [2, 3]
+
+  ` "after that block, the library's is in scope again"
+  cross-after: ⟦ x: [1, 2] ⟧.(x count) //= 2
 }

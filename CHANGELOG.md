@@ -270,6 +270,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The browser build compiles a program as `eu` does**: it left out several steps. Some `:for`, `:let` and other monad blocks gave a wrong value or an error, a `main` target was ignored, a type string such as `s"Shape"` did not see the type it names, and `x: x` ran until it failed where `eu` reports it at once.
 - **`eu dump ast` shows files in the order they are read**: with several files, the order was different on each run.
 - **A parameter that cannot be read as a pattern is reported**: `f([1], y): y` and `g([]): 3` left the parameter out, so `f` took one argument and `g` none. Each is now an error at the part that gives no name.
+- **A monadic bracket pair declared in one input can be used in the next**: `eu m.eu o.eu`, with `⟦{}⟧` declared in `m.eu`, failed with `block-style content inside non-monad bracket pair`, and so did `eu m.eu -e '⟦ … ⟧'`. A bracket pair that is a function, `⟦x⟧: …`, also hides an imported monadic one of the same brackets now, and one declared in an inner block no longer replaces the outer one after that block (eu-xind0.31).
 
 ### Documentation
 

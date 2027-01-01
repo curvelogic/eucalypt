@@ -5,7 +5,7 @@
 
 use super::{
     desugarable::Desugarable,
-    desugarer::Desugarer,
+    desugarer::{BracketPair, Desugarer, MonadSpec},
     pattern::{bind_params, hidden_names, is_hidden_name, parse_pattern, Destructuring, Pattern},
     rowan_disembed::core_from_rowan_embedding,
 };
@@ -2675,7 +2675,10 @@ fn rowan_declaration_to_binding(
     let imports = match metadata.imports {
         Some(inputs) => {
             let import_smid = desugarer.new_smid(components.span);
-            desugarer.translate_inner_imports(import_smid, inputs)?
+            let outer_brackets = desugarer.bracket_scope();
+            let imports = desugarer.translate_inner_imports(import_smid, inputs)?;
+            desugarer.leave_bracket_scope(outer_brackets);
+            imports
         }
         None => Vec::new(),
     };
@@ -2690,13 +2693,13 @@ fn rowan_declaration_to_binding(
             let spec_smid = desugarer.new_smid(components.span);
             let spec =
                 extract_monad_spec_from_body(&components.body, spec_smid, Some(&components.name))?;
-            if let Some(monad_spec) = spec {
-                desugarer.register_monad_spec(components.name.clone(), monad_spec);
-            }
-            // Also extract monad type from backtick metadata on bracket pair definition.
-            if let Some(Some(type_str)) = extract_monad_meta(decl) {
-                desugarer.register_monad_type(components.name.clone(), type_str);
-            }
+            // The wrapper type is in the metadata of the declaration.
+            let wrapper = extract_monad_meta(decl).flatten();
+            let pair = spec.map_or(BracketPair::Function, |spec| BracketPair::Monad {
+                spec,
+                wrapper,
+            });
+            desugarer.declare_bracket_pair(components.name.clone(), pair);
         }
     }
 
@@ -2856,12 +2859,44 @@ fn distinct_keys(
     Ok(keys)
 }
 
+/// Have the bracket pairs that `declarations` declare hide any of the same
+/// name from before, in all of the block or file.
+fn declare_bracket_pairs(
+    declarations: impl Iterator<Item = rowan_ast::Declaration>,
+    desugarer: &mut Desugarer,
+) {
+    for head in declarations.filter_map(|decl| decl.head()) {
+        match head.classify_declaration() {
+            rowan_ast::DeclarationKind::BracketPair(_, pair, _) => {
+                if let Some(name) = pair.bracket_pair_name() {
+                    desugarer.declare_bracket_pair(name, BracketPair::Function);
+                }
+            }
+            // Its monad is read when its turn comes. Until then, a use of it
+            // must not take the functions of the one that it hides.
+            rowan_ast::DeclarationKind::BracketBlockDef(_, pair) => {
+                if let Some(name) = pair.bracket_pair_name() {
+                    if desugarer.monad_spec(&name).is_some() {
+                        let pair = BracketPair::Monad {
+                            spec: MonadSpec::Namespace(name.clone()),
+                            wrapper: None,
+                        };
+                        desugarer.declare_bracket_pair(name, pair);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Desugar the declarations of one block or file to the bindings of a `let`.
 /// Those that are not keys have hidden names (see [`is_hidden_name`]).
 fn desugar_declarations(
-    declarations: impl Iterator<Item = rowan_ast::Declaration>,
+    declarations: impl Iterator<Item = rowan_ast::Declaration> + Clone,
     desugarer: &mut Desugarer,
 ) -> Result<Vec<(String, RcExpr)>, CoreError> {
+    declare_bracket_pairs(declarations.clone(), desugarer);
     let mut hidden = hidden_names();
     let mut bindings = Vec::new();
     for decl in declarations {
@@ -2951,6 +2986,8 @@ impl Desugarable for rowan_ast::Block {
             check_leading_expression(soup, "block", has_declarations, desugarer);
         }
 
+        let outer_brackets = desugarer.bracket_scope();
+
         // Handle imports
         let imports = match (block_meta.imports, metadata.as_ref()) {
             (Some(inputs), Some(meta)) => desugarer.translate_inner_imports(meta.smid(), inputs)?,
@@ -3001,6 +3038,7 @@ impl Desugarable for rowan_ast::Block {
         expr = imports.iter().rfold(expr, |acc, import| import.rebody(acc));
 
         desugarer.env_mut().pop();
+        desugarer.leave_bracket_scope(outer_brackets);
         Ok(expr)
     }
 }

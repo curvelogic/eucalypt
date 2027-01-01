@@ -18,7 +18,7 @@
 //!
 //! | Phase completed | Fields populated |
 //! |---|---|
-//! | translate / desugar | `monad_specs`, `monad_type_hints` |
+//! | translate / desugar | `monad_specs`, `monad_type_hints`, `bracket_pairs` |
 //! | cook | `operators` |
 
 use std::collections::HashMap;
@@ -29,9 +29,10 @@ use crate::{
     common::sourcemap::Smid,
     core::{
         demand::Demand,
-        desugar::desugarer::MonadSpec,
+        desugar::desugarer::{BracketPairs, MonadSpec},
         expr::{has_internal_export, Expr, Fixity, Precedence, Primitive, RcExpr},
     },
+    syntax::input::Input,
 };
 
 // ── OperatorInfo ─────────────────────────────────────────────────────────────
@@ -97,6 +98,11 @@ pub struct UnitInterface {
     /// Populated after translate/desugar.
     pub monad_type_hints: HashMap<String, String>,
 
+    /// The bracket pairs that the next input can use, by name (`⟦⟧`).
+    ///
+    /// Populated after translate/desugar.
+    pub bracket_pairs: BracketPairs,
+
     /// Operator metadata extracted from the pre-cook expression, keyed by
     /// operator name (e.g. `"+"`, `"<"`).
     ///
@@ -136,20 +142,24 @@ impl UnitInterface {
     ) {
         desugarer.seed_monad_namespace_registry(&self.monad_specs);
         desugarer.seed_monad_type_registry(&self.monad_type_hints);
+        desugarer.seed_bracket_pairs(&self.bracket_pairs);
     }
 
     /// Drain monad registries from a finished desugarer into `self`.
     ///
     /// Called after `desugarer.translate_unit` so that newly registered
-    /// monad namespaces are persisted for subsequent translation units.
+    /// monad namespaces are persisted for subsequent translation units, and
+    /// the bracket pairs that `input`, the unit translated, leaves in scope.
     pub fn drain_desugarer_monad_registries(
         &mut self,
+        input: &Input,
         desugarer: &mut crate::core::desugar::desugarer::Desugarer,
     ) {
         self.monad_specs
             .extend(desugarer.drain_monad_namespace_registry());
         self.monad_type_hints
             .extend(desugarer.drain_monad_type_registry());
+        self.bracket_pairs = desugarer.bracket_pairs_after(input, &self.bracket_pairs);
     }
 
     /// Populate `self.operators` by walking `expr` before cook strips `Meta` wrappers.
