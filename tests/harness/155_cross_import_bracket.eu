@@ -69,6 +69,12 @@ tests: {
     a: [1, 2]
   }.(⟦ x: a ⟧.[x]), ⟦ x: [1, 2] ⟧.(x count)] //= [[[1], [2]], 2]
 
+  ` "and in the same expression"
+  outside-later: {
+    ⟦{}⟧: { :monad bind: list-bind  return: list-return }
+    a: [1, 2, 3]
+  }.(⟦ x: a ⟧.[x] count) + ⟦ x: [1, 2] ⟧.(x count) //= 5
+
   ` "but a pair from inside an action of a monadic block is not"
   not-from-an-action: ({
     { :monad bind: id-bind  return: id-return }
