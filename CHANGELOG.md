@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+## [0.17.0] - 2027-01-01
+
+Eucalypt 0.17.0 reads files and directories without running a command, takes values apart in declarations, and lets a test expect an error. The type checker checks every declaration of every file it is given, the bodies of functions without annotations and the operands of operators, so it finds many more mistakes before a program runs. A large number of wrong results are corrected, in merges and metadata, names and scopes, imports, numbers, dates and every output format, and much that was silently ignored is now an error or a warning. Read *Upgrade-visible changes* before upgrading: some programs give different output, and `--strict` checks that passed can fail.
+
 ### Upgrade-visible changes
 
 Each of these can change, or fail, something that worked under 0.16.4.
@@ -57,7 +61,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu -e` reads piped input when no input is named** (see *Fixed*). It therefore waits for standard input to end: a program that runs `eu -e` with standard input left open, or in a shell `while read` loop whose lines it would take, should redirect it from `/dev/null`.
 - **Importing standard input or a pipe as a stream in two declarations is an error** (see *Fixed*): the first to be read got the lines and the other got none.
 - **`-t` with `-e` is a usage error** (see *Fixed*).
-- **A monadic bracket pair cannot be used outside its scope** (see *Fixed*): where its `bind` and `return` are names, as in `⟦{}⟧: { :monad bind: my-bind return: my-return }` from outside the block that declares it, it also worked after that block.
+- **A monadic bracket pair ends with the block, or the named import, that declares it** (see *Fixed*): one whose `bind` and `return` are names, as in `⟦{}⟧: { :monad bind: my-bind return: my-return }`, or that gives a `namespace:`, also worked after that block, and in `b.( … )` for a block or import `b` that has the pair. Such code now uses a pair of the same brackets from around it, so **its value can change with no error**, and it is an error where there is no such pair. A file's own `⟦x⟧: …` also stops it using an imported monadic pair of the same brackets.
 - **The first file found is the one read** (see *Fixed*): one that is not UTF-8 text is an error, where the search went on to the next of that name.
 - **`eu x.xml` and an import of `x.xml` read XML** (see *Fixed*): without `xml@` the file was read as eucalypt.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
@@ -292,6 +296,15 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`e //=! "text"`** — a test can expect an error: it is `true` when evaluating `e` raises an error whose message contains the text (`""` accepts any error). Otherwise it fails as `//=` does. `eu test` needed a validator for this, and one target for each error.
 - **Warnings for `=` written where `:` was meant** — `count = 3`, with the name of a function before `=` and a value that is no function after it, is always false and now gives a warning, which also catches `xs count = 3`, read as `xs (count = 3)`. The warning for `size = 3` at the start of a file or block now points at the `=` and says that nothing is declared. It recognises `f(x) = …` too, and a comparison that follows a doc string or a block of metadata.
 - **A warning for names that start with `λ`** — 0.18 will reserve `λ` at the start of a name, for lambdas. Until then such a name works as before, with a warning to quote it (`'λ': 1`), or to rename it if it is called with arguments, which a quoted name cannot be. `fooλ`, `:λ` and strings are not affected. `-x eu` and `render-as(:eu)` quote a key that starts with `λ` (eu-3sks9).
+
+### Security
+
+- **Editors, git imports and YAML aliases**: see *Editors do not run what a file or folder chooses*, *Opening a file in an editor does not fetch its git imports*, *Git imports check what they pass to `git`* and *YAML aliases cannot use up memory* under *Fixed*. They matter to anyone who opens, or gives to `eu`, a file that they did not write.
+
+### Known limits
+
+- An expression nested thousands of levels deep is slow to compile: a sum of 9,000 terms takes about 10 seconds.
+- A monadic bracket pair can be the wrong one in a few rare places, with no error. In a block that has metadata of its own, a pair with its `bind` and `return` written inline is not used after the block's dot. If a later input on the command line defines a function with the name of an earlier pair's `bind` or `return`, that function is used. An input that only uses a pair, when it is named twice, keeps the first meaning. A pair marked `export: :internal` can still be used by the next input. In `{ … }.{ … }.( … )`, the last part also gets the first block's pairs, which can make an error of an expression that should work.
 
 ## [0.16.4] - 2026-12-25
 
