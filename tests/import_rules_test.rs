@@ -635,8 +635,11 @@ fn an_input_uses_its_own_bracket_pair_over_an_earlier_one() {
         ("function.eu", "2"),
         ("imports-it.eu", "1"),
     ] {
-        let args = ["list.eu", own, "-e", "r", "-x", "text"];
-        assert_prints(&eu(dir.path(), &args, None), expected);
+        // and with no earlier one
+        for inputs in [&["list.eu", own][..], &[own]] {
+            let args = [inputs, &["-e", "r", "-x", "text"]].concat();
+            assert_prints(&eu(dir.path(), &args, None), expected);
+        }
     }
 }
 
@@ -650,10 +653,40 @@ fn a_bracket_pair_does_not_reach_where_its_name_does_not() {
             "lb(m, f): m mapcat(f)\nlr(v): [v]\n⟦{}⟧: { :monad bind: lb  return: lr }".as_bytes(),
         ),
         ("use.eu", "r: ⟦ x: [1, 2] ⟧.(x + 1)".as_bytes()),
+        (
+            "after-block.eu",
+            "lb(m, f): m mapcat(f)\nlr(v): [v]\n\
+             b: { ⟦{}⟧: { :monad bind: lb  return: lr }  a: 1 }\n\
+             r: ⟦ x: [1, 2] ⟧.(x + 1)"
+                .as_bytes(),
+        ),
+        (
+            "after-import.eu",
+            "` { import: \"list.eu\" }\na: 1\nr: ⟦ x: [1, 2] ⟧.(x + 1)".as_bytes(),
+        ),
+        (
+            "after-taken-apart.eu",
+            "` { import: \"list.eu\" }\n[a, b]: [1, 2]\nr: ⟦ x: [1, 2] ⟧.(x + 1)".as_bytes(),
+        ),
+        (
+            "no-monad.eu",
+            "r: ⟦ x: [1, 2] ⟧.(x + 1)\n⟦{}⟧: { a: 1 }".as_bytes(),
+        ),
+        (
+            "other-mark.eu",
+            "r: ⟦ x: [1, 2] ⟧.(x + 1)\n⟦{}⟧: { :suppress a: 1 }".as_bytes(),
+        ),
     ]);
     for args in [
         &["n=list.eu", "use.eu"][..],
         &["-c", "all", "list.eu", "use.eu"],
+        // Inside one file, it ends with the block or declaration.
+        &["after-block.eu"],
+        &["after-import.eu"],
+        &["after-taken-apart.eu"],
+        // A pair of its own that is for no monad hides an earlier one.
+        &["list.eu", "no-monad.eu"],
+        &["list.eu", "other-mark.eu"],
     ] {
         let output = eu(dir.path(), args, None);
         assert_fails(&output, 1, "inside non-monad bracket pair '⟦⟧'");

@@ -468,25 +468,31 @@ fn word_value(decl: &rowan_ast::Declaration) -> Option<String> {
     }
 }
 
-/// Where the declaration of a monadic bracket pair, `name`, has its functions:
-/// in the block that `namespace:` names, or in its own.
-fn bracket_monad_namespace(decl: &rowan_ast::Declaration, name: &str) -> String {
-    let elements: Vec<_> = decl
-        .body()
-        .and_then(|body| body.soup())
-        .map(|soup| soup.elements().collect())
-        .unwrap_or_default();
-    let named = match elements.as_slice() {
-        [Element::Block(block)] => block
-            .declarations()
-            .find(|d| declaration_key(d).as_deref() == Some("namespace"))
-            .and_then(|d| word_value(&d)),
-        _ => None,
+/// Where the declaration of the bracket pair `name` has the functions of its
+/// monad: in the block that `namespace:` names, or in its own. `None` if its
+/// block is not marked `:monad`.
+fn bracket_monad_namespace(decl: &rowan_ast::Declaration, name: &str) -> Option<String> {
+    let only_element = |soup: rowan_ast::Soup| {
+        let mut elements = soup.elements();
+        elements.next().filter(|_| elements.next().is_none())
     };
-    named.map_or_else(
+    let Element::Block(block) = only_element(decl.body()?.soup()?)? else {
+        return None;
+    };
+    let Element::Lit(mark) = only_element(block.meta()?.soup()?)? else {
+        return None;
+    };
+    if mark.syntax().text() != ":monad" {
+        return None;
+    }
+    let named = block
+        .declarations()
+        .find(|d| declaration_key(d).as_deref() == Some("namespace"))
+        .and_then(|d| word_value(&d));
+    Some(named.map_or_else(
         || name.to_string(),
         |named| named.trim_matches('"').to_string(),
-    )
+    ))
 }
 
 /// Extract a MonadSpec from the raw rowan AST metadata of a regular block element.
@@ -2865,8 +2871,8 @@ fn distinct_keys(
     Ok(keys)
 }
 
-/// Have the bracket pairs that `declarations` declare hide any of the same
-/// name from before, in all of the block or file.
+/// Bring the bracket pairs that `declarations` declare into scope, in all of
+/// the block or file.
 fn declare_bracket_pairs(
     declarations: impl Iterator<Item = rowan_ast::Declaration>,
     desugarer: &mut Desugarer,
@@ -2881,17 +2887,18 @@ fn declare_bracket_pairs(
                     desugarer.declare_bracket_pair(name, BracketPair::Function);
                 }
             }
-            // Its monad is read when its turn comes. Until then, a use of it
-            // must not take the functions of the one that it hides.
+            // Its monad is read when its turn comes. Until then, its functions
+            // can be had by the name of the block that holds them.
             rowan_ast::DeclarationKind::BracketBlockDef(_, pair) => {
                 if let Some(name) = pair.bracket_pair_name() {
-                    if desugarer.monad_spec(&name).is_some() {
-                        let pair = BracketPair::Monad {
-                            spec: MonadSpec::Namespace(bracket_monad_namespace(&decl, &name)),
-                            wrapper: None,
-                        };
-                        desugarer.declare_bracket_pair(name, pair);
-                    }
+                    let pair = match bracket_monad_namespace(&decl, &name) {
+                        Some(namespace) => BracketPair::Monad {
+                            spec: MonadSpec::Namespace(namespace),
+                            wrapper: extract_monad_meta(&decl).flatten(),
+                        },
+                        None => BracketPair::Function,
+                    };
+                    desugarer.declare_bracket_pair(name, pair);
                 }
             }
             _ => {}
