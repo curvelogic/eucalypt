@@ -214,9 +214,7 @@ impl FileAction {
     fn names_if_directory(&self, directory: &str) -> Result<Vec<(String, String)>, ExecutionError> {
         match fs::read_dir(directory) {
             Ok(contents) => self.names_in(directory, contents),
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-                Ok(Vec::new())
-            }
+            Err(e) if is_absent(&e) => Ok(Vec::new()),
             Err(e) => Err(self.unreadable(directory, e)),
         }
     }
@@ -253,9 +251,22 @@ impl FileAction {
     fn metadata_if_present(&self, path: &str) -> Result<Option<Metadata>, ExecutionError> {
         match fs::symlink_metadata(path) {
             Ok(metadata) => Ok(Some(metadata)),
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-                Ok(None)
-            }
+            Err(e) if is_absent(&e) => Ok(None),
+            Err(e) => Err(self.unreadable(path, e)),
+        }
+    }
+
+    /// Whether a path is a directory or, if links are to be followed, a symbolic
+    /// link to one. Not being able to tell is an error.
+    fn is_directory(&self, path: &str, follow: bool) -> Result<bool, ExecutionError> {
+        let metadata = if follow {
+            fs::metadata(path)
+        } else {
+            fs::symlink_metadata(path)
+        };
+        match metadata {
+            Ok(metadata) => Ok(metadata.is_dir()),
+            Err(e) if is_absent(&e) => Ok(false),
             Err(e) => Err(self.unreadable(path, e)),
         }
     }
@@ -291,59 +302,26 @@ impl FileAction {
 
     /// The paths that match the pattern, in order.
     fn glob(&self) -> Result<Vec<String>, ExecutionError> {
-        let (root, pattern) = split_root(&self.path);
-        let steps = self.glob_steps(pattern)?;
-        let mut paths = Vec::new();
-        // Paths that match the steps before the number given. The empty path
-        // is the working directory.
-        let mut todo = vec![(root, 0)];
-        while let Some((base, done)) = todo.pop() {
-            if interrupted() {
-                return Err(ExecutionError::Interrupted);
-            }
-            let Some(step) = steps.get(done) else {
-                if !base.is_empty() {
-                    paths.push(base);
-                }
-                continue;
-            };
-            let directory = if base.is_empty() { "." } else { base.as_str() };
-            // A step into a symbolic link to a directory is taken where the
-            // pattern has a name or `*` for the link, but not under `**`,
-            // which could go round for ever.
-            if !Path::new(directory).is_dir() {
-                continue;
-            }
-            match step {
-                GlobStep::Name(name) => {
-                    let path = joined(&base, name);
-                    if self.metadata_if_present(&path)?.is_some() {
-                        todo.push((path, done + 1));
-                    }
-                }
-                GlobStep::Directory => todo.push((base, done + 1)),
-                GlobStep::Matching(pattern) => {
-                    for (_, name) in self.names_below(directory)? {
-                        if pattern.matches(&name) {
-                            todo.push((joined(&base, &name), done + 1));
-                        }
-                    }
-                }
-                GlobStep::AnyDepth => {
-                    for (path, name) in self.names_below(directory)? {
-                        let metadata = self.metadata_if_present(&path)?;
-                        if metadata.is_some_and(|metadata| metadata.is_dir()) {
-                            todo.push((joined(&base, &name), done));
-                        }
-                    }
-                    todo.push((base, done + 1));
-                }
-            }
-        }
+        let mut search = self.glob_search()?;
+        while search.advance()? {}
         // Two `**` can reach a path in more than one way.
-        paths.sort_unstable();
-        paths.dedup();
-        Ok(paths)
+        search.paths.sort_unstable();
+        search.paths.dedup();
+        Ok(search.paths)
+    }
+
+    fn glob_search(&self) -> Result<GlobSearch<'_>, ExecutionError> {
+        let (root, pattern) = split_root(&self.path);
+        Ok(GlobSearch {
+            action: self,
+            steps: self.glob_steps(pattern)?,
+            paths: Vec::new(),
+            todo: vec![Found {
+                path: root,
+                steps_done: 0,
+                by_any_depth: false,
+            }],
+        })
     }
 
     /// A pattern without its root, a step for each name in it.
@@ -386,6 +364,100 @@ enum GlobStep {
     AnyDepth,
     /// Nothing more, but what is found must be a directory.
     Directory,
+}
+
+/// The search that `io.glob` makes.
+struct GlobSearch<'a> {
+    action: &'a FileAction,
+    steps: Vec<GlobStep>,
+    /// The paths that match the whole pattern.
+    paths: Vec<String>,
+    todo: Vec<Found>,
+}
+
+/// A path that matches the first steps of a pattern.
+struct Found {
+    /// The path, which is empty for the working directory.
+    path: String,
+    steps_done: usize,
+    /// Whether `**` found the path. A symbolic link to a directory is followed
+    /// where the pattern has a name or `*` for it, but not under `**`, which
+    /// could go round for ever.
+    by_any_depth: bool,
+}
+
+impl GlobSearch<'_> {
+    /// Take one step from one path, or return `false` if the search is over.
+    fn advance(&mut self) -> Result<bool, ExecutionError> {
+        if interrupted() {
+            return Err(ExecutionError::Interrupted);
+        }
+        let Some(found) = self.todo.pop() else {
+            return Ok(false);
+        };
+        let Found {
+            path: base,
+            steps_done,
+            by_any_depth,
+        } = found;
+        let Some(step) = self.steps.get(steps_done) else {
+            if !base.is_empty() {
+                self.paths.push(base);
+            }
+            return Ok(true);
+        };
+        let action = self.action;
+        let directory = if base.is_empty() { "." } else { base.as_str() };
+        if !action.is_directory(directory, !by_any_depth)? {
+            return Ok(true);
+        }
+        let next = |path, by_any_depth| Found {
+            path,
+            steps_done: steps_done + 1,
+            by_any_depth,
+        };
+        match step {
+            GlobStep::Name(name) => {
+                let path = joined(&base, name);
+                if action.metadata_if_present(&path)?.is_some() {
+                    self.todo.push(next(path, false));
+                }
+            }
+            GlobStep::Directory => self.todo.push(next(base, by_any_depth)),
+            GlobStep::Matching(pattern) => {
+                for (_, name) in action.names_if_directory(directory)? {
+                    if pattern.matches(&name) {
+                        self.todo.push(next(joined(&base, &name), false));
+                    }
+                }
+            }
+            GlobStep::AnyDepth => {
+                for (path, name) in action.names_if_directory(directory)? {
+                    if action.is_directory(&path, false)? {
+                        self.todo.push(Found {
+                            path: joined(&base, &name),
+                            steps_done,
+                            by_any_depth: true,
+                        });
+                    }
+                }
+                self.todo.push(next(base, by_any_depth));
+            }
+        }
+        Ok(true)
+    }
+}
+
+/// Whether an error says that nothing has the path, as it does when part of
+/// the path is a file or a symbolic link that loops.
+fn is_absent(e: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    const LINK_LOOP: i32 = libc::ELOOP;
+    // ERROR_CANT_RESOLVE_FILENAME
+    #[cfg(not(unix))]
+    const LINK_LOOP: i32 = 1921;
+    matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+        || e.raw_os_error() == Some(LINK_LOOP)
 }
 
 /// A path's root, or nothing if it is relative, and the rest of the path. On
@@ -474,8 +546,7 @@ impl Walk {
         if let Some(directory) = self.unread.take() {
             // It may have been deleted, or replaced by a file or a link, since
             // it was given.
-            let metadata = self.action.metadata_if_present(&directory)?;
-            if metadata.is_some_and(|metadata| metadata.is_dir()) {
+            if self.action.is_directory(&directory, false)? {
                 let contents = self.action.names_if_directory(&directory)?;
                 self.pending.extend(contents.into_iter().rev());
             }
@@ -590,6 +661,55 @@ mod tests {
         }
         assert!(next().unwrap().contains("/c\""));
         assert!(next().is_none());
+    }
+
+    #[test]
+    fn a_glob_does_not_read_what_replaced_a_directory() {
+        let elsewhere = tempfile::tempdir().unwrap();
+        fs::write(elsewhere.path().join("f"), "").unwrap();
+        for pattern in ["*/f", "*/*", "**", "**/f"] {
+            for with_link in [false, true] {
+                // `*` may follow a link, so only `**` must not.
+                if with_link && (cfg!(windows) || !pattern.starts_with("**")) {
+                    continue;
+                }
+                let dir = tempfile::tempdir().unwrap();
+                let a = dir.path().join("a");
+                fs::create_dir(&a).unwrap();
+                fs::write(a.join("f"), "").unwrap();
+                let root = dir.path().to_str().unwrap();
+                let glob = action(FileOp::Glob, &format!("{root}/{pattern}"));
+                let mut search = glob.glob_search().unwrap();
+                while !search.todo.iter().any(|found| found.path.ends_with("/a")) {
+                    assert!(search.advance().unwrap());
+                }
+                fs::remove_dir_all(&a).unwrap();
+                if with_link {
+                    #[cfg(unix)]
+                    std::os::unix::fs::symlink(elsewhere.path(), &a).unwrap();
+                } else {
+                    fs::write(&a, "").unwrap();
+                }
+                while search.advance().unwrap() {}
+                let below = search.paths.iter().filter(|path| path.contains("/a/"));
+                assert_eq!(below.count(), 0, "{pattern}");
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_cannot_be_followed_is_an_error() {
+        // A link to a name too long to look up gives an error for root too,
+        // who may search any directory.
+        let dir = tempfile::tempdir().unwrap();
+        let target = "x".repeat(300);
+        std::os::unix::fs::symlink(target, dir.path().join("link")).unwrap();
+        let root = dir.path().to_str().unwrap();
+        for pattern in ["link/f", "link/*", "*/f"] {
+            let found = action(FileOp::Glob, &format!("{root}/{pattern}")).glob();
+            assert!(found.unwrap_err().to_string().contains("cannot read"));
+        }
     }
 
     #[test]

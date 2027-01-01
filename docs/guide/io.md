@@ -15,8 +15,9 @@ The runtime performs IO operations strictly in sequence.
 
 **All IO operations that run a command or read a file require the
 `--allow-io` / `-I` flag.** `io.fail` performs nothing, so it stops with its
-message with or without the flag. Nor does `io.env` need it: any `.eu` file, an imported one
-included, can read the environment variables that `eu` was started with.
+message with or without the flag. Nor does `io.env` need it: any `.eu` file,
+an imported one included, can read the environment variables that `eu` was
+started with.
 
 ---
 
