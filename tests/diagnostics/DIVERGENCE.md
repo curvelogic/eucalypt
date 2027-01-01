@@ -41,9 +41,3 @@ The full text of both renderings is in the fixture's `.snap` file under
 | `errors/625_random_int_bound_too_large` | user tests/harness/errors/625_random_int_bound_too_large.eu:2:4 | user tests/harness/errors/625_random_int_bound_too_large.eu:2:4 | 1 (1 user) | 1 (1 user) |
 | `errors/656_map_values_of_a_looked_up_number` | user tests/harness/errors/656_map_values_of_a_looked_up_number.eu:4:13 | user tests/harness/errors/656_map_values_of_a_looked_up_number.eu:4:4 | 0 (0 user) | 0 (0 user) |
 | `errors/error_176` | user tests/harness/errors/error_176.eu:19:32 | user tests/harness/errors/error_176.eu:19:32 | 1 (1 user) | 0 (0 user) |
-
-## Engine scope
-
-The table above is for the **default engine** (bytecode, pre-decoded dispatch) only — the shipped default, and the only dispatch path this gate exercises with a real blob. It says nothing about the non-default byte-dispatch path.
-
-`EU_PREDECODE=0` is not asserted against these goldens at all, and it diverges from them on its own set of fixtures — a separate, already-known issue, not part of the count above (eu-l51r7; eu-1hcw tracks this path's eventual deletion). As of eu-l51r7's most recent count: 6 fixtures diverge under `EU_PREDECODE=0`. In every case the difference is one `while evaluating (outermost first):` note frame missing, duplicating the primary label's own file:line:col — never a wrong location or a missing primary. See eu-l51r7 for the full inventory; the owner ruled this does not block 0.14 (P2, characterised and pinned per-engine rather than fixed).

@@ -163,12 +163,6 @@ out in memory.
 
 ### Choosing What Runs
 
-#### `EU_PREDECODE=0`
-
-Run from the bytecode's bytes, not from the pre-decoded instructions. Results
-are the same. If a fault appears only one way, it is in decoding or dispatch.
-This path is due to be removed.
-
 #### `EU_SOURCE_PRELUDE=1`
 
 Compile the prelude from source, as `--source-prelude` does, in a binary that

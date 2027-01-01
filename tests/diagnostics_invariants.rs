@@ -12,8 +12,7 @@
 //!
 //! Bytecode is the sole engine, so `Engine` below is single-variant. It stays
 //! a named enum because `xfail_engines` is a named list in the sidecar format,
-//! ready for a future engine axis (e.g. eu-1hcw's predecoded-vs-byte-dispatch
-//! split) without a format change.
+//! ready for a future engine axis without a format change.
 //!
 //! Two further hazards this file defends against, both instances of a gate
 //! that cannot fail (eu-oxtcq):
@@ -502,7 +501,7 @@ fn a_run_that_only_warns_violates_the_invariants() {
 /// Sweep the corpus.
 ///
 /// `hof_bad_arg.eu` is the fixture to watch. It used to violate invariants
-/// (i)/(iii)/(iv): `step`/`step_predecoded` routed an arity>0
+/// (i)/(iii)/(iv): `step` routed an arity>0
 /// (partial-application) WHNF value straight to `return_fun` without first
 /// refreshing `state.annotation` from the value's own closure annotation, so a
 /// stale prelude-internal annotation leaked into any error raised against that

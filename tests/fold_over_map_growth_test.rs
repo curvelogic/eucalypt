@@ -31,15 +31,14 @@
 //! Measured on master a1af1f0b, deterministic VM ticks, fitting every point
 //! exactly:
 //!
-//! | dispatch | before | after |
-//! |---|---|---|
-//! | bytecode pre-decoded | `0.875·N² + 248.25·N − 6` | `230.75·N − 21` |
-//! | bytecode byte | `0.875·N² + 259.25·N − 10` | `241.75·N − 25` |
+//! | before | after |
+//! |---|---|
+//! | `0.875·N² + 248.25·N − 6` | `230.75·N − 21` |
 //!
-//! The fix is in the argument-array builders
-//! (`bytecode::machine::make_arg_array` and `make_arg_array_pd`): an argument
-//! naming a *settled* slot — a lambda/PAP, or an `Atom` node, neither of which
-//! can ever change — is passed through by value instead of being re-aliased.
+//! The fix is in the argument-array builder
+//! (`bytecode::machine::make_arg_array`): an argument naming a *settled* slot
+//! — a lambda/PAP, or an `Atom` node, neither of which can ever change — is
+//! passed through by value instead of being re-aliased.
 //!
 //! ## Why ticks and not wall time
 //!
@@ -59,9 +58,9 @@ const SIZE_RATIO: f64 = 4.0;
 
 /// Maximum tolerated tick-growth ratio across a 4x size increase.
 ///
-/// Linear growth gives ~4.0 (measured: 4.0000 on every dispatch path, since
-/// the fitted forms above have a negative constant term). The defect gave
-/// 13.35 (bc pre-decoded: 1,123,244 → 14,992,994) for the lambda arm and
+/// Linear growth gives ~4.0 (measured: 4.0000, since the fitted form above
+/// has a negative constant term). The defect gave
+/// 13.35 (1,123,244 → 14,992,994) for the lambda arm and
 /// 13.22 for the thunk arm. 6.0 sits an order of magnitude of margin away
 /// from the measured linear value in relative terms while still being less
 /// than half the smallest measured quadratic value, so it distinguishes the
@@ -100,12 +99,6 @@ fn run_ticks(target: &str, stats_path: &Path) -> u64 {
 }
 
 /// Assert that a `small`/`large` target pair grows no faster than linearly.
-///
-/// The spawned `eu` inherits `EU_PREDECODE` from this process, so whichever
-/// dispatch path this test itself runs under is the one measured — the same
-/// arrangement `tick_parity_test.rs` relies on. Both bytecode dispatch paths
-/// (pre-decoded default and `EU_PREDECODE=0` byte-dispatch) therefore gate
-/// this independently.
 fn assert_linear_growth(kind: &str, small_target: &str, large_target: &str) {
     let dir = tempfile::tempdir().expect("create temp dir");
     let small_ticks = run_ticks(small_target, &dir.path().join("small.json"));
@@ -121,8 +114,7 @@ fn assert_linear_growth(kind: &str, small_target: &str, large_target: &str) {
          a ratio of {ratio:.2} against a cap of {MAX_GROWTH_RATIO}. Linear is ~4.0; the \
          original defect measured ~13.3. This means an argument naming a settled \
          environment slot is being re-aliased per recursion level again — see the \
-         settled-slot pass-through in `bytecode::machine::make_arg_array` and its \
-         pre-decoded twin `make_arg_array_pd`, which must not drift apart."
+         settled-slot pass-through in `bytecode::machine::make_arg_array`."
     );
 }
 
@@ -137,7 +129,7 @@ fn assert_linear_growth(kind: &str, small_target: &str, large_target: &str) {
 /// Disabling only the `Atom` clause fails the thunk arm below (ratio 10.88);
 /// disabling the whole predicate fails this arm too (ratio 11.02). The
 /// `arity > 0` clause is therefore a constant-factor saving (measured −1,599 ticks on
-/// `growth-large` and −3,198 on `growth-thunk-large`, on the byte path), not a
+/// `growth-large` and −3,198 on `growth-thunk-large`), not a
 /// second half of the complexity fix, and nothing gates it. Do not read a
 /// passing suite as evidence that it is still present.
 #[test]

@@ -6,7 +6,6 @@ master. The checks that are too slow for that, and the release builds, are in
 
 - the GC-verified harness and AddressSanitizer;
 - the harness under `EU_GC_STRESS=1` on aarch64;
-- the harness on the byte-dispatch path, with and without a prelude blob;
 - the release builds for Linux (x86-64 and aarch64), macOS and Windows, each
   of which runs the harness on the binary it built.
 

@@ -1,10 +1,9 @@
 //! The bytecode dispatch machine, eucalypt's execution engine.
 //!
-//! This holds `BytecodeMachine`: a dispatch loop over the opcode stream,
-//! either pre-decoded (`step_predecoded`, the default) or read byte by byte
-//! (`step`), the `IntrinsicMachine` implementation through which intrinsics
-//! read and build values, and the re-entrant evaluation they use to force
-//! one.
+//! This holds `BytecodeMachine`: a dispatch loop (`step`) over the
+//! pre-decoded program, the `IntrinsicMachine` implementation through which
+//! intrinsics read and build values, and the re-entrant evaluation they use
+//! to force one.
 
 use std::cmp::Ordering;
 use std::num::NonZeroUsize;
@@ -49,31 +48,12 @@ use super::{
     NO_BRANCH, REF_G, REF_L, REF_V,
 };
 
-/// Inline-capacity buffers for per-instruction operand decoding. On nearly
-/// every reduction step the hot dispatch loop reads a short argument list
-/// (the atom offsets of an App/Cons/Bif, and — for a `Bif` — the decoded arg
-/// refs it defers); backing these with `SmallVec` keeps the common
-/// small-arity case entirely on the stack, eliminating the system-heap
-/// `malloc`/`free` churn a fresh `Vec` per step would incur. Application and
-/// intrinsic arities are naturally small, so the inline capacity of 8 is
-/// never exceeded on the hot path (a larger list would simply spill to the
-/// heap, exactly as a `Vec` does). Operand lists whose length is unbounded
-/// by arity — the densified branch table of a `Case` (up to the full
-/// data-constructor tag range) and a let/letrec binding-header list — avoid the
-/// system heap differently: the branch table and a non-recursive `Let`'s
-/// headers are decoded straight into their final GC `Array` (see `Op::Case`,
-/// `Op::Let`); a recursive `LetRec`, which must fill its array in a second pass
-/// over the frame, buffers its headers in an inline `FormHeaders` `SmallVec`
-/// (decoded once, spilling to the heap only for an unusually large group).
+/// Inline-capacity buffers for short operand lists: the field offsets of a
+/// constructor taken apart, and the arg refs that a `Bif` defers. Arities are
+/// naturally small, so the inline capacity of 8 keeps them off the system
+/// heap on the hot path; a longer list spills, as a `Vec` does.
 type ArgOffsets = SmallVec<[CodeRef; 8]>;
 type ArgRefs = SmallVec<[DecodedRef; 8]>;
-/// Inline buffer for a `LetRec`'s form headers. Recursive bindings must be
-/// closed over the frame *after* it is allocated, so — unlike `Op::Let`, which
-/// reads each header straight into the managed array in one pass — `Op::LetRec`
-/// buffers the headers to fill the array in a second pass. Decoding once into
-/// an inline `SmallVec` keeps the common small-arity case off the system heap
-/// (no per-`LETREC` `malloc`) without re-decoding the byte stream (eu-cj1h.3).
-type FormHeaders = SmallVec<[FormHeader; 8]>;
 
 /// A decoded inline `Ref` operand from the byte stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,25 +202,6 @@ pub fn read_form_header(code: &[u8], pc: &mut usize) -> FormHeader {
     }
 }
 
-/// Read a densified branch table (`min_tag`, `len`, then `len` `u32`
-/// entries, `NO_BRANCH` → `None`). `pc` must sit at the `min_tag` byte
-/// (i.e. after the Case scrutinee offset).
-pub fn read_branch_table(code: &[u8], pc: &mut usize) -> (Tag, Vec<Option<CodeRef>>) {
-    let min_tag = read_u8(code, pc);
-    let len = read_u8(code, pc) as usize;
-    let entries = (0..len)
-        .map(|_| {
-            let e = read_u32(code, pc);
-            if e == NO_BRANCH {
-                None
-            } else {
-                Some(e)
-            }
-        })
-        .collect();
-    (min_tag, entries)
-}
-
 /// A single active BIF dispatch: the env the intrinsic's `Ref::L` operands
 /// index into, plus its resolved argument refs. Held on the [`BcMachineState`]
 /// `bif_frames` stack — and therefore scanned as GC roots — so that a
@@ -290,7 +251,7 @@ pub struct BcMachineState {
     /// This is a **scope-accurate** register: it tracks the source location of
     /// the code currently being evaluated. `Op::Ann` and closure entry set it;
     /// popping a `SeqBind`/`ApplyTo` continuation, and resuming a case
-    /// continuation (`Branch`/`BranchPredecoded`, `FusedPrimopLeft`/`Right`)
+    /// continuation (`Branch`, `FusedPrimopLeft`/`Right`)
     /// into a branch body, fallback, next operand or fused intrinsic, restores
     /// the annotation that was live where that continuation was pushed. A
     /// value scrutinised by a `case` therefore no longer leaks the location
@@ -616,7 +577,6 @@ impl BcMachineState {
     fn frame_smid(cont: &BcContinuation, view: MutatorHeapView<'_>) -> Smid {
         match cont {
             BcContinuation::Branch { annotation, .. }
-            | BcContinuation::BranchPredecoded { annotation, .. }
             | BcContinuation::ApplyTo { annotation, .. }
             | BcContinuation::SeqBind { annotation, .. }
             | BcContinuation::FusedPrimopLeft { annotation, .. }
@@ -1440,9 +1400,13 @@ fn bc_classify_args(
 }
 
 /// Build a branch/handler env frame from the constructor's fields, sharing
-/// the constructor's backing array where the arg pattern allows. Sharing preserves thunk
-/// memoisation across traversals; the `RequiresCopy` cases fall back to
-/// `env_from_data_args_copy`.
+/// the constructor's backing array where the arg pattern allows. Sharing
+/// preserves thunk memoisation across traversals; the `RequiresCopy` cases
+/// fall back to `env_from_data_args_copy`.
+///
+/// Kept out of line: inlined into `return_data`, its only caller, it slows
+/// lookups (`internal/reports/2027-01-01-byte-dispatch-removal.md`).
+#[inline(never)]
 fn env_from_data_args(
     state: &BcMachineState,
     view: MutatorHeapView<'_>,
@@ -1734,7 +1698,7 @@ fn bc_lookup_in_block(
             // would recompute the field (eu-oaz72.87).
             return Some(share_unevaluated(
                 value,
-                peek_code_ref(decoded, val_off),
+                decoded.ordinal(val_off),
                 pair_closure.env(),
             ));
         }
@@ -1783,49 +1747,12 @@ pub fn return_data(
     match cont {
         BcContinuation::Branch {
             min_tag,
-            branch_table,
-            fallback,
-            environment,
-            annotation,
-        } => {
-            let body = if tag >= min_tag {
-                branch_table.get((tag - min_tag) as usize).flatten()
-            } else {
-                None
-            };
-            if let Some(body) = body {
-                state.set_annotation(annotation);
-                let env = if args.is_empty() {
-                    environment
-                } else {
-                    env_from_data_args(state, view, args, atoms, environment)?
-                };
-                state.current = BcValue::Closure(BcClosure::new(body, env));
-            } else if let Some(fb) = fallback {
-                state.set_annotation(annotation);
-                let cur = state.current.clone();
-                let env = view.frame_from_value(cur, environment, state.annotation)?;
-                state.current = BcValue::Closure(BcClosure::new(fb, env));
-            } else {
-                let expected = branch_table_expected(&branch_table, min_tag);
-                let ann = if annotation.is_valid() {
-                    annotation
-                } else {
-                    state.annotation
-                };
-                return Err(ExecutionError::NoBranchForDataTag(ann, tag, expected));
-            }
-        }
-        BcContinuation::BranchPredecoded {
-            min_tag,
             branch_start,
             branch_len,
             fallback,
             environment,
             annotation,
         } => {
-            // Same control flow as `Branch`, resolving the branch run from the
-            // off-heap `branches` pool instead of a GC `Array`.
             let body = branch_pool_match(decoded, branch_start, branch_len, min_tag, tag);
             if let Some(body) = body {
                 state.set_annotation(annotation);
@@ -1906,7 +1833,6 @@ pub fn return_data(
                 enter_callable(
                     state,
                     view,
-                    prog,
                     decoded,
                     state.root_env,
                     DecodedRef::Global(merge_idx as u32),
@@ -2159,38 +2085,6 @@ pub fn return_native(
     match cont {
         BcContinuation::Branch {
             min_tag,
-            branch_table,
-            fallback,
-            environment,
-            annotation,
-            ..
-        } => {
-            // Case fallbacks handle natives; the native is bound as slot 0.
-            if let Some(fb) = fallback {
-                state.set_annotation(annotation);
-                let env =
-                    view.frame_from_value(BcValue::Native(value), environment, state.annotation)?;
-                state.current = BcValue::Closure(BcClosure::new(fb, env));
-            } else {
-                // Blame the case's own push-time annotation, as the
-                // data-tag arm does: `state.annotation` is whatever the
-                // scrutinee's evaluation left live (eu-oaz72.122).
-                let ann = if annotation.is_valid() {
-                    annotation
-                } else {
-                    state.annotation
-                };
-                return Err(ExecutionError::NoBranchForNative(
-                    ann,
-                    Box::new((
-                        native_type(&value),
-                        branch_table_expected(&branch_table, min_tag),
-                    )),
-                ));
-            }
-        }
-        BcContinuation::BranchPredecoded {
-            min_tag,
             branch_start,
             branch_len,
             fallback,
@@ -2366,34 +2260,6 @@ pub fn return_fun(
         }
         BcContinuation::Branch {
             min_tag,
-            branch_table,
-            fallback,
-            environment,
-            annotation,
-        } => {
-            // Dynamic typing: code may `case` a value and find it is a lambda.
-            if let Some(body) = fallback {
-                state.set_annotation(annotation);
-                let env =
-                    view.frame_from_value(BcValue::Closure(fun), environment, state.annotation)?;
-                state.current = BcValue::Closure(BcClosure::new(body, env));
-            } else {
-                let expected = branch_table_expected(&branch_table, min_tag);
-                let ann = if annotation.is_valid() {
-                    annotation
-                } else {
-                    state.annotation
-                };
-                // Carry the function's own location (eu-oaz72.151).
-                return Err(ExecutionError::CannotReturnFunToCase(
-                    ann,
-                    expected,
-                    fun.annotation(),
-                ));
-            }
-        }
-        BcContinuation::BranchPredecoded {
-            min_tag,
             branch_start,
             branch_len,
             fallback,
@@ -2538,7 +2404,6 @@ pub fn return_fun(
 fn return_meta(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
-    prog: &BytecodeProgram,
     decoded: &DecodedProgram,
     env: RefPtr<BcEnvFrame>,
     meta_ref: DecodedRef,
@@ -2559,7 +2424,7 @@ fn return_meta(
             state.globals,
             meta_ref,
         )?);
-        enter_meta_body(state, view, prog, decoded, env, body_ref)?;
+        enter_meta_body(state, view, decoded, env, body_ref)?;
         return Ok(());
     };
     match cont {
@@ -2627,7 +2492,7 @@ fn return_meta(
             // with whatever `other` produced from it (e.g. a list), a wrong
             // value rather than a crash.
             state.stack.push(other);
-            enter_meta_body(state, view, prog, decoded, env, body_ref)?;
+            enter_meta_body(state, view, decoded, env, body_ref)?;
         }
     }
     Ok(())
@@ -2643,14 +2508,13 @@ fn return_meta(
 fn enter_meta_body(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
-    prog: &BytecodeProgram,
     decoded: &DecodedProgram,
     env: RefPtr<BcEnvFrame>,
     body_ref: DecodedRef,
 ) -> Result<(), ExecutionError> {
     match body_ref {
-        DecodedRef::Local(i) => enter_local(state, view, prog, decoded, env, i as usize),
-        DecodedRef::Global(i) => enter_global(state, view, prog, decoded, i as usize),
+        DecodedRef::Local(i) => enter_local(state, view, decoded, env, i as usize),
+        DecodedRef::Global(i) => enter_global(state, view, decoded, i as usize),
         DecodedRef::Value(_) => {
             state.current = resolve_ref(view, &state.constants, env, state.globals, body_ref)?;
             Ok(())
@@ -2719,16 +2583,15 @@ fn arg_ref(code: &[u8], atom_off: CodeRef) -> Result<DecodedRef, ExecutionError>
 /// passed to a callee by value instead of behind a lazy `OP_ATOM` alias
 /// closure over the caller's frame.
 ///
-/// The byte-dispatch twin of [`bc_is_settled_pd`]; the two argument-array
-/// builders must not drift. A slot is only ever overwritten when the update
-/// thunk in it is entered (black hole, then `Update`) or boxed into a cell
-/// ([`box_thunk_arg`]), so every *non-updatable* closure in a slot is final:
-/// a lambda/PAP, an `OP_ATOM` node, a data constructor, a metadata-wrapped
-/// value or a value-form (update-elided) closure. Passing it straight
-/// through is equivalent to aliasing it — entering the alias enters exactly
-/// this closure — and, unlike the alias, it does not keep the caller's
-/// frame (and every value in it, such as the head of a list being consumed)
-/// alive for as long as the callee holds the argument (eu-wpswc, eu-j9mbo).
+/// A slot is only ever overwritten when the update thunk in it is entered
+/// (black hole, then `Update`) or boxed into a cell ([`box_thunk_arg`]), so
+/// every *non-updatable* closure in a slot is final: a lambda/PAP, an
+/// `OP_ATOM` node, a data constructor, a metadata-wrapped value or a
+/// value-form (update-elided) closure. Passing it straight through is
+/// equivalent to aliasing it — entering the alias enters exactly this closure
+/// — and, unlike the alias, it does not keep the caller's frame (and every
+/// value in it, such as the head of a list being consumed) alive for as long
+/// as the callee holds the argument (eu-wpswc, eu-j9mbo).
 ///
 /// A black hole is not settled: it stands for a thunk under evaluation whose
 /// `Update` will overwrite the slot, so the alias must stay to see the
@@ -2740,24 +2603,7 @@ fn arg_ref(code: &[u8], atom_off: CodeRef) -> Result<DecodedRef, ExecutionError>
 /// it. Aliasing it instead pinned the caller's whole frame for as long as
 /// the callee held a number or string argument (eu-mjbfu).
 #[inline]
-fn bc_is_settled(code: &[u8], value: &BcValue) -> bool {
-    let BcValue::Closure(c) = value else {
-        return true;
-    };
-    if c.update() {
-        return false;
-    }
-    if c.arity() > 0 {
-        return true;
-    }
-    code.get(c.code() as usize)
-        .is_some_and(|op| *op != Op::BlackHole as u8)
-}
-
-/// The pre-decoded twin of [`bc_is_settled`]: identical predicate, reading the
-/// opcode from the decoded instruction pool rather than the byte stream.
-#[inline]
-fn bc_is_settled_pd(decoded: &DecodedProgram, value: &BcValue) -> bool {
+fn bc_is_settled(decoded: &DecodedProgram, value: &BcValue) -> bool {
     let BcValue::Closure(c) = value else {
         return true;
     };
@@ -2807,56 +2653,6 @@ fn box_thunk_arg(
     let cell = BcValue::Closure(BcClosure::new(cell_template, frame));
     view.scoped(env).update(&view, i, cell.clone())?;
     Ok(cell)
-}
-
-/// Build an application's argument array. A lazy arg is a closure over its
-/// pre-encoded `OP_ATOM`, *unless* it is a `Local` naming a settled slot, in
-/// which case that value is passed straight through (eu-wpswc — this is what
-/// stops per-iteration alias chains forming on lazily-threaded function
-/// parameters), or a `Local` naming an unevaluated update thunk, which is
-/// boxed into a shared cell ([`box_thunk_arg`]); an eager (`FLAG_EAGER`)
-/// `Local` arg is always resolved directly from the env (CG3 — avoids O(n)
-/// indirection chains).
-///
-/// A `Global` or `Value` arg never reads the environment, so its atom closes
-/// over the root env rather than the caller's frame. Neither form keeps the
-/// caller's frame alive, which would otherwise pin everything in it — a
-/// list head above all — for as long as the callee holds the argument, e.g.
-/// the `l2` that `append` threads unforced through every step (eu-j9mbo).
-fn make_arg_array(
-    view: MutatorHeapView<'_>,
-    prog: &BytecodeProgram,
-    env: RefPtr<BcEnvFrame>,
-    root_env: RefPtr<BcEnvFrame>,
-    arg_offs: &[CodeRef],
-    eager: bool,
-) -> Result<Array<BcValue>, ExecutionError> {
-    let code = prog.code.as_slice();
-    let mut array = Array::with_capacity(&view, arg_offs.len())?;
-    for off in arg_offs {
-        let v = match arg_ref(code, *off)? {
-            DecodedRef::Local(i) => {
-                let slot = view.scoped(env).get(&view, i as usize);
-                match slot {
-                    Some(v) if eager || bc_is_settled(code, &v) => v,
-                    Some(BcValue::Closure(c)) if c.update() => box_thunk_arg(
-                        view,
-                        env,
-                        i as usize,
-                        BcValue::Closure(c),
-                        root_env,
-                        prog.arg_cell_template,
-                    )?,
-                    Some(_) => BcValue::Closure(BcClosure::new(*off, env)),
-                    None if eager => return Err(ExecutionError::BadEnvironmentIndex(i as usize)),
-                    None => BcValue::Closure(BcClosure::new(*off, env)),
-                }
-            }
-            _ => BcValue::Closure(BcClosure::new(*off, root_env)),
-        };
-        array.push(&view, v)?;
-    }
-    Ok(array)
 }
 
 /// Build the static part of a closure from a form kind/arity/annotation
@@ -2983,7 +2779,6 @@ fn push_update(
 fn enter_local(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
-    prog: &BytecodeProgram,
     decoded: &DecodedProgram,
     env: RefPtr<BcEnvFrame>,
     i: usize,
@@ -2992,7 +2787,7 @@ fn enter_local(
         .scoped(env)
         .get(&view, i)
         .ok_or_else(|| bad_environment_index(i))?;
-    enter_slot(state, view, prog, decoded, env, i, v)
+    enter_slot(state, view, decoded, env, i, v)
 }
 
 /// Enter a global slot, black-holing it and pushing an `Update` continuation
@@ -3005,7 +2800,6 @@ fn enter_local(
 fn enter_global(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
-    prog: &BytecodeProgram,
     decoded: &DecodedProgram,
     i: usize,
 ) -> Result<(), ExecutionError> {
@@ -3014,7 +2808,7 @@ fn enter_global(
         .get(&view, i)
         .ok_or_else(|| bad_global_index(i))?;
     let globals = state.globals;
-    enter_slot(state, view, prog, decoded, globals, i, v)
+    enter_slot(state, view, decoded, globals, i, v)
 }
 
 /// Make `v`, just read from slot `i` of `frame`, the current value. If it is
@@ -3033,7 +2827,6 @@ fn enter_global(
 fn enter_slot(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
-    prog: &BytecodeProgram,
     decoded: &DecodedProgram,
     frame: RefPtr<BcEnvFrame>,
     i: usize,
@@ -3041,9 +2834,7 @@ fn enter_slot(
 ) -> Result<(), ExecutionError> {
     if let BcValue::Closure(c) = &v {
         if c.update() {
-            push_update(state, view, frame, i, || {
-                target_annotation(prog, decoded, c)
-            })?;
+            push_update(state, view, frame, i, || target_annotation(decoded, c))?;
         }
     }
     state.current = v;
@@ -3055,20 +2846,106 @@ fn enter_slot(
 fn enter_callable(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
-    prog: &BytecodeProgram,
     decoded: &DecodedProgram,
     env: RefPtr<BcEnvFrame>,
     callable: DecodedRef,
 ) -> Result<(), ExecutionError> {
     match callable {
-        DecodedRef::Local(i) => enter_local(state, view, prog, decoded, env, i as usize),
-        DecodedRef::Global(i) => enter_global(state, view, prog, decoded, i as usize),
+        DecodedRef::Local(i) => enter_local(state, view, decoded, env, i as usize),
+        DecodedRef::Global(i) => enter_global(state, view, decoded, i as usize),
         DecodedRef::Value(_) => Err(ExecutionError::NotCallable(
             state.annotation,
             "native value".to_string(),
             None,
         )),
     }
+}
+
+/// Build an application's argument array from the `offsets` pool (App/
+/// DirectApp), whose entries are the ordinals of `OP_ATOM` nodes. A lazy arg
+/// is a closure over that ordinal, *unless* it is a `Local` naming a settled
+/// slot, in which case that value is passed straight through (eu-wpswc — this
+/// is what stops per-iteration alias chains forming on lazily-threaded
+/// function parameters), or a `Local` naming an unevaluated update thunk,
+/// which is boxed into a shared cell ([`box_thunk_arg`]); an eager
+/// (`FLAG_EAGER`) `Local` arg is always resolved directly from the env (CG3 —
+/// avoids O(n) indirection chains).
+///
+/// A `Global` or `Value` arg never reads the environment, so its atom closes
+/// over the root env rather than the caller's frame. Neither form keeps the
+/// caller's frame alive, which would otherwise pin everything in it — a
+/// list head above all — for as long as the callee holds the argument, e.g.
+/// the `l2` that `append` threads unforced through every step (eu-j9mbo).
+fn make_arg_array(
+    view: MutatorHeapView<'_>,
+    decoded: &DecodedProgram,
+    env: RefPtr<BcEnvFrame>,
+    root_env: RefPtr<BcEnvFrame>,
+    arg_ords: &[CodeRef],
+    eager: bool,
+) -> Result<Array<BcValue>, ExecutionError> {
+    let mut array = Array::with_capacity(&view, arg_ords.len())?;
+    for ord in arg_ords {
+        let v = match decoded.instrs[*ord as usize].atom_ref() {
+            DecodedRef::Local(i) => {
+                let slot = view.scoped(env).get(&view, i as usize);
+                match slot {
+                    Some(v) if eager || bc_is_settled(decoded, &v) => v,
+                    Some(BcValue::Closure(c)) if c.update() => box_thunk_arg(
+                        view,
+                        env,
+                        i as usize,
+                        BcValue::Closure(c),
+                        root_env,
+                        decoded.arg_cell_template,
+                    )?,
+                    Some(_) => BcValue::Closure(BcClosure::new(*ord, env)),
+                    None if eager => return Err(ExecutionError::BadEnvironmentIndex(i as usize)),
+                    None => BcValue::Closure(BcClosure::new(*ord, env)),
+                }
+            }
+            _ => BcValue::Closure(BcClosure::new(*ord, root_env)),
+        };
+        array.push(&view, v)?;
+    }
+    Ok(array)
+}
+
+/// Resolve a [`BcContinuation::Branch`] run for `tag`: the body
+/// ordinal for that tag, or `None` if the tag is out of range or has no branch.
+/// Reads the off-heap `branches` pool by index (no per-Case GC allocation).
+fn branch_pool_match(
+    decoded: &DecodedProgram,
+    branch_start: u32,
+    branch_len: u16,
+    min_tag: Tag,
+    tag: Tag,
+) -> Option<CodeRef> {
+    if tag < min_tag {
+        return None;
+    }
+    let idx = (tag - min_tag) as usize;
+    if idx >= branch_len as usize {
+        return None;
+    }
+    match decoded.branches[branch_start as usize + idx] {
+        NO_BRANCH => None,
+        ord => Some(ord),
+    }
+}
+
+/// The data tags a [`BcContinuation::Branch`] run actually branches on, for
+/// the "no branch for" error messages.
+fn branch_pool_expected(
+    decoded: &DecodedProgram,
+    branch_start: u32,
+    branch_len: u16,
+    min_tag: Tag,
+) -> Vec<u8> {
+    (0..branch_len as usize)
+        .filter(|i| decoded.branches[branch_start as usize + i] != NO_BRANCH)
+        .map(|i| min_tag + i as u8)
+        .collect()
 }
 
 /// Execute the code node of the current (arity-0) closure.
@@ -3081,7 +2958,6 @@ pub fn handle_op(
     prog: &BytecodeProgram,
     decoded: &DecodedProgram,
 ) -> Result<(), ExecutionError> {
-    let code = prog.code.as_slice();
     let closure = *state.current.as_closure().ok_or_else(|| {
         ExecutionError::Panic(state.annotation, "handle_op on a native value".to_string())
     })?;
@@ -3090,134 +2966,131 @@ pub fn handle_op(
         state.set_annotation(closure.annotation());
     }
 
-    let mut pc = closure.code() as usize;
-    let op = Op::from_u8(read_u8(code, &mut pc)).ok_or_else(|| {
-        ExecutionError::Panic(state.annotation, "bytecode: invalid opcode".to_string())
-    })?;
+    let ord = closure.code() as usize;
 
-    match op {
-        Op::Atom => {
-            let dref = read_ref(code, &mut pc)?;
-            match dref {
-                DecodedRef::Local(i) => {
-                    enter_local(state, view, prog, decoded, env, i as usize)?;
-                }
-                DecodedRef::Global(i) => {
-                    enter_global(state, view, prog, decoded, i as usize)?;
-                }
-                DecodedRef::Value(k) => {
-                    let native = match state.constants.get(k as usize) {
-                        Some(Ref::V(n)) => n.clone(),
-                        _ => {
-                            return Err(ExecutionError::Panic(
-                                state.annotation,
-                                format!("bytecode: constant {k} missing or not a native"),
-                            ))
-                        }
-                    };
-                    return_native(state, view, decoded, native)?;
-                }
+    // BV2 (design §3): `Op::Ann` takes no dispatch step. Its role — set
+    // `state.annotation` before the wrapped node runs — is a single `smids`
+    // side-table read in every op's prologue. The `DirectApp`/`LookupLit`
+    // inline smids live in the same table (recorded at decode), so their arms
+    // do not set the annotation themselves. Applied only for a valid smid:
+    // most nodes carry none, and keep the annotation that is live.
+    let smid = decoded.smids[ord];
+    if smid.is_valid() {
+        state.set_annotation(smid);
+    }
+
+    let instr = decoded.instrs[ord];
+
+    match instr.op {
+        Op::Atom => match instr.atom_ref() {
+            DecodedRef::Local(i) => {
+                enter_local(state, view, decoded, env, i as usize)?;
             }
-        }
+            DecodedRef::Global(i) => {
+                enter_global(state, view, decoded, i as usize)?;
+            }
+            DecodedRef::Value(k) => {
+                let native = match state.constants.get(k as usize) {
+                    Some(Ref::V(n)) => n.clone(),
+                    _ => {
+                        return Err(ExecutionError::Panic(
+                            state.annotation,
+                            format!("bytecode: constant {k} missing or not a native"),
+                        ))
+                    }
+                };
+                return_native(state, view, decoded, native)?;
+            }
+        },
         Op::Cons => {
-            let tag = read_u8(code, &mut pc);
-            let arg_offs = read_arg_offsets(code, &mut pc);
-            let arg_refs: ArgRefs = arg_offs
-                .iter()
-                .map(|off| arg_ref(code, *off))
-                .collect::<Result<_, _>>()?;
-            return_data(state, view, prog, decoded, tag, &arg_refs, &arg_offs)?;
+            let (start, len) = instr.pool();
+            let atoms = instr.b as usize;
+            return_data(
+                state,
+                view,
+                prog,
+                decoded,
+                instr.tag_byte(),
+                &decoded.refs[start..start + len],
+                &decoded.offsets[atoms..atoms + len],
+            )?;
+        }
+        Op::Bif => {
+            // Defer execution to the dispatch tail, which has the machine and
+            // intrinsic context: capture the intrinsic index and its arg refs
+            // (spec §6.3).
+            let (start, len) = instr.pool();
+            state.pending_bif = Some(instr.intrinsic_index());
+            state.pending_bif_args = decoded.refs[start..start + len].iter().copied().collect();
         }
         Op::Case => {
-            let scr_off = read_u32(code, &mut pc);
-            // Decode the densified branch table straight into its final GC
-            // `Array` (its home in the `Branch` continuation). The table can
-            // span the full data-constructor tag range, so buffering it in a
-            // transient `Vec`/`SmallVec` first would either malloc per `Case`
-            // or overflow an inline buffer — reading directly avoids both.
-            let min_tag = read_u8(code, &mut pc);
-            let len = read_u8(code, &mut pc) as usize;
-            let mut branch_table = Array::with_capacity(&view, len)?;
-            for _ in 0..len {
-                let e = read_u32(code, &mut pc);
-                branch_table.push(&view, if e == NO_BRANCH { None } else { Some(e) })?;
-            }
-            let has_fb = read_u8(code, &mut pc);
-            let fallback = if has_fb == 1 {
-                Some(read_u32(code, &mut pc))
-            } else {
-                None
-            };
+            // Reference the decode-time branch run in the off-heap `branches`
+            // pool by `(start, len)` — no per-Case GC `Array` rebuild (design
+            // §1.2). `min_tag`/`fallback` (with the `NO_BRANCH` sentinel) and the
+            // indices are inert, so the pushed continuation scans only its env.
+            let (start, len) = instr.pool();
             state.stack.push(BcContinuation::Branch {
-                min_tag,
-                branch_table,
-                fallback,
+                min_tag: instr.min_tag(),
+                branch_start: start as u32,
+                branch_len: len as u16,
+                fallback: instr.b,
                 environment: env,
                 annotation: state.annotation,
             });
-            state.current = BcValue::Closure(BcClosure::new(scr_off, env));
+            state.current = BcValue::Closure(BcClosure::new(instr.a, env));
         }
         Op::Seq => {
-            let scr_off = read_u32(code, &mut pc);
-            let body_off = read_u32(code, &mut pc);
             state.stack.push(BcContinuation::SeqBind {
-                body: body_off,
+                body: instr.b,
                 environment: env,
                 annotation: state.annotation,
             });
-            state.current = BcValue::Closure(BcClosure::new(scr_off, env));
+            state.current = BcValue::Closure(BcClosure::new(instr.a, env));
         }
         Op::Ann => {
-            let smid = Smid::from(read_u32(code, &mut pc));
-            let body_off = read_u32(code, &mut pc);
-            state.set_annotation(smid);
-            state.current = BcValue::Closure(BcClosure::new(body_off, env));
+            // BV2 (design §3): `Ann` is peeled at decode and never gets an
+            // ordinal, so no `Instr` is ever an `Ann` — this arm is unreachable.
+            unreachable!("Op::Ann is eliminated from dispatch (BV2 §3)");
         }
         Op::FusedPrimop => {
-            // Force the first (source-order) operand to WHNF, mirroring
-            // `Op::Seq`'s decode exactly (design §5.4/§6.2) — the second
-            // operand is entered only once the first has resolved.
-            let primop_id = read_u16(code, &mut pc);
-            let left_off = read_u32(code, &mut pc);
-            let right_off = read_u32(code, &mut pc);
+            // Force the first (source-order) operand to WHNF (design
+            // §5.4/§6.2); the second is entered once the first has resolved.
             state.stack.push(BcContinuation::FusedPrimopLeft {
-                primop_id,
-                right: right_off,
+                primop_id: instr.primop_id(),
+                right: instr.b,
                 environment: env,
                 annotation: state.annotation,
             });
-            state.current = BcValue::Closure(BcClosure::new(left_off, env));
+            state.current = BcValue::Closure(BcClosure::new(instr.a, env));
         }
         Op::BlackHole => {
             return Err(hole_error(state, env));
         }
         Op::App => {
-            let flags = read_u8(code, &mut pc);
-            let eager = flags & super::FLAG_EAGER != 0;
-            let callable = read_ref(code, &mut pc)?;
-            let arg_offs = read_arg_offsets(code, &mut pc);
-            let args = make_arg_array(view, prog, env, state.root_env, &arg_offs, eager)?;
+            let (start, len) = instr.pool();
+            let args = make_arg_array(
+                view,
+                decoded,
+                env,
+                state.root_env,
+                &decoded.offsets[start..start + len],
+                instr.eager(),
+            )?;
+            let callable = instr.callable_ref();
             state.stack.push(BcContinuation::ApplyTo {
                 args,
                 callable_meta: None,
                 annotation: state.annotation,
             });
-            enter_callable(state, view, prog, decoded, env, callable)?;
+            enter_callable(state, view, decoded, env, callable)?;
         }
         Op::Let => {
-            // Non-recursive: bindings close over the enclosing env. Decode the
-            // `u32` count (BV1 wire format v2, eu-2sa6.11 — a large imported
-            // literal exceeds the old `u16` limit) then read each form header
-            // straight into the managed env-frame `Array` — mirroring
-            // `Op::Case`'s branch-table read — so no transient `Vec<FormHeader>`
-            // is malloc'd on the system heap per `LET` (the dominant alloc-bound
-            // per-op cost, eu-cj1h.3).
-            let count = read_u32(code, &mut pc) as usize;
-            state.allocs += count as u64;
-            let mut array = Array::with_capacity(&view, count)?;
+            // Non-recursive: bindings close over the enclosing env.
+            let (start, len) = instr.header_pool();
+            state.allocs += len as u64;
+            let mut array = Array::with_capacity(&view, len)?;
             let mut closed_cache: Option<RefPtr<BcEnvFrame>> = None;
-            for _ in 0..count {
-                let h = read_form_header(code, &mut pc);
+            for h in &decoded.headers[start..start + len] {
                 let close_env = if h.closed {
                     closed_env(view, state, &mut closed_cache, env, false)?
                 } else {
@@ -3225,31 +3098,22 @@ pub fn handle_op(
                 };
                 array.push(
                     &view,
-                    BcValue::Closure(BcClosure::close(&bc_info(&h), close_env)),
+                    BcValue::Closure(BcClosure::close(&bc_info(h), close_env)),
                 )?;
             }
-            let body_off = read_u32(code, &mut pc);
             let new_env = view
                 .alloc(BcEnvFrame::new(array, state.annotation, Some(env)))?
                 .as_ptr();
-            state.current = BcValue::Closure(BcClosure::new(body_off, new_env));
+            state.current = BcValue::Closure(BcClosure::new(instr.a, new_env));
         }
         Op::LetRec => {
-            // Recursive: bindings close over the new frame itself, so buffer the
-            // form headers (decoded once into an inline `SmallVec` — no system
-            // heap for the common small-arity case, no re-decode), pre-size the
-            // array with dangling closures, allocate the frame, then fill each
-            // slot with a closure over that frame (eu-cj1h.3).
-            // `u32` binding count (BV1 wire format v2, eu-2sa6.11).
-            let count = read_u32(code, &mut pc) as usize;
-            let mut headers: FormHeaders = SmallVec::with_capacity(count);
-            for _ in 0..count {
-                headers.push(read_form_header(code, &mut pc));
-            }
-            let body_off = read_u32(code, &mut pc);
-            state.allocs += count as u64;
-            let mut array = Array::with_capacity(&view, count)?;
-            for _ in 0..count {
+            // Recursive: bindings close over the new frame itself, so pre-size
+            // the array with dangling closures, allocate the frame, then fill
+            // each slot with a closure over that frame.
+            let (start, len) = instr.header_pool();
+            state.allocs += len as u64;
+            let mut array = Array::with_capacity(&view, len)?;
+            for _ in 0..len {
                 array.push(
                     &view,
                     BcValue::Closure(BcClosure::new(0, RefPtr::dangling())),
@@ -3259,13 +3123,13 @@ pub fn handle_op(
                 .alloc(BcEnvFrame::new(array.clone(), state.annotation, Some(env)))?
                 .as_ptr();
             let mut closed_cache: Option<RefPtr<BcEnvFrame>> = None;
-            for (i, h) in headers.iter().enumerate() {
+            for (i, h) in decoded.headers[start..start + len].iter().enumerate() {
                 let close_env = if h.closed {
                     closed_env(view, state, &mut closed_cache, env, true)?
                 } else {
                     frame
                 };
-                // SAFETY: array was pre-sized to `count` and i < count.
+                // SAFETY: array was pre-sized to `len` and i < len.
                 unsafe {
                     array.set_unchecked(
                         i,
@@ -3273,17 +3137,21 @@ pub fn handle_op(
                     );
                 }
             }
-            state.current = BcValue::Closure(BcClosure::new(body_off, frame));
+            state.current = BcValue::Closure(BcClosure::new(instr.a, frame));
         }
         Op::DirectApp => {
-            let flags = read_u8(code, &mut pc);
-            let eager = flags & super::FLAG_EAGER != 0;
-            let smid = Smid::from(read_u32(code, &mut pc));
-            let callable = read_ref(code, &mut pc)?;
-            let arg_offs = read_arg_offsets(code, &mut pc);
-            // Inline smid replaces a wrapping Ann.
-            state.set_annotation(smid);
-            let args = make_arg_array(view, prog, env, state.root_env, &arg_offs, eager)?;
+            // Annotation already applied from the smid side table in the
+            // prologue (BV2 §3).
+            let (start, len) = instr.pool();
+            let args = make_arg_array(
+                view,
+                decoded,
+                env,
+                state.root_env,
+                &decoded.offsets[start..start + len],
+                instr.eager(),
+            )?;
+            let callable = instr.callable_ref();
 
             let (callee_env, callee) = match callable {
                 DecodedRef::Local(i) => (
@@ -3312,30 +3180,20 @@ pub fn handle_op(
             };
 
             // Thunk callee: force it before applying the args. This is
-            // reachable for a *global* callee too — every pre-compiled prelude
-            // binding is stored as an arity-0 updatable thunk (see the blob build's
-            // `LambdaForm::thunk` wrapping), so e.g. `cons`/`if`/`nil?` are
-            // thunks that yield their lambda when forced. Both a local and a
-            // global thunk callee are memoised (blackhole + `Update`) below —
-            // see the inner comment for why the shared globals frame is
-            // updated too (eu-fhoo). Earlier this arm only handled the local
-            // case, so a `DirectApp` to an unforced global thunk left
-            // `state.current` unchanged and spun forever (eu-0iba).
+            // reachable for a *global* callee too: every pre-compiled prelude
+            // binding is stored as an arity-0 updatable thunk (see the blob
+            // build's `LambdaForm::thunk` wrapping) that yields its lambda when
+            // forced (eu-0iba). `callee_env` is the local frame or the shared
+            // globals frame, so `enter_slot` memoises either kind, and a
+            // prelude global is computed once (eu-fhoo).
             if c.update() {
                 state.stack.push(BcContinuation::ApplyTo {
                     args,
                     callable_meta: None,
                     annotation: state.annotation,
                 });
-                // Memoise the thunk callee. `callee_env` is the local frame for
-                // a `Local` callable and the shared globals frame for a
-                // `Global` one, so the same blackhole + `Update` dance memoises
-                // both: a prelude global (an arity-0 updatable thunk) is
-                // computed once and shared, rather than recomputed on every
-                // reference. Restoring this global-thunk sharing is the BV5
-                // blob perf fix (eu-fhoo); previously only `Local` was memoised.
                 if let DecodedRef::Local(i) | DecodedRef::Global(i) = callable {
-                    enter_slot(state, view, prog, decoded, callee_env, i as usize, callee)?;
+                    enter_slot(state, view, decoded, callee_env, i as usize, callee)?;
                 } else {
                     state.current = callee;
                 }
@@ -3352,48 +3210,32 @@ pub fn handle_op(
                 state.current = callee;
             }
         }
-        Op::Bif => {
-            // Defer execution to the dispatch tail (needs the full machine /
-            // intrinsic context). Capture the intrinsic index and its decoded
-            // arg refs — there is no live node to re-read (spec §6.3).
-            let intrinsic = read_u16(code, &mut pc);
-            let arg_offs = read_arg_offsets(code, &mut pc);
-            let arg_refs: ArgRefs = arg_offs
-                .iter()
-                .map(|off| arg_ref(code, *off))
-                .collect::<Result<_, _>>()?;
-            state.pending_bif = Some(intrinsic);
-            state.pending_bif_args = arg_refs;
-        }
         Op::Meta => {
-            // Operands are atom offsets for the meta and body refs.
-            let meta_off = read_u32(code, &mut pc);
-            let body_off = read_u32(code, &mut pc);
-            let meta_ref = arg_ref(code, meta_off)?;
-            let body_ref = arg_ref(code, body_off)?;
-            return_meta(state, view, prog, decoded, env, meta_ref, body_ref)?;
+            return_meta(
+                state,
+                view,
+                decoded,
+                env,
+                instr.first_ref(),
+                instr.second_ref(),
+            )?;
         }
         Op::DeMeta => {
-            let scr_off = read_u32(code, &mut pc);
-            let handler_off = read_u32(code, &mut pc);
-            let or_else_off = read_u32(code, &mut pc);
             state.stack.push(BcContinuation::DeMeta {
-                handler: handler_off,
-                or_else: or_else_off,
+                handler: instr.b,
+                or_else: instr.c,
                 environment: env,
                 annotation: state.annotation,
             });
-            state.current = BcValue::Closure(BcClosure::new(scr_off, env));
+            state.current = BcValue::Closure(BcClosure::new(instr.a, env));
         }
         Op::LookupLit => {
-            let smid = Smid::from(read_u32(code, &mut pc));
-            let key = read_ref(code, &mut pc)?;
-            let obj = read_ref(code, &mut pc)?;
-            let default_off = read_u32(code, &mut pc);
-            state.set_annotation(smid);
+            // Annotation already applied from the smid side table in the
+            // prologue (BV2 §3); `smid` is kept here for the error messages.
+            let smid = decoded.smids[ord];
 
             // The key is always a `V`-const symbol.
-            let sym_id = match key {
+            let sym_id = match instr.first_ref() {
                 DecodedRef::Value(k) => match state.constants.get(k as usize) {
                     Some(Ref::V(Native::Sym(id))) => *id,
                     _ => {
@@ -3411,11 +3253,9 @@ pub fn handle_op(
                 }
             };
 
-            // The default is pre-encoded as an atom; wrap it as a closure.
-            let default_closure = BcClosure::new(default_off, env);
+            let default_closure = BcClosure::new(instr.c, env);
 
-            // Resolve the object (a local or global) to a closure.
-            let (obj_slot, obj_value) = match obj {
+            let (obj_slot, obj_value) = match instr.second_ref() {
                 DecodedRef::Local(i) => (
                     (env, i as usize),
                     view.scoped(env)
@@ -3468,14 +3308,12 @@ pub fn handle_op(
                 // it lives in: the local env, or the shared globals frame. A
                 // prelude namespace (`set`, `str`, ...) is a global arity-0
                 // thunk in blob mode; without the Update, every `set.size`
-                // that reached it unforced rebuilt the namespace block
-                // (eu-oaz72.94), as `enter_global` (eu-fhoo) prevents for a
-                // plain reference.
+                // that reached it unforced would rebuild the namespace block
+                // (eu-oaz72.94).
                 let (frame, i) = obj_slot;
                 enter_slot(
                     state,
                     view,
-                    prog,
                     decoded,
                     frame,
                     i,
@@ -3485,6 +3323,60 @@ pub fn handle_op(
         }
     }
     Ok(())
+}
+
+/// The byte offset a static-peel helper reads from for closure `c`. A closure
+/// carries an instruction ordinal; the byte-stream peekers (`decode_cons`, the
+/// io-run driver, the intrinsic-support helpers) start from the offset that
+/// ordinal was decoded from.
+#[inline]
+fn peek_pc(decoded: &DecodedProgram, c: &BcClosure) -> usize {
+    decoded.byte_off(c.code())
+}
+
+/// The best available source annotation for a closure about to be forced —
+/// used as the fallback stamped on its `Update` continuation when the
+/// forcing site itself has no live annotation (`state.annotation` invalid at
+/// push time; e.g. a value reached via native Rust code, such as the
+/// document-render walk, rather than a compiled call/reference site).
+///
+/// A `Thunk`/`Value`/`Closing` `LambdaForm` header carries no smid of its own
+/// (`BcClosure::annotation()` returns `Smid::default()` for those kinds —
+/// only `Lambda` headers carry one) — the compiler instead wraps the thunk's
+/// body in a leading `Ann` node. Decoding folds that `Op::Ann` away (BV2
+/// design §3), recording its smid in the `smids` side table at the *body's
+/// own* ordinal, which is what `closure.code()` is (eu-1tkk.7.18).
+///
+/// A binding group can sit ahead of that `Ann` — e.g. the inliner's
+/// argument-sharing `Let` (eu-gua64) wraps `Ann(App)` as `Let(...,
+/// Ann(App))` when a callee's non-duplicable argument is used more than
+/// once — which hides the leading `Ann` from a single-node peek and
+/// silently drops the annotation (eu-7fjiq). Unlike `Op::Ann`, `Op::Let`/
+/// `Op::LetRec` are NOT folded out of dispatch — they allocate bindings and
+/// must still run — so this walks *past* them to find the annotation without
+/// touching how `ordinal_for` and `step` treat them. Repeated
+/// inlining can stack more than one such wrapper, so the walk loops rather
+/// than peeking just one level.
+fn target_annotation(decoded: &DecodedProgram, closure: &BcClosure) -> Smid {
+    if closure.annotation().is_valid() {
+        return closure.annotation();
+    }
+    let mut ord = closure.code() as usize;
+    loop {
+        match decoded.smids.get(ord).copied() {
+            Some(smid) if smid.is_valid() => return smid,
+            Some(_) => {}
+            None => return Smid::default(),
+        }
+        match decoded.instrs.get(ord).map(|i| i.op) {
+            Some(Op::Let) | Some(Op::LetRec) => {
+                // `Instr::a` holds the body ordinal for Let/LetRec
+                // (`predecode.rs` `Decoder::decode_node`).
+                ord = decoded.instrs[ord].a as usize;
+            }
+            _ => return Smid::default(),
+        }
+    }
 }
 
 /// One machine step: dispatch on the current value.
@@ -3512,18 +3404,15 @@ pub fn step(
         Dispatch::Native(n) => return_native(state, view, decoded, n),
         Dispatch::Fun(annotation) => {
             // Refresh `state.annotation` from the closure's own annotation
-            // before dispatching, exactly as `handle_op`/`handle_op_predecoded`
-            // do for an arity-0 closure. Without this, a remaining-arity
-            // value (e.g. a partial application returned as the final WHNF of
-            // a force) never passes through that refresh at all — `step`
-            // routes it straight to `return_fun`, which can terminate the run
-            // immediately (empty continuation stack) without ever touching
-            // `state.annotation`. The stale annotation left over from
-            // whatever internal node was last stepped then leaks into any
-            // error raised against this value by its caller (e.g. `export`'s
-            // `native_from_value`), rather than the value's own call-site
-            // smid. So the annotation is refreshed unconditionally, before
-            // the arity check (eu-gvci).
+            // before dispatching, exactly as `handle_op` does for an arity-0
+            // closure. Without this, a remaining-arity value (e.g. a partial
+            // application returned as the final WHNF of a force) never passes
+            // through that refresh at all: `return_fun` can terminate the run
+            // at once (empty continuation stack) without touching
+            // `state.annotation`, and the stale annotation of whatever node
+            // was last stepped then leaks into any error raised against this
+            // value by its caller (e.g. `export`'s `native_from_value`),
+            // rather than the value's own call-site smid (eu-gvci).
             if annotation.is_valid() {
                 state.set_annotation(annotation);
             }
@@ -3531,641 +3420,6 @@ pub fn step(
         }
         Dispatch::Op => handle_op(state, view, prog, decoded),
     }
-}
-
-// ════════════════════════════════════════════════════════════════════════
-// Pre-decoded execution IR dispatch (EU_PREDECODE, bead eu-2sa6.13)
-//
-// The typed twin of `handle_op`/`step`: identical control flow and side
-// effects, but every operand comes from a pre-decoded `Instr` record (and the
-// side pools of `decoded`) instead of a byte read. Closures and continuations
-// carry instruction *ordinals*, indexed straight into `decoded.instrs`. The
-// shared runtime helpers (`return_data`/`return_fun`/`return_native`/
-// `enter_*`/`partially_apply`/the io-run driver) build closures from ordinals
-// too — the machine remaps every root offset table into ordinal space at load
-// (see `BytecodeMachine::new`), so no helper needs a byte-vs-ordinal branch.
-// ════════════════════════════════════════════════════════════════════════
-
-/// Build an application's argument array from the `offsets` pool (App/
-/// DirectApp). Each entry is the *ordinal* of a pre-decoded `OP_ATOM` node: a
-/// lazy arg is a closure over that ordinal, *unless* it is a `Local` naming a
-/// settled slot, in which case that value is passed straight through
-/// (eu-wpswc); an eager (`FLAG_EAGER`) `Local` arg is always resolved directly
-/// from the env. The typed twin of `make_arg_array`.
-fn make_arg_array_pd(
-    view: MutatorHeapView<'_>,
-    decoded: &DecodedProgram,
-    env: RefPtr<BcEnvFrame>,
-    root_env: RefPtr<BcEnvFrame>,
-    arg_ords: &[CodeRef],
-    eager: bool,
-) -> Result<Array<BcValue>, ExecutionError> {
-    let mut array = Array::with_capacity(&view, arg_ords.len())?;
-    for ord in arg_ords {
-        let v = match decoded.instrs[*ord as usize].atom_ref() {
-            DecodedRef::Local(i) => {
-                let slot = view.scoped(env).get(&view, i as usize);
-                match slot {
-                    Some(v) if eager || bc_is_settled_pd(decoded, &v) => v,
-                    Some(BcValue::Closure(c)) if c.update() => box_thunk_arg(
-                        view,
-                        env,
-                        i as usize,
-                        BcValue::Closure(c),
-                        root_env,
-                        decoded.arg_cell_template,
-                    )?,
-                    Some(_) => BcValue::Closure(BcClosure::new(*ord, env)),
-                    None if eager => return Err(ExecutionError::BadEnvironmentIndex(i as usize)),
-                    None => BcValue::Closure(BcClosure::new(*ord, env)),
-                }
-            }
-            _ => BcValue::Closure(BcClosure::new(*ord, root_env)),
-        };
-        array.push(&view, v)?;
-    }
-    Ok(array)
-}
-
-/// Resolve a [`BcContinuation::BranchPredecoded`] run for `tag`: the body
-/// ordinal for that tag, or `None` if the tag is out of range or has no branch.
-/// Reads the off-heap `branches` pool by index (no per-Case GC allocation).
-fn branch_pool_match(
-    decoded: &DecodedProgram,
-    branch_start: u32,
-    branch_len: u16,
-    min_tag: Tag,
-    tag: Tag,
-) -> Option<CodeRef> {
-    if tag < min_tag {
-        return None;
-    }
-    let idx = (tag - min_tag) as usize;
-    if idx >= branch_len as usize {
-        return None;
-    }
-    match decoded.branches[branch_start as usize + idx] {
-        NO_BRANCH => None,
-        ord => Some(ord),
-    }
-}
-
-/// The data tags a [`BcContinuation::Branch`] table actually branches on, for
-/// the "no branch for" error messages.
-fn branch_table_expected(branch_table: &Array<Option<CodeRef>>, min_tag: Tag) -> Vec<u8> {
-    (0..branch_table.len())
-        .filter(|i| branch_table.get(*i).flatten().is_some())
-        .map(|i| min_tag + i as u8)
-        .collect()
-}
-
-/// The data tags a [`BcContinuation::BranchPredecoded`] run actually branches
-/// on, for the "no branch for tag" error messages. Mirrors the byte path's
-/// `Branch` error-list construction over the pool instead of a GC `Array`.
-fn branch_pool_expected(
-    decoded: &DecodedProgram,
-    branch_start: u32,
-    branch_len: u16,
-    min_tag: Tag,
-) -> Vec<u8> {
-    (0..branch_len as usize)
-        .filter(|i| decoded.branches[branch_start as usize + i] != NO_BRANCH)
-        .map(|i| min_tag + i as u8)
-        .collect()
-}
-
-/// Execute the current (arity-0) closure's node from its pre-decoded `Instr`.
-/// The typed twin of [`handle_op`].
-pub fn handle_op_predecoded(
-    state: &mut BcMachineState,
-    view: MutatorHeapView<'_>,
-    prog: &BytecodeProgram,
-    decoded: &DecodedProgram,
-) -> Result<(), ExecutionError> {
-    let closure = *state.current.as_closure().ok_or_else(|| {
-        ExecutionError::Panic(state.annotation, "handle_op on a native value".to_string())
-    })?;
-    let env = closure.env();
-    if closure.annotation().is_valid() {
-        state.set_annotation(closure.annotation());
-    }
-
-    let ord = closure.code() as usize;
-
-    // BV2 fold-in (design §3): `Op::Ann` is gone from dispatch. Its role — set
-    // `state.annotation` before the wrapped node runs — is folded into every
-    // op's prologue as a single `smids` side-table read, so an annotated node
-    // carries its source location without a separate dispatch step. The
-    // `DirectApp`/`LookupLit` inline smids live in the same table (recorded at
-    // decode), so their arms no longer set the annotation themselves. Applied
-    // only for a valid smid, exactly as the byte path set the annotation only
-    // for the ops that carried one.
-    let smid = decoded.smids[ord];
-    if smid.is_valid() {
-        state.set_annotation(smid);
-    }
-
-    let instr = decoded.instrs[ord];
-
-    match instr.op {
-        Op::Atom => match instr.atom_ref() {
-            DecodedRef::Local(i) => {
-                enter_local(state, view, prog, decoded, env, i as usize)?;
-            }
-            DecodedRef::Global(i) => {
-                enter_global(state, view, prog, decoded, i as usize)?;
-            }
-            DecodedRef::Value(k) => {
-                let native = match state.constants.get(k as usize) {
-                    Some(Ref::V(n)) => n.clone(),
-                    _ => {
-                        return Err(ExecutionError::Panic(
-                            state.annotation,
-                            format!("bytecode: constant {k} missing or not a native"),
-                        ))
-                    }
-                };
-                return_native(state, view, decoded, native)?;
-            }
-        },
-        Op::Cons => {
-            let (start, len) = instr.pool();
-            let atoms = instr.b as usize;
-            return_data(
-                state,
-                view,
-                prog,
-                decoded,
-                instr.tag_byte(),
-                &decoded.refs[start..start + len],
-                &decoded.offsets[atoms..atoms + len],
-            )?;
-        }
-        Op::Bif => {
-            let (start, len) = instr.pool();
-            state.pending_bif = Some(instr.intrinsic_index());
-            state.pending_bif_args = decoded.refs[start..start + len].iter().copied().collect();
-        }
-        Op::Case => {
-            // Reference the decode-time branch run in the off-heap `branches`
-            // pool by `(start, len)` — no per-Case GC `Array` rebuild (design
-            // §1.2). `min_tag`/`fallback` (with the `NO_BRANCH` sentinel) and the
-            // indices are inert, so the pushed continuation scans only its env.
-            let (start, len) = instr.pool();
-            state.stack.push(BcContinuation::BranchPredecoded {
-                min_tag: instr.min_tag(),
-                branch_start: start as u32,
-                branch_len: len as u16,
-                fallback: instr.b,
-                environment: env,
-                annotation: state.annotation,
-            });
-            state.current = BcValue::Closure(BcClosure::new(instr.a, env));
-        }
-        Op::Seq => {
-            state.stack.push(BcContinuation::SeqBind {
-                body: instr.b,
-                environment: env,
-                annotation: state.annotation,
-            });
-            state.current = BcValue::Closure(BcClosure::new(instr.a, env));
-        }
-        Op::Ann => {
-            // BV2 (design §3): `Ann` is peeled at decode and never gets an
-            // ordinal, so no `Instr` is ever an `Ann` — this arm is unreachable.
-            unreachable!("Op::Ann is eliminated from the pre-decoded dispatch (BV2 §3)");
-        }
-        Op::FusedPrimop => {
-            state.stack.push(BcContinuation::FusedPrimopLeft {
-                primop_id: instr.primop_id(),
-                right: instr.b,
-                environment: env,
-                annotation: state.annotation,
-            });
-            state.current = BcValue::Closure(BcClosure::new(instr.a, env));
-        }
-        Op::BlackHole => {
-            return Err(hole_error(state, env));
-        }
-        Op::App => {
-            let (start, len) = instr.pool();
-            let args = make_arg_array_pd(
-                view,
-                decoded,
-                env,
-                state.root_env,
-                &decoded.offsets[start..start + len],
-                instr.eager(),
-            )?;
-            let callable = instr.callable_ref();
-            state.stack.push(BcContinuation::ApplyTo {
-                args,
-                callable_meta: None,
-                annotation: state.annotation,
-            });
-            enter_callable(state, view, prog, decoded, env, callable)?;
-        }
-        Op::Let => {
-            let (start, len) = instr.header_pool();
-            state.allocs += len as u64;
-            let mut array = Array::with_capacity(&view, len)?;
-            let mut closed_cache: Option<RefPtr<BcEnvFrame>> = None;
-            for h in &decoded.headers[start..start + len] {
-                let close_env = if h.closed {
-                    closed_env(view, state, &mut closed_cache, env, false)?
-                } else {
-                    env
-                };
-                array.push(
-                    &view,
-                    BcValue::Closure(BcClosure::close(&bc_info(h), close_env)),
-                )?;
-            }
-            let new_env = view
-                .alloc(BcEnvFrame::new(array, state.annotation, Some(env)))?
-                .as_ptr();
-            state.current = BcValue::Closure(BcClosure::new(instr.a, new_env));
-        }
-        Op::LetRec => {
-            let (start, len) = instr.header_pool();
-            state.allocs += len as u64;
-            let mut array = Array::with_capacity(&view, len)?;
-            for _ in 0..len {
-                array.push(
-                    &view,
-                    BcValue::Closure(BcClosure::new(0, RefPtr::dangling())),
-                )?;
-            }
-            let frame = view
-                .alloc(BcEnvFrame::new(array.clone(), state.annotation, Some(env)))?
-                .as_ptr();
-            let mut closed_cache: Option<RefPtr<BcEnvFrame>> = None;
-            for (i, h) in decoded.headers[start..start + len].iter().enumerate() {
-                let close_env = if h.closed {
-                    closed_env(view, state, &mut closed_cache, env, true)?
-                } else {
-                    frame
-                };
-                // SAFETY: array was pre-sized to `len` and i < len.
-                unsafe {
-                    array.set_unchecked(
-                        i,
-                        BcValue::Closure(BcClosure::close(&bc_info(h), close_env)),
-                    );
-                }
-            }
-            state.current = BcValue::Closure(BcClosure::new(instr.a, frame));
-        }
-        Op::DirectApp => {
-            // Annotation already applied from the smid side table in the
-            // prologue (BV2 §3), replacing the byte path's inline `Ann`.
-            let (start, len) = instr.pool();
-            let args = make_arg_array_pd(
-                view,
-                decoded,
-                env,
-                state.root_env,
-                &decoded.offsets[start..start + len],
-                instr.eager(),
-            )?;
-            let callable = instr.callable_ref();
-
-            let (callee_env, callee) = match callable {
-                DecodedRef::Local(i) => (
-                    env,
-                    view.scoped(env)
-                        .get(&view, i as usize)
-                        .ok_or_else(|| bad_environment_index(i as usize))?,
-                ),
-                DecodedRef::Global(i) => (
-                    state.globals,
-                    view.scoped(state.globals)
-                        .get(&view, i as usize)
-                        .ok_or_else(|| bad_global_index(i as usize))?,
-                ),
-                DecodedRef::Value(_) => {
-                    return Err(ExecutionError::NotCallable(
-                        state.annotation,
-                        "native value".to_string(),
-                        None,
-                    ))
-                }
-            };
-            let c = match callee {
-                BcValue::Closure(c) => c,
-                BcValue::Native(n) => return Err(not_callable_native(state.annotation, view, &n)),
-            };
-
-            if c.update() {
-                state.stack.push(BcContinuation::ApplyTo {
-                    args,
-                    callable_meta: None,
-                    annotation: state.annotation,
-                });
-                if let DecodedRef::Local(i) | DecodedRef::Global(i) = callable {
-                    enter_slot(state, view, prog, decoded, callee_env, i as usize, callee)?;
-                } else {
-                    state.current = callee;
-                }
-            } else if c.arity() as usize == args.len() {
-                state.current = BcValue::Closure(view.saturate_with_array(&c, args)?);
-            } else {
-                state.stack.push(BcContinuation::ApplyTo {
-                    args,
-                    callable_meta: None,
-                    annotation: state.annotation,
-                });
-                state.current = callee;
-            }
-        }
-        Op::Meta => {
-            return_meta(
-                state,
-                view,
-                prog,
-                decoded,
-                env,
-                instr.first_ref(),
-                instr.second_ref(),
-            )?;
-        }
-        Op::DeMeta => {
-            state.stack.push(BcContinuation::DeMeta {
-                handler: instr.b,
-                or_else: instr.c,
-                environment: env,
-                annotation: state.annotation,
-            });
-            state.current = BcValue::Closure(BcClosure::new(instr.a, env));
-        }
-        Op::LookupLit => {
-            // Annotation already applied from the smid side table in the
-            // prologue (BV2 §3); `smid` is kept here for the error messages.
-            let smid = decoded.smids[ord];
-
-            let sym_id = match instr.first_ref() {
-                DecodedRef::Value(k) => match state.constants.get(k as usize) {
-                    Some(Ref::V(Native::Sym(id))) => *id,
-                    _ => {
-                        return Err(ExecutionError::NotValue(
-                            smid,
-                            "non-symbol key in LookupLit".to_string(),
-                        ))
-                    }
-                },
-                _ => {
-                    return Err(ExecutionError::NotValue(
-                        smid,
-                        "non-symbol key in LookupLit".to_string(),
-                    ))
-                }
-            };
-
-            let default_closure = BcClosure::new(instr.c, env);
-
-            let (obj_slot, obj_value) = match instr.second_ref() {
-                DecodedRef::Local(i) => (
-                    (env, i as usize),
-                    view.scoped(env)
-                        .get(&view, i as usize)
-                        .ok_or_else(|| bad_environment_index(i as usize))?,
-                ),
-                DecodedRef::Global(i) => (
-                    (state.globals, i as usize),
-                    view.scoped(state.globals)
-                        .get(&view, i as usize)
-                        .ok_or_else(|| bad_global_index(i as usize))?,
-                ),
-                DecodedRef::Value(_) => {
-                    return Err(ExecutionError::NotCallable(
-                        smid,
-                        "native value".to_string(),
-                        None,
-                    ))
-                }
-            };
-            let obj_closure = match obj_value {
-                BcValue::Closure(obj_closure) => obj_closure,
-                BcValue::Native(n) => return Err(not_callable_native(smid, view, &n)),
-            };
-
-            let is_block = decode_cons(prog, decoded, &obj_closure)
-                .is_some_and(|(t, _)| t == DataConstructor::Block.tag());
-            // Fast path: see the comment in `handle_op`.
-            if is_block {
-                state.current =
-                    bc_lookup_in_block(prog, decoded, state, view, &obj_closure, sym_id)
-                        .unwrap_or(BcValue::Closure(default_closure));
-            } else {
-                state.stack.push(BcContinuation::LookupLitForce {
-                    key: sym_id,
-                    smid,
-                    default_closure,
-                    annotation: state.annotation,
-                });
-                let (frame, i) = obj_slot;
-                enter_slot(
-                    state,
-                    view,
-                    prog,
-                    decoded,
-                    frame,
-                    i,
-                    BcValue::Closure(obj_closure),
-                )?;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// The byte offset a static-peel helper reads from for closure `c`. Under
-/// pre-decode the closure carries an instruction ordinal, so recover its byte
-/// offset via `decoded.off_of`; on the byte path `decoded` is empty (a
-/// `DecodedProgram::default()`) and the code field is already a byte offset.
-/// Lets every byte-stream peeker (`decode_cons`, the io-run driver, the
-/// intrinsic-support helpers) work unchanged under either dispatch path — only
-/// this entry conversion differs.
-#[inline]
-fn peek_pc(decoded: &DecodedProgram, c: &BcClosure) -> usize {
-    if decoded.off_of.is_empty() {
-        c.code() as usize
-    } else {
-        decoded.byte_off(c.code())
-    }
-}
-
-/// The `code` field for a closure a static-peel helper builds over a child byte
-/// offset it read from the byte stream: an ordinal under pre-decode (so the
-/// closure dispatches / re-peels uniformly), the byte offset itself on the byte
-/// path.
-#[inline]
-fn peek_code_ref(decoded: &DecodedProgram, byte_off: CodeRef) -> CodeRef {
-    if decoded.off_of.is_empty() {
-        byte_off
-    } else {
-        decoded.ordinal(byte_off)
-    }
-}
-
-/// The best available source annotation for a closure about to be forced —
-/// used as the fallback stamped on its `Update` continuation when the
-/// forcing site itself has no live annotation (`state.annotation` invalid at
-/// push time; e.g. a value reached via native Rust code, such as the
-/// document-render walk, rather than a compiled call/reference site).
-///
-/// A `Thunk`/`Value`/`Closing` `LambdaForm` header carries no smid of its own
-/// (`BcClosure::annotation()` returns `Smid::default()` for those kinds —
-/// only `Lambda` headers carry one) — the compiler instead wraps the thunk's
-/// body in a leading `Ann` node. Byte dispatch keeps that `Op::Ann` in the
-/// stream, so peek it directly at the closure's byte offset; pre-decode folds
-/// `Op::Ann` out of dispatch at decode time (BV2 design §3), recording its
-/// smid in the `smids` side table at the *body's own* ordinal instead — and
-/// `closure.code()` under pre-decode already *is* that ordinal (an `Ann`
-/// offset is aliased straight to its body's ordinal and never gets one of its
-/// own), so no byte-peek is needed on that path (eu-1tkk.7.18).
-///
-/// A binding group can sit ahead of that `Ann` — e.g. the inliner's
-/// argument-sharing `Let` (eu-gua64) wraps `Ann(App)` as `Let(...,
-/// Ann(App))` when a callee's non-duplicable argument is used more than
-/// once — which hides the leading `Ann` from a single-node peek and
-/// silently drops the annotation (eu-7fjiq). Unlike `Op::Ann`, `Op::Let`/
-/// `Op::LetRec` are NOT folded out of dispatch — they allocate bindings and
-/// must still run — so this walks *past* them to find the annotation without
-/// touching how `ordinal_for`/`step`/`step_predecoded` treat them. Repeated
-/// inlining can stack more than one such wrapper, so the walk loops rather
-/// than peeking just one level.
-fn target_annotation(
-    prog: &BytecodeProgram,
-    decoded: &DecodedProgram,
-    closure: &BcClosure,
-) -> Smid {
-    if closure.annotation().is_valid() {
-        return closure.annotation();
-    }
-    if decoded.off_of.is_empty() {
-        let code = prog.code.as_slice();
-        let mut off = closure.code() as usize;
-        loop {
-            if off >= code.len() {
-                return Smid::default();
-            }
-            match Op::from_u8(code[off]) {
-                Some(Op::Ann) => {
-                    let mut pc = off + 1;
-                    return Smid::from(read_u32(code, &mut pc));
-                }
-                Some(Op::Let) | Some(Op::LetRec) => {
-                    // `[op][u32 count][count * form header][u32 body_off]` —
-                    // skip past the bindings to the trailing body offset
-                    // (mirrors the `Op::Let`/`Op::LetRec` decode in `step`).
-                    let mut pc = off + 1;
-                    let count = read_u32(code, &mut pc) as usize;
-                    for _ in 0..count {
-                        read_form_header(code, &mut pc);
-                    }
-                    off = read_u32(code, &mut pc) as usize;
-                }
-                _ => return Smid::default(),
-            }
-        }
-    } else {
-        let mut ord = closure.code() as usize;
-        loop {
-            match decoded.smids.get(ord).copied() {
-                Some(smid) if smid.is_valid() => return smid,
-                Some(_) => {}
-                None => return Smid::default(),
-            }
-            match decoded.instrs.get(ord).map(|i| i.op) {
-                Some(Op::Let) | Some(Op::LetRec) => {
-                    // `Instr::a` holds the body ordinal for Let/LetRec
-                    // (`predecode.rs` `Decoder::decode_node`), so follow it
-                    // rather than re-parsing the byte stream.
-                    ord = decoded.instrs[ord].a as usize;
-                }
-                _ => return Smid::default(),
-            }
-        }
-    }
-}
-
-/// The pre-decoded twin of [`step`]: dispatch on the current value, routing an
-/// arity-0 closure through [`handle_op_predecoded`].
-pub fn step_predecoded(
-    state: &mut BcMachineState,
-    view: MutatorHeapView<'_>,
-    prog: &BytecodeProgram,
-    decoded: &DecodedProgram,
-) -> Result<(), ExecutionError> {
-    enum Dispatch {
-        Native(Native),
-        Fun(Smid),
-        Op,
-    }
-    let dispatch = match &state.current {
-        BcValue::Native(n) => Dispatch::Native(n.clone()),
-        BcValue::Closure(c) if c.arity() > 0 => Dispatch::Fun(c.annotation()),
-        BcValue::Closure(_) => Dispatch::Op,
-    };
-    match dispatch {
-        Dispatch::Native(n) => return_native(state, view, decoded, n),
-        Dispatch::Fun(annotation) => {
-            // See the identical fix in `step` (eu-gvci) — refresh before
-            // dispatch.
-            if annotation.is_valid() {
-                state.set_annotation(annotation);
-            }
-            return_fun(state, view, prog, decoded)
-        }
-        Dispatch::Op => handle_op_predecoded(state, view, prog, decoded),
-    }
-}
-
-// Test-only override for which dispatch path `BytecodeMachine::new` selects
-// (eu-ntwg.3, the 3-mode differential gate). Production construction always
-// reads `EU_PREDECODE` via `predecode_enabled()`; the differential harness
-// needs to build a byte-path machine and a pre-decoded machine in the same
-// process without racing on that process-global env var across parallel
-// `cargo test` threads, so it uses a thread-local override instead. A
-// `thread_local` gives each test thread independent state, and `None` (the
-// default) falls back to `predecode_enabled()` — byte-identical to
-// production behaviour when the override is never used.
-#[cfg(test)]
-thread_local! {
-    static PREDECODE_OVERRIDE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
-}
-
-/// Run `f` with the pre-decoded dispatch path forced to `force` for any
-/// `BytecodeMachine::new` call made on this thread during `f`, regardless of
-/// `EU_PREDECODE`. `#[cfg(test)]`-only; used by the differential harness
-/// (eu-ntwg.3) to construct byte-path and pre-decoded machines side by side.
-#[cfg(test)]
-pub(crate) fn with_predecode_override<T>(force: bool, f: impl FnOnce() -> T) -> T {
-    // RAII guard so the override is cleared even if `f` panics (e.g. an
-    // `.expect()` on a failed build) — an unwinding panic must not leak a
-    // forced dispatch mode into whichever test runs next on this thread.
-    struct Guard;
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            PREDECODE_OVERRIDE.with(|c| c.set(None));
-        }
-    }
-    PREDECODE_OVERRIDE.with(|c| c.set(Some(force)));
-    let _guard = Guard;
-    f()
-}
-
-#[cfg(not(test))]
-fn resolve_predecode() -> bool {
-    super::predecode_enabled()
-}
-
-#[cfg(test)]
-fn resolve_predecode() -> bool {
-    PREDECODE_OVERRIDE
-        .with(|c| c.get())
-        .unwrap_or_else(super::predecode_enabled)
 }
 
 /// The bytecode execution machine: owns the heap, program and machine state,
@@ -4192,12 +3446,9 @@ pub struct BytecodeMachine<'a> {
     /// Active `render-as` capture emitters (a stack); emit BIFs route to the
     /// top one when non-empty, else to `emitter`.
     capture_emitters: Vec<OwnedCaptureEmitter>,
-    /// Pre-decoded IR (EU_PREDECODE, eu-2sa6.13): when true, dispatch runs the
-    /// typed `Instr` records in `decoded` instead of re-reading the byte
-    /// stream. Off ⇒ byte-identical current behaviour.
-    predecode: bool,
-    /// Pre-decoded program (empty unless `predecode`). Holds no GC pointers and
-    /// is never scanned by the collector — code stays off the GC heap.
+    /// The pre-decoded program that dispatch runs (eu-2sa6.13). Holds no GC
+    /// pointers and is never scanned by the collector — code stays off the GC
+    /// heap.
     decoded: DecodedProgram,
 }
 
@@ -4225,28 +3476,19 @@ impl<'a> BytecodeMachine<'a> {
         // `Instr` records + side pools, then remap `program`'s root offset
         // tables into ordinal space so the shared runtime helpers
         // (`return_data`/`partially_apply`/the io-run driver) build closures
-        // whose `code` is an ordinal without any per-helper byte-vs-ordinal
-        // branch. The byte stream stays as the blob wire format but is not read
-        // by the pre-decoded dispatch path.
-        let predecode = resolve_predecode();
-        let decoded = if predecode {
-            let d = decode_program(&program, root_off, global_forms)?;
-            program.blackhole = d.blackhole;
-            program.templates = d.templates.clone();
-            program.meta_template = d.meta_template;
-            program.apply1_template = d.apply1_template;
-            program.apply2_template = d.apply2_template;
-            program.producer_tail_template = d.producer_tail_template;
-            program.cell_template = d.cell_template;
-            program.arg_cell_template = d.arg_cell_template;
-            program.pap = d.pap.clone();
-            d
-        } else {
-            DecodedProgram::default()
-        };
-        // The program root and each global-form body, in whichever space the
-        // active dispatch reads (ordinal under `predecode`, byte offset else).
-        let root_entry = if predecode { decoded.root } else { root_off };
+        // whose `code` is an ordinal. The byte stream stays as the blob wire
+        // format, and for the static-peel helpers, but dispatch does not read
+        // it.
+        let decoded = decode_program(&program, root_off, global_forms)?;
+        program.blackhole = decoded.blackhole;
+        program.templates = decoded.templates.clone();
+        program.meta_template = decoded.meta_template;
+        program.apply1_template = decoded.apply1_template;
+        program.apply2_template = decoded.apply2_template;
+        program.producer_tail_template = decoded.producer_tail_template;
+        program.cell_template = decoded.cell_template;
+        program.arg_cell_template = decoded.arg_cell_template;
+        program.pap = decoded.pap.clone();
 
         let (constants, root_env, globals) = {
             let view = MutatorHeapView::new(&heap);
@@ -4259,17 +3501,15 @@ impl<'a> BytecodeMachine<'a> {
                 root_env
             } else {
                 view.frame_from_values(
-                    global_forms.iter().enumerate().map(|(i, gf)| {
-                        let entry = if predecode {
-                            decoded.global_entries[i]
-                        } else {
-                            gf.entry
-                        };
-                        BcValue::Closure(BcClosure::close(
-                            &form_info(gf.kind, gf.arity, gf.smid, entry),
-                            root_env,
-                        ))
-                    }),
+                    global_forms
+                        .iter()
+                        .zip(&decoded.global_entries)
+                        .map(|(gf, entry)| {
+                            BcValue::Closure(BcClosure::close(
+                                &form_info(gf.kind, gf.arity, gf.smid, *entry),
+                                root_env,
+                            ))
+                        }),
                     global_forms.len(),
                     root_env,
                     Smid::default(),
@@ -4278,7 +3518,7 @@ impl<'a> BytecodeMachine<'a> {
             (constants, root_env, globals)
         };
         let mut state = BcMachineState::new(
-            BcValue::Closure(BcClosure::new(root_entry, root_env)),
+            BcValue::Closure(BcClosure::new(decoded.root, root_env)),
             globals,
             root_env,
             constants,
@@ -4299,7 +3539,6 @@ impl<'a> BytecodeMachine<'a> {
             intrinsics,
             emitter,
             capture_emitters: Vec::new(),
-            predecode,
             decoded,
         })
     }
@@ -4415,11 +3654,7 @@ impl<'a> BytecodeMachine<'a> {
             let view = MutatorHeapView::new(&self.heap);
             // Attach the env/stack traces at the raise point, before
             // unwinding.
-            let res = if self.predecode {
-                step_predecoded(&mut self.state, view, &self.program, &self.decoded)
-            } else {
-                step(&mut self.state, view, &self.program, &self.decoded)
-            };
+            let res = step(&mut self.state, view, &self.program, &self.decoded);
             if let Err(e) = res {
                 return Err(traced_once(&self.state, view, e));
             }
@@ -4472,7 +3707,6 @@ impl<'a> BytecodeMachine<'a> {
                     metrics: &mut self.metrics,
                     clock: &mut self.clock,
                     dump_heap: self.dump_heap,
-                    predecode: self.predecode,
                     decoded: &self.decoded,
                 };
                 // Emit BIFs route to the active capture emitter, else the main one.
@@ -4899,10 +4133,8 @@ impl BytecodeMachine<'_> {
                     // Source annotation: transparent to spec navigation.
                     let _smid = read_u32(code, &mut pc);
                     let body_off = read_u32(code, &mut pc);
-                    current = BcValue::Closure(BcClosure::new(
-                        peek_code_ref(&self.decoded, body_off),
-                        c.env(),
-                    ));
+                    current =
+                        BcValue::Closure(BcClosure::new(self.decoded.ordinal(body_off), c.env()));
                 }
                 Some(Op::Meta) => {
                     let _meta_off = read_u32(code, &mut pc);
@@ -4976,10 +4208,8 @@ impl BytecodeMachine<'_> {
                 Some(Op::Ann) => {
                     let _smid = read_u32(code, &mut pc);
                     let body_off = read_u32(code, &mut pc);
-                    current = BcValue::Closure(BcClosure::new(
-                        peek_code_ref(&self.decoded, body_off),
-                        c.env(),
-                    ));
+                    current =
+                        BcValue::Closure(BcClosure::new(self.decoded.ordinal(body_off), c.env()));
                 }
                 Some(Op::Meta) => {
                     let meta_off = read_u32(code, &mut pc);
@@ -5558,10 +4788,6 @@ struct BcBifContext<'ctx, 'a> {
     metrics: &'ctx mut Metrics,
     clock: &'ctx mut Clock,
     dump_heap: bool,
-    /// Pre-decoded IR (eu-2sa6.13): route the re-entrant force loop
-    /// (`drive_to_whnf`) and the static-peel helpers through the pre-decoded
-    /// representation, matching the main dispatch loop.
-    predecode: bool,
     /// The machine's pre-decoded program (shared, read-only).
     decoded: &'ctx DecodedProgram,
 }
@@ -5860,9 +5086,9 @@ impl BcBifContext<'_, '_> {
             frame,
         )));
         let saved_terminated = enter_whnf_subrun(self.state, BcValue::Closure(thunk));
-        let (program, decoded) = (self.program, self.decoded);
+        let decoded = self.decoded;
         let mut run_result = push_update(self.state, view, frame, i, || {
-            target_annotation(program, decoded, &thunk)
+            target_annotation(decoded, &thunk)
         });
         if run_result.is_ok() {
             run_result = self.drive_to_whnf(force_site);
@@ -5976,11 +5202,7 @@ impl BcBifContext<'_, '_> {
             // Wrap the step error with traces here. The nested BIF error
             // (below) is left raw: it is wrapped once at the outer BIF site
             // when it unwinds.
-            let res = if self.predecode {
-                step_predecoded(self.state, view, self.program, self.decoded)
-            } else {
-                step(self.state, view, self.program, self.decoded)
-            };
+            let res = step(self.state, view, self.program, self.decoded);
             if let Err(e) = res {
                 return Err(traced_once(self.state, view, e));
             }
@@ -7509,21 +6731,24 @@ mod tests {
     }
 
     #[test]
-    fn read_branch_table_roundtrip() {
+    fn case_decodes_to_a_dense_branch_run() {
         let syn = dsl::case(
             dsl::local(0),
             vec![(2, dsl::atom(dsl::num(10))), (4, dsl::atom(dsl::num(20)))],
             dsl::atom(dsl::num(30)),
         );
-        let (prog, root, _) = encode(&syn, &[]);
-        let mut pc = root as usize + 1; // skip Op::Case
-        let _scr = read_u32(&prog.code, &mut pc);
-        let (min_tag, entries) = read_branch_table(&prog.code, &mut pc);
-        assert_eq!(min_tag, 2);
+        let (prog, root, gforms) = encode(&syn, &[]);
+        let decoded = decode_program(&prog, root, &gforms).unwrap();
+        let case = decoded.instrs[decoded.root as usize];
+        assert_eq!(case.op, Op::Case);
+        assert_eq!(case.min_tag(), 2);
+        let (start, len) = case.pool();
+        let entries = &decoded.branches[start..start + len];
         assert_eq!(entries.len(), 3);
-        assert!(entries[0].is_some());
-        assert!(entries[1].is_none()); // gap at tag 3
-        assert!(entries[2].is_some());
+        assert_ne!(entries[0], NO_BRANCH);
+        assert_eq!(entries[1], NO_BRANCH); // gap at tag 3
+        assert_ne!(entries[2], NO_BRANCH);
+        assert_ne!(case.b, NO_BRANCH); // the fallback
     }
 
     #[test]
@@ -7540,37 +6765,14 @@ mod tests {
     }
 
     /// eu-7fjiq: `target_annotation` must look *through* a leading
-    /// `Let`/`LetRec` to find the thunk's leading `Ann`, on both dispatch
-    /// paths — the inliner's argument-sharing `Let` (eu-gua64) compiles
-    /// `Ann(App)` as `Let(..., Ann(App))`, hiding the annotation from a
-    /// single-node peek.
+    /// `Let`/`LetRec` to find the thunk's leading `Ann` — the inliner's
+    /// argument-sharing `Let` (eu-gua64) compiles `Ann(App)` as
+    /// `Let(..., Ann(App))`, hiding the annotation from a single-node peek.
     ///
-    /// Fault injection: reverting either arm of `target_annotation` to a bare
-    /// byte-offset / ordinal `Ann` check (no `Op::Let`/`Op::LetRec` handling)
-    /// makes the corresponding assertion below fail (`Smid::default()`
-    /// instead of the expected smid).
+    /// Fault injection: dropping `target_annotation`'s `Op::Let`/`Op::LetRec`
+    /// arm makes this fail (`Smid::default()` instead of the expected smid).
     #[test]
-    fn target_annotation_looks_through_let_byte_dispatch() {
-        let smid = Smid::from(42);
-        let syn = dsl::let_(vec![], dsl::ann(smid, dsl::atom(dsl::num(9))));
-        let (prog, root, _) = encode(&syn, &[]);
-
-        let heap = Heap::new();
-        let view = MutatorHeapView::new(&heap);
-        let env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
-        let closure = BcClosure::new(root, env);
-
-        // Byte-dispatch path: an empty `DecodedProgram` signals `off_of` is
-        // empty, so `target_annotation` peeks the raw byte stream.
-        assert_eq!(
-            target_annotation(&prog, &DecodedProgram::default(), &closure),
-            smid,
-            "byte-dispatch: a leading Let wrapping Ann(App) must not hide the smid"
-        );
-    }
-
-    #[test]
-    fn target_annotation_looks_through_let_predecoded() {
+    fn target_annotation_looks_through_let() {
         let smid = Smid::from(42);
         let syn = dsl::let_(vec![], dsl::ann(smid, dsl::atom(dsl::num(9))));
         let (prog, root, global_forms) = encode(&syn, &[]);
@@ -7582,16 +6784,16 @@ mod tests {
         let closure = BcClosure::new(decoded.ordinal(root), env);
 
         assert_eq!(
-            target_annotation(&prog, &decoded, &closure),
+            target_annotation(&decoded, &closure),
             smid,
-            "pre-decode: a leading Let wrapping Ann(App) must not hide the smid"
+            "a leading Let wrapping Ann(App) must not hide the smid"
         );
     }
 
     /// As above, but the `Ann` sits behind *two* stacked binding groups
     /// (`Let(LetRec(Ann(...)))`) — repeated inlining can stack more than one
     /// sharing wrapper, so the look-through must recurse rather than peek
-    /// only one level deep. Covers both dispatch paths.
+    /// only one level deep.
     #[test]
     fn target_annotation_looks_through_nested_let_letrec() {
         let smid = Smid::from(99);
@@ -7605,26 +6807,16 @@ mod tests {
         let view = MutatorHeapView::new(&heap);
         let env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
 
-        assert_eq!(
-            target_annotation(
-                &prog,
-                &DecodedProgram::default(),
-                &BcClosure::new(root, env)
-            ),
-            smid,
-            "byte-dispatch: nested Let/LetRec wrappers must all be looked through"
-        );
-
         let decoded = decode_program(&prog, root, &global_forms).unwrap();
         assert_eq!(
-            target_annotation(&prog, &decoded, &BcClosure::new(decoded.ordinal(root), env)),
+            target_annotation(&decoded, &BcClosure::new(decoded.ordinal(root), env)),
             smid,
-            "pre-decode: nested Let/LetRec wrappers must all be looked through"
+            "nested Let/LetRec wrappers must all be looked through"
         );
     }
 
     /// A `Let` whose body genuinely carries no annotation must still fall
-    /// back to `Smid::default()` on both dispatch paths — the look-through
+    /// back to `Smid::default()` — the look-through
     /// must not invent a location that was never compiled.
     #[test]
     fn target_annotation_let_without_ann_is_default() {
@@ -7635,26 +6827,57 @@ mod tests {
         let view = MutatorHeapView::new(&heap);
         let env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
 
-        assert_eq!(
-            target_annotation(
-                &prog,
-                &DecodedProgram::default(),
-                &BcClosure::new(root, env)
-            ),
-            Smid::default()
-        );
-
         let decoded = decode_program(&prog, root, &global_forms).unwrap();
         assert_eq!(
-            target_annotation(&prog, &decoded, &BcClosure::new(decoded.ordinal(root), env)),
+            target_annotation(&decoded, &BcClosure::new(decoded.ordinal(root), env)),
             Smid::default()
         );
     }
 
-    use crate::eval::memory::array::Array;
-
     fn num(n: i64) -> Native {
         Native::Num(serde_json::Number::from(n))
+    }
+
+    /// A program holding one branch run, `entries`, and the continuation of a
+    /// `Case` over it whose lowest tag is `min_tag`.
+    fn pooled_branch(
+        min_tag: Tag,
+        entries: &[CodeRef],
+        fallback: CodeRef,
+        environment: RefPtr<BcEnvFrame>,
+        annotation: Smid,
+    ) -> (DecodedProgram, BcContinuation) {
+        let decoded = DecodedProgram {
+            branches: entries.to_vec(),
+            ..Default::default()
+        };
+        let cont = BcContinuation::Branch {
+            min_tag,
+            branch_start: 0,
+            branch_len: entries.len() as u16,
+            fallback,
+            environment,
+            annotation,
+        };
+        (decoded, cont)
+    }
+
+    /// A branch run is read from its own start, between its neighbours, and
+    /// only for the tags it covers.
+    #[test]
+    fn branch_pool_match_indexes_the_run() {
+        let decoded = DecodedProgram {
+            branches: vec![900, 100, NO_BRANCH, 200, 901],
+            ..Default::default()
+        };
+        let body = |tag| branch_pool_match(&decoded, 1, 3, 5, tag);
+        assert_eq!(body(5), Some(100));
+        assert_eq!(body(6), None); // no branch for this tag
+        assert_eq!(body(7), Some(200));
+        assert_eq!(body(4), None); // below min_tag
+        assert_eq!(body(8), None); // the next run's entry
+        assert_eq!(body(99), None); // out of range
+        assert_eq!(branch_pool_expected(&decoded, 1, 3, 5), vec![5, 7]);
     }
 
     #[test]
@@ -7664,15 +6887,9 @@ mod tests {
         let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let mut state = BcMachineState::new(BcValue::Native(num(0)), root, root, vec![]);
 
-        let bt: Array<Option<CodeRef>> = view.array(&[]).unwrap();
-        state.stack.push(BcContinuation::Branch {
-            min_tag: 0,
-            branch_table: bt,
-            fallback: Some(7),
-            environment: root,
-            annotation: Default::default(),
-        });
-        return_native(&mut state, view, &DecodedProgram::default(), num(99)).unwrap();
+        let (decoded, cont) = pooled_branch(0, &[], 7, root, Smid::default());
+        state.stack.push(cont);
+        return_native(&mut state, view, &decoded, num(99)).unwrap();
 
         let c = state.current.as_closure().unwrap();
         assert_eq!(c.code(), 7);
@@ -7730,15 +6947,9 @@ mod tests {
         let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let mut state = BcMachineState::new(BcValue::Native(num(0)), root, root, vec![]);
 
-        let bt: Array<Option<CodeRef>> = view.array(&[]).unwrap();
-        state.stack.push(BcContinuation::Branch {
-            min_tag: 0,
-            branch_table: bt,
-            fallback: None,
-            environment: root,
-            annotation: Default::default(),
-        });
-        let err = return_native(&mut state, view, &DecodedProgram::default(), num(1));
+        let (decoded, cont) = pooled_branch(0, &[], NO_BRANCH, root, Smid::default());
+        state.stack.push(cont);
+        let err = return_native(&mut state, view, &decoded, num(1));
         assert!(matches!(err, Err(ExecutionError::NoBranchForNative(..))));
     }
 
@@ -7752,16 +6963,10 @@ mod tests {
         let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let mut state = BcMachineState::new(BcValue::Native(num(0)), root, root, vec![]);
 
-        let bt: Array<Option<CodeRef>> = view.array(&[]).unwrap();
-        state.stack.push(BcContinuation::Branch {
-            min_tag: 0,
-            branch_table: bt,
-            fallback: None,
-            environment: root,
-            annotation: Smid::from(11),
-        });
+        let (decoded, cont) = pooled_branch(0, &[], NO_BRANCH, root, Smid::from(11));
+        state.stack.push(cont);
         state.set_annotation(Smid::from(22));
-        match return_native(&mut state, view, &DecodedProgram::default(), num(1)) {
+        match return_native(&mut state, view, &decoded, num(1)) {
             Err(ExecutionError::NoBranchForNative(smid, _)) => assert_eq!(smid, Smid::from(11)),
             other => panic!("expected NoBranchForNative, got {other:?}"),
         }
@@ -7831,20 +7036,14 @@ mod tests {
         );
 
         // Branch matching tag 7 → body offset 42.
-        let bt: Array<Option<CodeRef>> = view.array(&[Some(42u32)]).unwrap();
-        state.stack.push(BcContinuation::Branch {
-            min_tag: 7,
-            branch_table: bt,
-            fallback: None,
-            environment: root,
-            annotation: Default::default(),
-        });
+        let (decoded, cont) = pooled_branch(7, &[42], NO_BRANCH, root, Smid::default());
+        state.stack.push(cont);
 
         return_data(
             &mut state,
             view,
             &BytecodeProgram::default(),
-            &DecodedProgram::default(),
+            &decoded,
             7,
             &[DecodedRef::Local(0), DecodedRef::Local(0)],
             &[],
@@ -7872,20 +7071,14 @@ mod tests {
             vec![],
         );
 
-        let bt: Array<Option<CodeRef>> = view.array(&[Some(1u32)]).unwrap();
-        state.stack.push(BcContinuation::Branch {
-            min_tag: 7,
-            branch_table: bt,
-            fallback: None,
-            environment: root,
-            annotation: Default::default(),
-        });
+        let (decoded, cont) = pooled_branch(7, &[1], NO_BRANCH, root, Smid::default());
+        state.stack.push(cont);
         // Return tag 6 (no branch, no fallback).
         let err = return_data(
             &mut state,
             view,
             &BytecodeProgram::default(),
-            &DecodedProgram::default(),
+            &decoded,
             6,
             &[],
             &[],
@@ -7958,33 +7151,23 @@ mod tests {
         }
     }
 
-    use crate::eval::memory::symbol::SymbolPool;
     use crate::eval::stg::tags::DataConstructor;
 
     /// Drive a freshly-encoded program to termination and return the final
     /// value.
     fn run_to_end(syn: &std::rc::Rc<crate::eval::stg::syntax::StgSyn>) -> Native {
-        let (prog, root, _) = encode(syn, &[]);
-        let heap = Heap::new();
-        let view = MutatorHeapView::new(&heap);
-        let mut pool = SymbolPool::new();
-        let constants = prog.prepare_constants(view, &mut pool).unwrap();
-        let root_env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
-        let mut state = BcMachineState::new(
-            BcValue::Closure(BcClosure::new(root, root_env)),
-            root_env,
-            root_env,
-            constants,
-        );
-        state.blackhole = prog.blackhole;
+        let (prog, root, gforms) = encode(syn, &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        let view = MutatorHeapView::new(&m.heap);
+        let state = &mut m.state;
         let mut guard = 0;
         while !state.terminated && guard < 1000 {
-            step(&mut state, view, &prog, &DecodedProgram::default()).unwrap();
+            step(state, view, &m.program, &m.decoded).unwrap();
             guard += 1;
         }
         assert!(state.terminated, "machine did not terminate");
-        match state.current {
-            BcValue::Native(n) => n,
+        match &state.current {
+            BcValue::Native(n) => n.clone(),
             BcValue::Closure(_) => panic!("expected a native result"),
         }
     }
@@ -8037,21 +7220,12 @@ mod tests {
     #[test]
     fn bif_arm_captures_intrinsic_and_args() {
         let syn = dsl::app_bif(3, vec![dsl::num(1), dsl::num(2)]);
-        let (prog, root, _) = encode(&syn, &[]);
-        let heap = Heap::new();
-        let view = MutatorHeapView::new(&heap);
-        let mut pool = SymbolPool::new();
-        let constants = prog.prepare_constants(view, &mut pool).unwrap();
-        let root_env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
-        let mut state = BcMachineState::new(
-            BcValue::Closure(BcClosure::new(root, root_env)),
-            root_env,
-            root_env,
-            constants,
-        );
-        handle_op(&mut state, view, &prog, &DecodedProgram::default()).unwrap();
-        assert_eq!(state.pending_bif, Some(3));
-        assert_eq!(state.pending_bif_args.len(), 2);
+        let (prog, root, gforms) = encode(&syn, &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        let view = MutatorHeapView::new(&m.heap);
+        handle_op(&mut m.state, view, &m.program, &m.decoded).unwrap();
+        assert_eq!(m.state.pending_bif, Some(3));
+        assert_eq!(m.state.pending_bif_args.len(), 2);
     }
 
     #[test]
@@ -8485,34 +7659,27 @@ mod tests {
         );
     }
 
-    /// Run `root` over `globals` on the dispatch path `predecode` selects,
-    /// with only `ADD` as an intrinsic, and return its exit code and ticks.
-    fn run_counting_ticks(
-        root: Rc<StgSyn>,
-        globals: Vec<LambdaForm>,
-        predecode: bool,
-    ) -> (Option<u8>, u64) {
+    /// Run `root` over `globals`, and return its exit code and ticks.
+    fn run_counting_ticks(root: Rc<StgSyn>, globals: Vec<LambdaForm>) -> (Option<u8>, u64) {
         use crate::common::sourcemap::SourceMap;
         use crate::eval::stg::{runtime::Runtime, runtime::StandardRuntime};
 
         let mut rt = StandardRuntime::default();
         rt.prepare(&mut SourceMap::default());
         let intrinsics = rt.intrinsics();
-        with_predecode_override(predecode, || {
-            let (prog, root_off, gforms) = encode(&root, &globals);
-            let mut m = BytecodeMachine::new(
-                prog,
-                root_off,
-                &gforms,
-                intrinsics,
-                Box::new(NullEmitter),
-                0,
-                false,
-            )
-            .unwrap();
-            let exit = m.run(Some(100_000)).unwrap();
-            (exit, m.metrics.ticks())
-        })
+        let (prog, root_off, gforms) = encode(&root, &globals);
+        let mut m = BytecodeMachine::new(
+            prog,
+            root_off,
+            &gforms,
+            intrinsics,
+            Box::new(NullEmitter),
+            0,
+            false,
+        )
+        .unwrap();
+        let exit = m.run(Some(100_000)).unwrap();
+        (exit, m.metrics.ticks())
     }
 
     /// `K` forced additions, then `tail`: a thunk body whose re-evaluation
@@ -8536,11 +7703,11 @@ mod tests {
         body
     }
 
-    /// A `DirectApp` whose callee is an unforced global thunk memoises it,
-    /// on both dispatch paths (eu-oaz72.104): the thunk's expensive body runs
-    /// once, not once per call. Revert-proof: drop the `enter_slot` call in
-    /// either `DirectApp` arm (leaving `state.current = callee`) and the tick
-    /// count for that path passes the threshold.
+    /// A `DirectApp` whose callee is an unforced global thunk memoises it
+    /// (eu-oaz72.104): the thunk's expensive body runs once, not once per
+    /// call. Revert-proof: drop the `enter_slot` call in the `DirectApp` arm
+    /// (leaving `state.current = callee`) and the tick count passes the
+    /// threshold.
     #[test]
     fn direct_app_memoises_thunk_callee() {
         let add = crate::eval::intrinsics::bif_index_of("ADD");
@@ -8550,23 +7717,20 @@ mod tests {
         let root = force_n_times(N, || {
             dsl::direct_app(Smid::default(), dsl::gref(0), vec![dsl::num(5)])
         });
-        for predecode in [false, true] {
-            let (exit, ticks) = run_counting_ticks(root.clone(), vec![g_thunk.clone()], predecode);
-            assert_eq!(exit, Some(0));
-            assert!(
-                ticks < 900,
-                "DirectApp thunk callee not memoised (predecode={predecode}): \
-                 {ticks} ticks for {N} calls"
-            );
-        }
+        let (exit, ticks) = run_counting_ticks(root, vec![g_thunk]);
+        assert_eq!(exit, Some(0));
+        assert!(
+            ticks < 900,
+            "DirectApp thunk callee not memoised: \
+             {ticks} ticks for {N} calls"
+        );
     }
 
-    /// `LookupLit` on an unforced thunk memoises it as it forces it, on both
-    /// dispatch paths (eu-oaz72.94, eu-oaz72.104): the first lookup takes the
-    /// slow path and later ones find the block. Revert-proof: drop the
-    /// `enter_slot` call in either `LookupLit` slow path (leaving
-    /// `state.current` the object) and the tick count for that path passes
-    /// the threshold.
+    /// `LookupLit` on an unforced thunk memoises it as it forces it
+    /// (eu-oaz72.94, eu-oaz72.104): the first lookup takes the slow path and
+    /// later ones find the block. Revert-proof: drop the `enter_slot` call in
+    /// the `LookupLit` slow path (leaving `state.current` the object) and the
+    /// tick count passes the threshold.
     #[test]
     fn lookup_lit_slow_path_memoises_object_thunk() {
         let block = dsl::letrec_(
@@ -8590,15 +7754,13 @@ mod tests {
             })
         });
         let root = dsl::let_(vec![dsl::value(dsl::atom(dsl::num(7)))], lookups);
-        for predecode in [false, true] {
-            let (exit, ticks) = run_counting_ticks(root.clone(), vec![g_thunk.clone()], predecode);
-            assert_eq!(exit, Some(0));
-            assert!(
-                ticks < 900,
-                "LookupLit object thunk not memoised (predecode={predecode}): \
-                 {ticks} ticks for {N} lookups"
-            );
-        }
+        let (exit, ticks) = run_counting_ticks(root, vec![g_thunk]);
+        assert_eq!(exit, Some(0));
+        assert!(
+            ticks < 900,
+            "LookupLit object thunk not memoised: \
+             {ticks} ticks for {N} lookups"
+        );
     }
 
     /// A WHNF sub-run suspends the caller's live user annotation with its
@@ -9490,7 +8652,6 @@ mod tests {
             metrics: &mut m.metrics,
             clock: &mut m.clock,
             dump_heap: m.dump_heap,
-            predecode: m.predecode,
             decoded: &m.decoded,
         };
         f(&mut ctx, view)
@@ -9809,8 +8970,8 @@ mod tests {
         let l0 = read_form_header(&prog.code, &mut pc).body;
         let meta = read_form_header(&prog.code, &mut pc).body;
         let m = bare_machine(prog, root, &globals);
-        // A closure's code is a predecode ordinal, not a byte offset.
-        let [l0, meta] = [l0, meta].map(|off| peek_code_ref(&m.decoded, off));
+        // A closure's code is an ordinal, not a byte offset.
+        let [l0, meta] = [l0, meta].map(|off| m.decoded.ordinal(off));
         (m, l0, meta)
     }
 
@@ -9966,7 +9127,6 @@ mod tests {
             metrics: &mut m.metrics,
             clock: &mut m.clock,
             dump_heap: m.dump_heap,
-            predecode: m.predecode,
             decoded: &m.decoded,
         };
         let view = MutatorHeapView::new(ctx.heap);
@@ -9985,19 +9145,17 @@ mod tests {
 
     /// eu-4verz: an intrinsic index above 255 survives every layer that
     /// stores or encodes one — STG, the blob's postcard arena, the bytecode
-    /// stream, and each reader of that stream (byte dispatch, pre-decode and
+    /// stream, and both readers of that stream (the decoder and
     /// `free_slots`) — for both `Bif` and `FusedPrimop`.
     ///
     /// A unit test rather than a harness test: no `.eu` program can reach an
     /// index above 255 until the catalogue has more than 256 entries.
     ///
-    /// Fault injection: truncating the index to a byte in the encoder, in any
-    /// one of the three stream readers, or in the arena's reconstruction
+    /// Fault injection: truncating the index to a byte in the encoder, in
+    /// either of the two stream readers, or in the arena's reconstruction
     /// fails this test.
     mod wide_intrinsic_index {
         use super::*;
-        use crate::eval::bytecode::predecode::decode_program;
-        use crate::eval::memory::symbol::SymbolPool;
         use crate::eval::stg::arena;
         use crate::eval::stg::syntax::StgSyn;
         use std::rc::Rc;
@@ -10029,35 +9187,11 @@ mod tests {
             assert_eq!(&back.reconstruct(0).unwrap(), syn);
         }
 
-        /// Step `syn`'s root once through the byte-dispatch and the
-        /// pre-decoded handler, returning each resulting state, and check
-        /// that `free_slots` reads the root's operands (`expected_free`).
-        fn step_both(syn: &Rc<StgSyn>, expected_free: usize) -> [BcMachineState; 2] {
+        /// Step `syn`'s root once and return the resulting state, having
+        /// checked that `free_slots` reads the root's operands
+        /// (`expected_free`).
+        fn step_root(syn: &Rc<StgSyn>, expected_free: usize) -> BcMachineState {
             let (prog, root, gforms) = encode(syn, &[]);
-            let heap = Heap::new();
-            let view = MutatorHeapView::new(&heap);
-            let mut pool = SymbolPool::new();
-            let root_env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
-
-            let constants = prog.prepare_constants(view, &mut pool).unwrap();
-            let mut byte = BcMachineState::new(
-                BcValue::Closure(BcClosure::new(root, root_env)),
-                root_env,
-                root_env,
-                constants,
-            );
-            handle_op(&mut byte, view, &prog, &DecodedProgram::default()).unwrap();
-
-            let decoded = decode_program(&prog, root, &gforms).unwrap();
-            let constants = prog.prepare_constants(view, &mut pool).unwrap();
-            let mut pre = BcMachineState::new(
-                BcValue::Closure(BcClosure::new(decoded.root, root_env)),
-                root_env,
-                root_env,
-                constants,
-            );
-            handle_op_predecoded(&mut pre, view, &prog, &decoded).unwrap();
-
             let mut m = bare_machine(prog, root, &gforms);
             let ctx = BcBifContext {
                 state: &mut m.state,
@@ -10070,7 +9204,6 @@ mod tests {
                 metrics: &mut m.metrics,
                 clock: &mut m.clock,
                 dump_heap: m.dump_heap,
-                predecode: m.predecode,
                 decoded: &m.decoded,
             };
             let free = ctx
@@ -10078,7 +9211,9 @@ mod tests {
                 .expect("free_slots reads the node");
             assert_eq!(free.as_slice(), &[expected_free]);
 
-            [byte, pre]
+            let view = MutatorHeapView::new(&m.heap);
+            handle_op(&mut m.state, view, &m.program, &m.decoded).unwrap();
+            m.state
         }
 
         #[test]
@@ -10086,10 +9221,9 @@ mod tests {
             for idx in WIDE {
                 let syn = bif(idx);
                 assert_blob_round_trip(&syn);
-                for state in step_both(&syn, 3) {
-                    assert_eq!(state.pending_bif, Some(idx));
-                    assert_eq!(state.pending_bif_args.len(), 2);
-                }
+                let state = step_root(&syn, 3);
+                assert_eq!(state.pending_bif, Some(idx));
+                assert_eq!(state.pending_bif_args.len(), 2);
             }
         }
 
@@ -10098,13 +9232,12 @@ mod tests {
             for idx in WIDE {
                 let syn = fused(idx);
                 assert_blob_round_trip(&syn);
-                for state in step_both(&syn, 2) {
-                    match state.stack.last() {
-                        Some(BcContinuation::FusedPrimopLeft { primop_id, .. }) => {
-                            assert_eq!(*primop_id, idx)
-                        }
-                        _ => panic!("expected a FusedPrimopLeft continuation"),
+                let state = step_root(&syn, 2);
+                match state.stack.last() {
+                    Some(BcContinuation::FusedPrimopLeft { primop_id, .. }) => {
+                        assert_eq!(*primop_id, idx)
                     }
+                    _ => panic!("expected a FusedPrimopLeft continuation"),
                 }
             }
         }
@@ -10138,8 +9271,8 @@ mod tests {
             let atom_body = read_form_header(&prog.code, &mut pc).body;
             let seq_body = read_form_header(&prog.code, &mut pc).body;
             let m = bare_machine(prog, root, &globals);
-            let atom = peek_code_ref(&m.decoded, atom_body);
-            let seq = peek_code_ref(&m.decoded, seq_body);
+            let atom = m.decoded.ordinal(atom_body);
+            let seq = m.decoded.ordinal(seq_body);
             (m, atom, seq)
         }
 
@@ -10155,7 +9288,6 @@ mod tests {
                 metrics: &mut m.metrics,
                 clock: &mut m.clock,
                 dump_heap: m.dump_heap,
-                predecode: m.predecode,
                 decoded: &m.decoded,
             }
         }
