@@ -7651,10 +7651,50 @@ mod tests {
         );
     }
 
-    use crate::eval::memory::array::Array;
-
     fn num(n: i64) -> Native {
         Native::Num(serde_json::Number::from(n))
+    }
+
+    /// A program holding one branch run, `entries`, and the continuation of a
+    /// `Case` over it whose lowest tag is `min_tag`.
+    fn pooled_branch(
+        min_tag: Tag,
+        entries: &[CodeRef],
+        fallback: CodeRef,
+        environment: RefPtr<BcEnvFrame>,
+        annotation: Smid,
+    ) -> (DecodedProgram, BcContinuation) {
+        let decoded = DecodedProgram {
+            branches: entries.to_vec(),
+            ..Default::default()
+        };
+        let cont = BcContinuation::BranchPredecoded {
+            min_tag,
+            branch_start: 0,
+            branch_len: entries.len() as u16,
+            fallback,
+            environment,
+            annotation,
+        };
+        (decoded, cont)
+    }
+
+    /// A branch run is read from its own start, between its neighbours, and
+    /// only for the tags it covers.
+    #[test]
+    fn branch_pool_match_indexes_the_run() {
+        let decoded = DecodedProgram {
+            branches: vec![900, 100, NO_BRANCH, 200, 901],
+            ..Default::default()
+        };
+        let body = |tag| branch_pool_match(&decoded, 1, 3, 5, tag);
+        assert_eq!(body(5), Some(100));
+        assert_eq!(body(6), None); // no branch for this tag
+        assert_eq!(body(7), Some(200));
+        assert_eq!(body(4), None); // below min_tag
+        assert_eq!(body(8), None); // the next run's entry
+        assert_eq!(body(99), None); // out of range
+        assert_eq!(branch_pool_expected(&decoded, 1, 3, 5), vec![5, 7]);
     }
 
     #[test]
@@ -7664,15 +7704,9 @@ mod tests {
         let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let mut state = BcMachineState::new(BcValue::Native(num(0)), root, root, vec![]);
 
-        let bt: Array<Option<CodeRef>> = view.array(&[]).unwrap();
-        state.stack.push(BcContinuation::Branch {
-            min_tag: 0,
-            branch_table: bt,
-            fallback: Some(7),
-            environment: root,
-            annotation: Default::default(),
-        });
-        return_native(&mut state, view, &DecodedProgram::default(), num(99)).unwrap();
+        let (decoded, cont) = pooled_branch(0, &[], 7, root, Smid::default());
+        state.stack.push(cont);
+        return_native(&mut state, view, &decoded, num(99)).unwrap();
 
         let c = state.current.as_closure().unwrap();
         assert_eq!(c.code(), 7);
@@ -7730,15 +7764,9 @@ mod tests {
         let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let mut state = BcMachineState::new(BcValue::Native(num(0)), root, root, vec![]);
 
-        let bt: Array<Option<CodeRef>> = view.array(&[]).unwrap();
-        state.stack.push(BcContinuation::Branch {
-            min_tag: 0,
-            branch_table: bt,
-            fallback: None,
-            environment: root,
-            annotation: Default::default(),
-        });
-        let err = return_native(&mut state, view, &DecodedProgram::default(), num(1));
+        let (decoded, cont) = pooled_branch(0, &[], NO_BRANCH, root, Smid::default());
+        state.stack.push(cont);
+        let err = return_native(&mut state, view, &decoded, num(1));
         assert!(matches!(err, Err(ExecutionError::NoBranchForNative(..))));
     }
 
@@ -7752,16 +7780,10 @@ mod tests {
         let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let mut state = BcMachineState::new(BcValue::Native(num(0)), root, root, vec![]);
 
-        let bt: Array<Option<CodeRef>> = view.array(&[]).unwrap();
-        state.stack.push(BcContinuation::Branch {
-            min_tag: 0,
-            branch_table: bt,
-            fallback: None,
-            environment: root,
-            annotation: Smid::from(11),
-        });
+        let (decoded, cont) = pooled_branch(0, &[], NO_BRANCH, root, Smid::from(11));
+        state.stack.push(cont);
         state.set_annotation(Smid::from(22));
-        match return_native(&mut state, view, &DecodedProgram::default(), num(1)) {
+        match return_native(&mut state, view, &decoded, num(1)) {
             Err(ExecutionError::NoBranchForNative(smid, _)) => assert_eq!(smid, Smid::from(11)),
             other => panic!("expected NoBranchForNative, got {other:?}"),
         }
@@ -7831,20 +7853,14 @@ mod tests {
         );
 
         // Branch matching tag 7 → body offset 42.
-        let bt: Array<Option<CodeRef>> = view.array(&[Some(42u32)]).unwrap();
-        state.stack.push(BcContinuation::Branch {
-            min_tag: 7,
-            branch_table: bt,
-            fallback: None,
-            environment: root,
-            annotation: Default::default(),
-        });
+        let (decoded, cont) = pooled_branch(7, &[42], NO_BRANCH, root, Smid::default());
+        state.stack.push(cont);
 
         return_data(
             &mut state,
             view,
             &BytecodeProgram::default(),
-            &DecodedProgram::default(),
+            &decoded,
             7,
             &[DecodedRef::Local(0), DecodedRef::Local(0)],
             &[],
@@ -7872,20 +7888,14 @@ mod tests {
             vec![],
         );
 
-        let bt: Array<Option<CodeRef>> = view.array(&[Some(1u32)]).unwrap();
-        state.stack.push(BcContinuation::Branch {
-            min_tag: 7,
-            branch_table: bt,
-            fallback: None,
-            environment: root,
-            annotation: Default::default(),
-        });
+        let (decoded, cont) = pooled_branch(7, &[1], NO_BRANCH, root, Smid::default());
+        state.stack.push(cont);
         // Return tag 6 (no branch, no fallback).
         let err = return_data(
             &mut state,
             view,
             &BytecodeProgram::default(),
-            &DecodedProgram::default(),
+            &decoded,
             6,
             &[],
             &[],
@@ -7958,33 +7968,23 @@ mod tests {
         }
     }
 
-    use crate::eval::memory::symbol::SymbolPool;
     use crate::eval::stg::tags::DataConstructor;
 
     /// Drive a freshly-encoded program to termination and return the final
     /// value.
     fn run_to_end(syn: &std::rc::Rc<crate::eval::stg::syntax::StgSyn>) -> Native {
-        let (prog, root, _) = encode(syn, &[]);
-        let heap = Heap::new();
-        let view = MutatorHeapView::new(&heap);
-        let mut pool = SymbolPool::new();
-        let constants = prog.prepare_constants(view, &mut pool).unwrap();
-        let root_env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
-        let mut state = BcMachineState::new(
-            BcValue::Closure(BcClosure::new(root, root_env)),
-            root_env,
-            root_env,
-            constants,
-        );
-        state.blackhole = prog.blackhole;
+        let (prog, root, gforms) = encode(syn, &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        let view = MutatorHeapView::new(&m.heap);
+        let state = &mut m.state;
         let mut guard = 0;
         while !state.terminated && guard < 1000 {
-            step(&mut state, view, &prog, &DecodedProgram::default()).unwrap();
+            step_predecoded(state, view, &m.program, &m.decoded).unwrap();
             guard += 1;
         }
         assert!(state.terminated, "machine did not terminate");
-        match state.current {
-            BcValue::Native(n) => n,
+        match &state.current {
+            BcValue::Native(n) => n.clone(),
             BcValue::Closure(_) => panic!("expected a native result"),
         }
     }
@@ -8037,21 +8037,12 @@ mod tests {
     #[test]
     fn bif_arm_captures_intrinsic_and_args() {
         let syn = dsl::app_bif(3, vec![dsl::num(1), dsl::num(2)]);
-        let (prog, root, _) = encode(&syn, &[]);
-        let heap = Heap::new();
-        let view = MutatorHeapView::new(&heap);
-        let mut pool = SymbolPool::new();
-        let constants = prog.prepare_constants(view, &mut pool).unwrap();
-        let root_env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
-        let mut state = BcMachineState::new(
-            BcValue::Closure(BcClosure::new(root, root_env)),
-            root_env,
-            root_env,
-            constants,
-        );
-        handle_op(&mut state, view, &prog, &DecodedProgram::default()).unwrap();
-        assert_eq!(state.pending_bif, Some(3));
-        assert_eq!(state.pending_bif_args.len(), 2);
+        let (prog, root, gforms) = encode(&syn, &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        let view = MutatorHeapView::new(&m.heap);
+        handle_op_predecoded(&mut m.state, view, &m.program, &m.decoded).unwrap();
+        assert_eq!(m.state.pending_bif, Some(3));
+        assert_eq!(m.state.pending_bif_args.len(), 2);
     }
 
     #[test]
