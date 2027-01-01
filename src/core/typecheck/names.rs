@@ -101,6 +101,10 @@ fn unknown_name_warning(name: &str, declared: &HashSet<String>) -> TypeWarning {
     known.extend(TYPE_KEYWORDS.iter().map(|k| k.to_string()));
     known.sort_unstable();
     let warning = TypeWarning::new(format!("unknown type '{name}'"));
+    // The block type's old name, which is nearest to that of another type.
+    if name == "Dict" {
+        return warning.with_note("the block type is written `block(T)`");
+    }
     // Two slips in a short name leave little of it to go by.
     let max_distance = if name.chars().count() < 5 { 1 } else { 2 };
     let similar = suggest_similar(name, &known, 1, max_distance)
@@ -175,6 +179,15 @@ mod tests {
         for name in ["key", "Foo", "Nope"] {
             assert!(!note(name).contains("did you mean"), "{}", note(name));
         }
+    }
+
+    #[test]
+    fn the_old_name_of_the_block_type_gives_the_new_one() {
+        let warning = unknown_name_warning("Dict", &HashSet::new());
+        assert_eq!(warning.notes, ["the block type is written `block(T)`"]);
+        // It is free for an alias.
+        let declared = HashSet::from(["Dict".to_string()]);
+        assert!(unknown_names_in("Dict", &declared, Smid::default()).is_empty());
     }
 
     #[test]
