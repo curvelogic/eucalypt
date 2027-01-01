@@ -821,7 +821,6 @@ impl Checker {
             };
             match parse::parse_type(&type_str) {
                 Ok(ty) => {
-                    self.warn_deprecated_syntax(value.smid(), &type_str);
                     types.push((name.to_string(), value.smid(), ty));
                 }
                 Err(e) if e.too_deep => self.warn_invalid_annotation(value.smid(), &e),
@@ -910,12 +909,9 @@ impl Checker {
     /// [`Self::extract_annotation`], with the aliases of the `types:` block in
     /// scope already.
     fn annotation_in_scope(&mut self, meta: &RcExpr) -> Option<ParsedAnnotation> {
-        let (type_str, (ty, constraints, asserted, is_hint)) = self.parse_annotation(meta)?;
+        let (ty, constraints, asserted, is_hint) = self.parse_annotation(meta)?;
         match self.resolve_annotation(ty) {
-            Ok(ty) => {
-                self.warn_deprecated_syntax(meta.smid(), &type_str);
-                Some((ty, constraints, asserted, is_hint))
-            }
+            Ok(ty) => Some((ty, constraints, asserted, is_hint)),
             Err(e) => {
                 self.warn_invalid_annotation(meta.smid(), &e);
                 None
@@ -930,7 +926,7 @@ impl Checker {
     fn annotated_alias_type(&mut self, meta: &RcExpr) -> Option<ScopedType> {
         self.with_types_of(meta, |checker| {
             checker.annotation_in_scope(meta)?;
-            let (_, (ty, _, _, _)) = checker.parse_annotation(meta)?;
+            let (ty, _, _, _) = checker.parse_annotation(meta)?;
             Some(checker.aliases.here(ty))
         })
     }
@@ -941,9 +937,9 @@ impl Checker {
         self.aliases.final_return(annotated).ok().flatten()
     }
 
-    /// The text of the annotation in `meta`, and what
-    /// [`Self::extract_annotation`] gives for it but with its aliases by name.
-    fn parse_annotation(&mut self, meta: &RcExpr) -> Option<(String, ParsedAnnotation)> {
+    /// What [`Self::extract_annotation`] gives for `meta`, but with its aliases
+    /// by name.
+    fn parse_annotation(&mut self, meta: &RcExpr) -> Option<ParsedAnnotation> {
         let block = match &*meta.inner {
             Expr::Block(_, b) => b,
             _ => return None,
@@ -980,7 +976,7 @@ impl Checker {
             parse::parse_scheme(&type_str)
         };
         match parsed {
-            Ok((ty, constraints)) => Some((type_str, (ty, constraints, asserted, is_hint))),
+            Ok((ty, constraints)) => Some((ty, constraints, asserted, is_hint)),
             Err(e) => {
                 self.warn_invalid_annotation(meta.smid(), &e);
                 None
@@ -1005,20 +1001,6 @@ impl Checker {
         if self.warned_annotation_smids.insert(smid) {
             self.warnings
                 .push(TypeWarning::new(invalid_annotation_message(err)).at(smid));
-        }
-    }
-
-    /// Emit a warning for each deprecated construct in a successfully
-    /// parsed annotation or alias string, such as the block type's old
-    /// spelling `Dict(T)` (eu-oaz72.129). Deduplicated by `Smid` like
-    /// [`Self::warn_invalid_annotation`], so call it only for an annotation
-    /// that is used: the warning that one is dropped must not lose to this.
-    fn warn_deprecated_syntax(&mut self, smid: Smid, type_str: &str) {
-        let notes = parse::deprecation_notes(type_str);
-        if !notes.is_empty() && self.warned_annotation_smids.insert(smid) {
-            for note in notes {
-                self.warnings.push(TypeWarning::new(note).at(smid));
-            }
         }
     }
 
@@ -6161,9 +6143,6 @@ pub fn parse_operator_overloads(
     for (name, (type_str, smid)) in raw {
         match parse::parse_scheme(type_str) {
             Ok((ty, constraints)) => {
-                for note in parse::deprecation_notes(type_str) {
-                    warnings.push(TypeWarning::new(note).at(*smid));
-                }
                 let mut scheme = infer_scheme(ty);
                 scheme.constraints = constraints;
                 overloads.insert(name.clone(), scheme);

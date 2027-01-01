@@ -6498,17 +6498,11 @@ pub fn test_typecheck_146_block_guard_wrong_polarity_warns() {
     }
 }
 
-/// `Dict(T)` is a deprecated alias for the block type `block(T)`
-/// (eu-oaz72.129): an annotation using it warns, pointing to `block(T)`.
+/// The block type's old name `Dict` is an unknown type wherever a type may
+/// be written, and the warning gives the new name (eu-oaz72.210).
 #[test]
-pub fn test_typecheck_147_dict_block_type_deprecated_warns() {
-    run_typecheck_test("147_dict_block_type_deprecated_warns.eu");
-}
-
-/// A `types:` alias spelled with `Dict(T)` warns too (eu-oaz72.129).
-#[test]
-pub fn test_typecheck_148_dict_alias_deprecated_warns() {
-    run_typecheck_test("148_dict_alias_deprecated_warns.eu");
+pub fn test_typecheck_147_dict_is_unknown_type() {
+    run_typecheck_test("147_dict_is_unknown_type.eu");
 }
 
 /// `block(T)` is homogeneous: a mismatched value is reported against
@@ -6516,24 +6510,6 @@ pub fn test_typecheck_148_dict_alias_deprecated_warns() {
 #[test]
 pub fn test_typecheck_149_block_type_mismatch_warns() {
     run_typecheck_test("149_block_type_mismatch_warns.eu");
-}
-
-/// An s-string `type:` annotation using `Dict(T)` warns (eu-oaz72.129).
-#[test]
-pub fn test_typecheck_151_dict_sstring_deprecated_warns() {
-    run_typecheck_test("151_dict_sstring_deprecated_warns.eu");
-}
-
-/// An s-string `types:` alias using `Dict(T)` warns (eu-oaz72.129).
-#[test]
-pub fn test_typecheck_152_dict_sstring_alias_deprecated_warns() {
-    run_typecheck_test("152_dict_sstring_alias_deprecated_warns.eu");
-}
-
-/// `Dict(T)` as a record field's type warns (eu-oaz72.129).
-#[test]
-pub fn test_typecheck_153_dict_record_field_deprecated_warns() {
-    run_typecheck_test("153_dict_record_field_deprecated_warns.eu");
 }
 
 /// Well-typed `block(T)` and bare `block` code checks clean, with no
@@ -9667,15 +9643,9 @@ pub fn test_types_near_the_nesting_limit() {
     let annotated = |n: usize| aliases(n) + &format!("` {{ type: \"A{}\" }}\nx: 1\n", n - 1);
     file("annotated.eu", &annotated(2));
     file("too-deep-annotated.eu", &annotated(2_000));
-    // The old spelling `Dict(T)` has a warning of its own, which must not
-    // take the place of the one that says the annotation is ignored.
-    file(
-        "too-deep-dict.eu",
-        &(aliases(2_000) + "` { type: \"Dict(A1999)\" }\nx: {}\n"),
-    );
 
     // Arguments, exit code, stdout, and parts of stderr (none: no stderr).
-    let cases: [(&[&str], i32, &str, &[&str]); 11] = [
+    let cases: [(&[&str], i32, &str, &[&str]); 10] = [
         (&["arrows.eu", "-e", "r"], 0, "---\nfalse\n", &[]),
         (&["partials.eu", "-e", "r"], 0, "---\nfalse\n", &[]),
         (
@@ -9720,15 +9690,6 @@ pub fn test_types_near_the_nesting_limit() {
             &[
                 "more than 2000 levels, once its aliases are expanded",
                 "too-deep-annotated.eu:3:3",
-            ],
-        ),
-        (
-            &["too-deep-dict.eu", "-e", "x"],
-            0,
-            "---\n{}\n",
-            &[
-                "more than 2000 levels, once its aliases are expanded",
-                "too-deep-dict.eu:3:3",
             ],
         ),
     ];

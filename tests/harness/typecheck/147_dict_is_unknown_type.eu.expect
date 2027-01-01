@@ -1,0 +1,9 @@
+exit: 1
+stderr: "147_dict_is_unknown_type.eu:3:20"
+stderr: "147_dict_is_unknown_type.eu:5:11"
+stderr: "147_dict_is_unknown_type.eu:8:11"
+stderr: "147_dict_is_unknown_type.eu:11:19"
+stderr: "unknown type 'Dict'"
+stderr: "the block type is written `block(T)`"
+stderr-absent: "did you mean 'dict'?"
+stderr-absent: "deprecated"

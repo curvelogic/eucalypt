@@ -64,7 +64,7 @@ type-str(td):
 
     # Constructors written with their arguments in brackets, `IO(a)` and
     # `dict(k, v)`. Any other application is written `m a`.
-    one-arg-cons: set.from-list[:IO, :block, :Dict, :NonEmpty]
+    one-arg-cons: set.from-list[:IO, :block, :NonEmpty]
     two-arg-cons: set.from-list[:Lens, :Traversal, :dict]
 
     ` "The name of the constructor `td`, `:none` if it is not one."
@@ -90,10 +90,7 @@ type-str(td):
         f-str: wrap(f, to-str(f))
         arg-str: app-arg-str(x)
       }.(cond[
-          # `:Dict` is the block type's old name, accepted for one release
-          # (eu-oaz72.129); it renders in the new spelling.
-          name = :Dict         => "block({x-str})"
-        , name = :NonEmpty     => "NonEmpty([{x-str}])"
+          name = :NonEmpty     => "NonEmpty([{x-str}])"
         , name ∈ one-arg-cons  => "{name}({x-str})"
         , two-arg-head?(f)     => "{head-name}({a-str}, {x-str})"
         , "{f-str} {arg-str}"
