@@ -1,0 +1,48 @@
+### s1: ns map(\x -> x + 1)
+  [eu]   error: unresolved variable '\'  = note: eucalypt has no arrow functions; '->' is the const operator, not lambda syntax
+  [eu-lambda] [4,0,5]    
+### s2: ns map(λx. x + 1)
+  [eu]   error: unresolved variable 'λx'  
+  [eu-lambda]   error: unresolved variable 'λx'  
+### s3: ns map(λ(x) x + 1)
+  [eu]   error: unresolved variable 'λ'  
+  [eu-lambda]   error: unresolved variable 'λ'  
+### s4: ns map(x => x + 1)
+  [eu]   error: tried to call a clause as a function  = note: the value called here is the result of '=>'
+  [eu-lambda]   error: tried to call a clause as a function  = note: the value called here is the result of '=>'
+### s5: x => x + 1
+  [eu]   error: expected a primitive value but found a structured value (block or list)  
+  [eu-lambda]   error: expected a primitive value but found a structured value (block or list)  
+### s6: ns map((x, y) => x + y)
+  [eu]   error: expected CLOSE_PAREN, found COMMA  
+  [eu-lambda]   error: expected CLOSE_PAREN, found COMMA  
+### s7: ns map(fn(x): x + 1)
+  [eu]   error: expected CLOSE_PAREN, found COLON  
+  [eu-lambda]   error: expected CLOSE_PAREN, found COLON  
+### s8: ns map({x y}: x + y)
+  [eu]   error: expected CLOSE_PAREN, found COLON  
+  [eu-lambda]   error: expected CLOSE_PAREN, found COLON  
+### s9: ns map([x, y] -> x + y)
+  [eu]   error: tried to call the number 30 as a function  = note: the value called here is the result of '+'
+  [eu-lambda]   error: tried to call the number 30 as a function  = note: the value called here is the result of '+'
+### s10: [x, y] -> x + y
+  [eu] 30    
+  [eu-lambda] 30    
+### s11: ns map(x ↦ x + 1)
+  [eu]   error: unresolved variable '↦'  
+  [eu-lambda] [4,0,5]    
+### s12: ns map(|x| x + 1)
+  [eu] [11,-1,15]    
+  [eu-lambda] [11,-1,15]    
+### s13: ns map(x -> x + 1)
+  [eu]   error: tried to call the number 11 as a function  = note: the value called here is the result of '+'
+  [eu-lambda]   error: tried to call the number 11 as a function  = note: the value called here is the result of '+'
+### s14: ns map(\(x, y) -> x + y)
+  [eu]   error: expected CLOSE_PAREN, found COMMA  
+  [eu-lambda]   error: expected CLOSE_PAREN, found COMMA  
+### s15: ns map(\x. x + 1)
+  [eu]   error: unresolved variable '\'  
+  [eu-lambda]   error: unresolved variable '\'  
+### s16: ns map(\x->x)
+  [eu]   error: unresolved variable '\'  
+  [eu-lambda]   error: unresolved variable '\'  

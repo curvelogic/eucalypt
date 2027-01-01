@@ -1,0 +1,15 @@
+cfg: { host: "h", port: 80 }
+up1: [1, 2] map(\x -> x str.to-upper)
+up2: [1, 2] map(_ str.to-upper)
+up3(x): x str.to-upper
+up4: [1, 2] map(up3)
+` { type: "number → string" }
+inc1: \x -> x + 1
+` { type: "number → string" }
+inc2(x): x + 1
+` { type: "number → string" }
+inc3: _ + 1
+deep: [:host] map(\k -> str.to-upper(lookup(k, cfg)))
+pairs: [[1, 2]] map(\[a, b] -> a str.to-upper)
+wrongarity: [1, 2] map(\a b -> a + b)
+notfn: [1, 2] map(\x -> x) + 1

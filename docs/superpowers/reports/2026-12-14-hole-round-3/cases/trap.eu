@@ -1,0 +1,5 @@
+ns: [3, -1, 4]
+cfg: { host: "h", port: 80 }
+ks: [:host, :port]
+wrap: ns map([␣])
+rows: ks map([␣0, lookup(␣0, cfg)])

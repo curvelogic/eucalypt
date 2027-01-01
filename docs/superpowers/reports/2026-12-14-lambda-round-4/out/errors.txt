@@ -1,0 +1,27 @@
+### e1: ns map(λx x + 1)
+  [eu-lambda]   error: lambda parameters are separated by commas: write λa, b. … (or λ(a, b). …)  
+### e2: ns map(λ. 1)
+  [eu-lambda]   error: a lambda needs at least one parameter: λx. …  
+### e3: ns map(λx. )
+  [eu-lambda]   error: a lambda needs a body after the dot: λx. x + 1  │           ^^^^
+### e4: ns map(λx y. x)
+  [eu-lambda]   error: lambda parameters are separated by commas: write λa, b. … (or λ(a, b). …)  
+      cooked: map(λ(x, y). x)(ns)
+### e5: ns map(λ(x + 1). x)
+  [eu-lambda]   error: a lambda parameter must be a name or a destructuring pattern ([a, b], [h : t] or {x y})  
+### e6: ns map(λ3. x)
+  [eu-lambda]   error: a lambda parameter must be a name or a destructuring pattern ([a, b], [h : t] or {x y})  
+### e7: ns map(λx, x. x)
+  [eu-lambda]   error: lambda parameter 'x' is named twice  
+### e8: ns map(x -> x + 1)
+  [eu-lambda]   error: unresolved variable 'x'  = note: eucalypt has no arrow functions; '->' is the const operator, not lambda syntax
+      cooked: map(->(+(x, 1))(x))(ns)
+### e9: ns map(λx)
+  [eu-lambda]   error: a lambda's parameters end with a dot: λx. …  
+### e10: ns map(λ"x". 1)
+  [eu-lambda]   error: a lambda parameter must be a name or a destructuring pattern ([a, b], [h : t] or {x y})  
+### e11: ns map(λf(x). x)
+  [eu-lambda]   error: a lambda parameter must be a name or a destructuring pattern ([a, b], [h : t] or {x y})  
+### e12: ns map(λx. y)
+  [eu-lambda]   error: unresolved variable 'y'  
+      cooked: map(λ(x). y)(ns)

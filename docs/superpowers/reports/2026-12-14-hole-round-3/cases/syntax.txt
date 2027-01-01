@@ -1,0 +1,20 @@
+ns: [3, -1, 4]
+x: 10
+y: 20
+---
+s1 | ns map(\x -> x + 1)
+s2 | ns map(λx. x + 1)
+s3 | ns map(λ(x) x + 1)
+s4 | ns map(x => x + 1)
+s5 | x => x + 1
+s6 | ns map((x, y) => x + y)
+s7 | ns map(fn(x): x + 1)
+s8 | ns map({x y}: x + y)
+s9 | ns map([x, y] -> x + y)
+s10 | [x, y] -> x + y
+s11 | ns map(x ↦ x + 1)
+s12 | ns map(|x| x + 1)
+s13 | ns map(x -> x + 1)
+s14 | ns map(\(x, y) -> x + y)
+s15 | ns map(\x. x + 1)
+s16 | ns map(\x->x)

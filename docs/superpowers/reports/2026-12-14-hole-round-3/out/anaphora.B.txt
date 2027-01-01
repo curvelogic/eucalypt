@@ -1,0 +1,24 @@
+### u1: ns map(_ + lookup(◇, counts))
+  [eu-spike]   error: a hole and an expression anaphor or section gap in the same expression  
+### u2: [:a, :b] map(◇ lookup-in(counts) + count(filter(_ > 1, ys)))
+  [eu-spike]   error[EU-EVAL-TYPE]: type mismatch: expected number, found a function  │             ------^^^^^^^^^^^^^^^^^----------------------------
+      cooked: map(λ(_h1). +(lookup-in(counts), count(filter(λ(_e_a[9805]). >(_e_a[9805], 1), ys)))(_h1))([:a, :b])
+### u3: ns map(◇ + _)
+  [eu-spike]   error: a hole and an expression anaphor or section gap in the same expression  
+### u4: ns map(_0✓ && ◇0 > 0)
+  [eu-spike]   error: a hole and an expression anaphor or section gap in the same expression  
+### u5: xs filter(_0✓ && count(◇) >= 4)
+  [eu-spike]   error: a hole and an expression anaphor or section gap in the same expression  
+### u6: ns map(_ + (◇ * 2))
+  [eu-spike]   error: a hole and an expression anaphor or section gap in the same expression  
+### u7: ns map(◇0 + max(◇, 3))
+  [eu-spike]   error: mixed anaphora: cannot use '_', '_0'/'_N', and section expressions in the same expression  
+### u8: [1, 5] map(max(◇0, 3) + ◇0)
+  [eu-spike] [4,10]    
+      cooked: map(λ(_h1). +(max(_h1, 3), _h1))([1, 5])
+### u9: [ys] map(◇ map(_ * 10))
+  [eu-spike] [[10,20,30]]    
+      cooked: map(λ(_h1). map(λ(_e_a[9799]). *(_e_a[9799], 10))(_h1))([ys])
+### u10: ns map(max(◇, 3) + max(_, 0))
+  [eu-spike]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │       ----------------^^^^^^^^^- | = note: in 'max(_, 0)', '_' is the whole of argument 1, so that argument is the identity function: an expression anaphor's scope ends at the commas and parentheses round it
+      cooked: map(λ(_h1). +(max(_h1, 3), max(λ(_e_a[9802]). _e_a[9802], 0)))(ns)

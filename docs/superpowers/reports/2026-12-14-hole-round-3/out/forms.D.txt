@@ -1,0 +1,100 @@
+### p1: ns map(neg(␣))
+  [eu-spike] [-3,1,-4]    
+      cooked: map(λ(_h1). neg(_h1))(ns)
+### p2: ns map(max(␣, 0))
+  [eu-spike] [3,0,4]    
+      cooked: map(λ(_h1). max(_h1, 0))(ns)
+### p3: neg(␣)
+  [eu-spike]   error[EU-EVAL-TYPE]: type mismatch: expected number, found null  │    ^^^^^^
+      cooked: λ(_h1). neg(_h1)
+### q1: ns map(count[␣])
+  [eu-spike] [1,1,1]    
+      cooked: map(λ(_h1). count([_h1]))(ns)
+### q2: ns map(count([␣]))
+  [eu-spike] [1,1,1]    
+      cooked: map(λ(_h1). count([_h1]))(ns)
+### q3: ns map([␣])
+  [eu-spike]   error: tried to call a list as a function  │       ^^^^^^^^
+      cooked: λ(_h1). map([_h1])(ns)
+### q4: count[␣]
+  [eu-spike] 1    
+      cooked: λ(_h1). count([_h1])
+### q5: count([␣])
+  [eu-spike] 1    
+      cooked: λ(_h1). count([_h1])
+### s1: ns map(max-of[␣, 0])
+  [eu-spike] [3,0,4]    
+      cooked: map(λ(_h1). max-of([_h1, 0]))(ns)
+### s2: ns map(max-of([␣, 0]))
+  [eu-spike] [3,0,4]    
+      cooked: map(λ(_h1). max-of([_h1, 0]))(ns)
+### s3: nm map(coalesce[␣, 0])
+  [eu-spike] [0,2]    
+      cooked: map(λ(_h1). coalesce([_h1, 0]))(nm)
+### s4: nm map(coalesce([␣, 0]))
+  [eu-spike] [0,2]    
+      cooked: map(λ(_h1). coalesce([_h1, 0]))(nm)
+### s5: ns map(max-of[␣ + 1, 0])
+  [eu-spike] [4,0,5]    
+      cooked: map(λ(_h1). max-of([+(_h1, 1), 0]))(ns)
+### s6: ns map(max-of[␣0, neg(␣0)])
+  [eu-spike] [3,1,4]    
+      cooked: map(λ(_h1). max-of([_h1, neg(_h1)]))(ns)
+### s7: ns map(cond[␣ > 0 => :pos, :neg])
+  [eu-spike] ["pos","neg","pos"]    
+      cooked: map(λ(_h1). cond([=>(>(_h1, 0), :pos), :neg]))(ns)
+### s8: ns map(cond([␣ > 0 => :pos, :neg]))
+  [eu-spike] ["pos","neg","pos"]    
+      cooked: map(λ(_h1). cond([=>(>(_h1, 0), :pos), :neg]))(ns)
+### s9: ns map(cond[␣0 > 0 => :pos, ␣0 < 0 => :neg, :zero])
+  [eu-spike] ["pos","neg","pos"]    
+      cooked: map(λ(_h1). cond([=>(>(_h1, 0), :pos), =>(<(_h1, 0), :neg), :zero]))(ns)
+### w5: ks map([␣0, lookup(␣0, cfg)])
+  [eu-spike]   error: tried to call a list as a function  │       ^^^^^^^^^^^^^^^^^^^^^^^^^^
+      cooked: λ(_h1). map([_h1, lookup(_h1, cfg)])(ks)
+### w6: ks map(dict.of[[␣0, 1]])
+  [eu-spike]   warning: type mismatch calling 'map' | error: invalid dict entry: expected a [key, value] pair, found a function  │           ^^^^^^^^^^^^^^^^ expected a → b, found dict(a, b) | │           ^^^^^^^^^^^^^^^^
+      cooked: map(dict.of([λ(_h1). [_h1, 1]]))(ks)
+### b1: ns map(f{x: ␣})
+  [eu-spike]   error: a hole must be part of a larger expression  
+### b2: ns map(f({x: ␣}))
+  [eu-spike]   error: a hole must be part of a larger expression  
+### b3: ns map(ap{x: ␣ + 1})
+  [eu-spike]   error: tried to call the number 11 as a function  = note: the value called here is the result of '+'
+      cooked: map(ap(let x = λ(_h1). +(_h1, 1) in { x: x }))(ns)
+### b4: ns map(ap({x: ␣ + 1}))
+  [eu-spike]   error: tried to call the number 11 as a function  = note: the value called here is the result of '+'
+      cooked: map(ap(let x = λ(_h1). +(_h1, 1) in { x: x }))(ns)
+### k1: [1.5, 2.2] map(⌈ ␣ ⌉)
+  [eu-spike] [2.0,3.0]    
+      cooked: map(λ(_h1). ⌈⌉([_h1]))([1.5, 2.2])
+### k2: [1.5, 2.2] map(⌈ (␣ + 1) ⌉)
+  [eu-spike] [3.0,4.0]    
+      cooked: map(λ(_h1). ⌈⌉([+(_h1, 1)]))([1.5, 2.2])
+### x1: ns map(max-of[␣, neg(␣)])
+  [eu-spike]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │       ^^^^^^^^^^^^^^^^^^^^^^
+      cooked: map(λ(_h1, _h2). max-of([_h1, neg(_h2)]))(ns)
+### x2: ns map(neg(sum[␣, 1]))
+  [eu-spike]   error[EU-EVAL-TYPE]: type mismatch: expected number, found a function  │           ^^^^^^^^^^^^^^
+      cooked: map(neg(λ(_h1). sum([_h1, 1])))(ns)
+### x3: ns map(sum[␣, 1] neg)
+  [eu-spike] [-4,0,-5]    
+      cooked: map(λ(_h1). neg(sum([_h1, 1])))(ns)
+### x4: [[1, 2]] map([␣, 0] ++ ␣)
+  [eu-spike]   error: head requires a list, found <function>  
+      cooked: map(λ(_h2). ++(λ(_h1). [_h1, 0], _h2))([[1, 2]])
+### x5: ns map(count[␣] + 0)
+  [eu-spike] [1,1,1]    
+      cooked: map(λ(_h1). +(count([_h1]), 0))(ns)
+### x6: ns map(max-of[␣, 0] * 10)
+  [eu-spike] [30,0,40]    
+      cooked: map(λ(_h1). *(max-of([_h1, 0]), 10))(ns)
+### x7: ns map(max(␣, sum[␣, 1]))
+  [eu-spike]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │       -----------^^^^^^^^^--
+      cooked: map(λ(_h1). max(_h1, λ(_h2). sum([_h2, 1])))(ns)
+### x8: ns map([␣] ++ [0])
+  [eu-spike]   error: tried to call a list as a function  = note: the value called here is the result of '++'
+      cooked: map(++(λ(_h1). [_h1], [0]))(ns)
+### x9: ns map([␣, 0] max-of)
+  [eu-spike]   error: head requires a list, found <function>  │                  ^^^^^^
+      cooked: map(max-of(λ(_h1). [_h1, 0]))(ns)

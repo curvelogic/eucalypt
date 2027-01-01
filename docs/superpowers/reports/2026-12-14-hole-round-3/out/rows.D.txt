@@ -1,0 +1,48 @@
+### r1: ks map([␣0, lookup(␣0, cfg)])
+  [eu-spike]   error: tried to call a list as a function  │       ^^^^^^^^^^^^^^^^^^^^^^^^^^
+      cooked: λ(_h2). map([_h2, lookup(_h2, cfg)])(ks)
+### r2: ks map(([␣0, lookup(␣0, cfg)]))
+  [eu-spike]   error: tried to call a list as a function  │       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      cooked: λ(_h2). map([_h2, lookup(_h2, cfg)])(ks)
+### r3: ks map([␣0, lookup(␣0, cfg)] identity)
+  [eu-spike] [["host","h"],["port",80]]    
+      cooked: map(identity(λ(_h2). [_h2, lookup(_h2, cfg)]))(ks)
+### r4: ks map(identity[␣0, lookup(␣0, cfg)])
+  [eu-spike] [["host","h"],["port",80]]    
+      cooked: map(λ(_h2). identity([_h2, lookup(_h2, cfg)]))(ks)
+### r5: ks map(⟨ ␣0 lookup(␣0, cfg) ⟩)
+  [eu-spike] [["host","h"],["port",80]]    
+      cooked: map(λ(_h2). ⟨⟩([_h2, lookup(_h2, cfg)]))(ks)
+### r6: ks map(⟨ ␣0 (lookup(␣0, cfg)) ⟩)
+  [eu-spike] [["host","h"],["port",80]]    
+      cooked: map(λ(_h2). ⟨⟩([_h2, lookup(_h2, cfg)]))(ks)
+### r7: ks map(row)
+  [eu-spike] [["host","h"],["port",80]]    
+      cooked: map(row)(ks)
+### r8: ks map(juxt(identity, lookup-in(cfg)))
+  [eu-spike] [["host","h"],["port",80]]    
+      cooked: map(juxt(identity, lookup-in(cfg)))(ks)
+### r9: ks map(␣0 juxt(identity, lookup-in(cfg)))
+  [eu-spike] [["host","h"],["port",80]]    
+      cooked: map(λ(_h2). juxt(identity, lookup-in(cfg))(_h2))(ks)
+### r10: ks map(pair(␣0, lookup(␣0, cfg)))
+  [eu-spike]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │           ^^^^^^^^^^^^^^^^^^^^^^^^^
+      cooked: map(λ(_h2). pair(_h2, λ(_h3). lookup(_h3, cfg)))(ks)
+### r11: ks map([␣0, cfg lookup(␣0)])
+  [eu-spike]   error: tried to call a list as a function  │       ^^^^^^^^^^^^^^^^^^^^^^^^^
+      cooked: λ(_h2). map([_h2, lookup(_h2)(cfg)])(ks)
+### r12: ns map([␣])
+  [eu-spike]   error: tried to call a list as a function  │       ^^^^^^^^
+      cooked: λ(_h2). map([_h2])(ns)
+### r13: ns map(identity[␣])
+  [eu-spike] [[3],[-1],[4]]    
+      cooked: map(λ(_h2). identity([_h2]))(ns)
+### r14: ns map([␣] identity)
+  [eu-spike] [[3],[-1],[4]]    
+      cooked: map(identity(λ(_h2). [_h2]))(ns)
+### r15: ks map(cons(␣0, [lookup(␣0, cfg)]))
+  [eu-spike] [["host","h"],["port",80]]    
+      cooked: map(λ(_h2). cons(_h2, [lookup(_h2, cfg)]))(ks)
+### r16: ks map(␣0 cons([cfg lookup(␣0)]))
+  [eu-spike]   error: improper list: a list must end with [] (nil), not a non-list value; check that '++' is used to concatenate two lists, not a list and a string  │                        ^^^^^^^^^^
+      cooked: map(λ(_h2). cons([lookup(_h2)(cfg)])(_h2))(ks)

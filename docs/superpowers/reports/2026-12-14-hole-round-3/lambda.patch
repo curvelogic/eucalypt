@@ -1,0 +1,309 @@
+diff --git a/src/core/cook/mod.rs b/src/core/cook/mod.rs
+index ee53803..ddb8582 100644
+--- a/src/core/cook/mod.rs
++++ b/src/core/cook/mod.rs
+@@ -42,6 +42,21 @@ pub fn cook_with_prelude(
+     cooker.cook_(prepped)
+ }
+ 
++thread_local! {
++    /// SPIKE (lambda): smids of lambdas written as `\x -> e` or `x ↦ e`.
++    static SOURCE_LAMBDAS: std::cell::RefCell<std::collections::HashSet<Smid>> =
++        std::cell::RefCell::new(std::collections::HashSet::new());
++}
++
++/// SPIKE (lambda): note that the lambda with this smid was written in source.
++pub fn mark_source_lambda(s: Smid) {
++    SOURCE_LAMBDAS.with(|l| l.borrow_mut().insert(s));
++}
++
++fn is_source_lambda(s: Smid) -> bool {
++    SOURCE_LAMBDAS.with(|l| l.borrow().contains(&s))
++}
++
+ /// Cook state
+ ///
+ /// Needs to track whether we are within the scope of an
+@@ -199,6 +214,7 @@ impl<'smap> Cooker<'smap> {
+     fn cook_(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
+         match &*expr.inner {
+             Expr::Let(_, _, _) => self.cook_let(&expr),
++            Expr::Lam(s, _, _) if is_source_lambda(*s) => self.cook_lambda(&expr),
+             Expr::Soup(_, ref xs, bracket) => self.cook_soup(xs, *bracket),
+             Expr::BlockAnaphor(s, anaphor) => Ok(self.cook_block_anaphor(*s, anaphor)),
+             Expr::ExprAnaphor(s, anaphor) => Ok(self.cook_expr_anaphor(*s, anaphor)),
+@@ -206,6 +222,17 @@ impl<'smap> Cooker<'smap> {
+         }
+     }
+ 
++    /// SPIKE (lambda): a lambda's body is cooked as if at top level, so
++    /// an `_` in it neither joins nor subsumes an enclosing `_` lambda.
++    fn cook_lambda(&mut self, expr: &RcExpr) -> Result<RcExpr, CoreError> {
++        let outer_pending = std::mem::take(&mut self.pending_expr_anaphora);
++        let outer_scope = std::mem::replace(&mut self.in_expr_anaphor_scope, false);
++        let result = expr.try_walk_safe(&mut |e| self.cook_(e.clone()));
++        self.pending_expr_anaphora = outer_pending;
++        self.in_expr_anaphor_scope = outer_scope;
++        result
++    }
++
+     /// Record the anaphor and substitute a Var
+     fn cook_expr_anaphor(&mut self, s: Smid, anaphor: &Anaphor<Smid, i32>) -> RcExpr {
+         let var = self
+diff --git a/src/core/desugar/rowan_ast.rs b/src/core/desugar/rowan_ast.rs
+index 1105894..5b505c3 100644
+--- a/src/core/desugar/rowan_ast.rs
++++ b/src/core/desugar/rowan_ast.rs
+@@ -363,6 +363,19 @@ fn parse_soup_as_pattern(
+     desugarer: &mut Desugarer,
+ ) -> Result<Option<ParamPattern>, CoreError> {
+     match soup.singleton() {
++        Some(el) => parse_element_as_pattern(&el, desugarer),
++        None => Ok(None),
++    }
++}
++
++/// Parse one element (a name, a list pattern or a block pattern) into a
++/// `ParamPattern`. SPIKE (lambda): shared by declaration heads and lambda
++/// parameters.
++fn parse_element_as_pattern(
++    el: &rowan_ast::Element,
++    desugarer: &mut Desugarer,
++) -> Result<Option<ParamPattern>, CoreError> {
++    match Some(el.clone()) {
+         Some(rowan_ast::Element::Name(name)) => {
+             if let Some(rowan_ast::Identifier::NormalIdentifier(normal)) = name.identifier() {
+                 Ok(Some(ParamPattern::Simple(normal.value().to_string())))
+@@ -430,7 +443,7 @@ pub(crate) fn synthetic_param_name(n: usize) -> String {
+ ///
+ /// Returns `(body_expr, lambda_param_names, lambda_param_vars)`.
+ fn desugar_declaration_body_with_patterns(
+-    decl: &rowan_ast::Declaration,
++    body_fn: &mut dyn FnMut(&mut Desugarer) -> Result<RcExpr, CoreError>,
+     desugarer: &mut Desugarer,
+     patterns: &[ParamPattern],
+     span: Span,
+@@ -587,21 +600,7 @@ fn desugar_declaration_body_with_patterns(
+     }
+ 
+     // Desugar body with all names in scope
+-    let mut body = if let Some(body_node) = decl.body() {
+-        if let Some(body_soup) = body_node.soup() {
+-            body_soup.desugar(desugarer)?
+-        } else {
+-            return Err(CoreError::InvalidEmbedding(
+-                "empty declaration body".to_string(),
+-                desugarer.new_smid(span),
+-            ));
+-        }
+-    } else {
+-        return Err(CoreError::InvalidEmbedding(
+-            "missing declaration body".to_string(),
+-            desugarer.new_smid(span),
+-        ));
+-    };
++    let mut body = body_fn(desugarer)?;
+ 
+     // Apply varify to convert Name expressions to Var expressions
+     body = desugarer.varify(body);
+@@ -695,6 +694,117 @@ fn desugar_declaration_body_with_patterns(
+     Ok((body, lambda_param_names, lambda_param_vars))
+ }
+ 
++/// SPIKE (lambda): desugar a declaration's body soup, as
++/// `desugar_declaration_body_with_patterns` used to inline.
++fn decl_body_fn(
++    decl: &rowan_ast::Declaration,
++    span: Span,
++) -> impl FnMut(&mut Desugarer) -> Result<RcExpr, CoreError> + '_ {
++    move |desugarer: &mut Desugarer| {
++        if let Some(body_node) = decl.body() {
++            if let Some(body_soup) = body_node.soup() {
++                body_soup.desugar(desugarer)
++            } else {
++                Err(CoreError::InvalidEmbedding(
++                    "empty declaration body".to_string(),
++                    desugarer.new_smid(span),
++                ))
++            }
++        } else {
++            Err(CoreError::InvalidEmbedding(
++                "missing declaration body".to_string(),
++                desugarer.new_smid(span),
++            ))
++        }
++    }
++}
++
++/// SPIKE (lambda): find a lambda in a soup's elements.
++///
++/// `\p1 p2 -> body`: the parameters run from `\` to the first `->`, and
++/// the body to the end of the soup; anything before `\` is catenated
++/// with the lambda. `p1 p2 ↦ body`: the parameters run from the start of
++/// the soup to the first `↦`. Returns (prefix length, params, body).
++fn find_lambda(elements: &[Element]) -> Option<(usize, usize, usize)> {
++    let op = |e: &Element, t: &str| {
++        e.as_operator_identifier()
++            .map(|o| o.text() == t)
++            .unwrap_or(false)
++    };
++    if let Some(i) = elements.iter().position(|e| op(e, "\\")) {
++        let j = elements[i + 1..].iter().position(|e| op(e, "->"))? + i + 1;
++        return Some((i, i + 1, j));
++    }
++    let j = elements.iter().position(|e| op(e, "↦"))?;
++    Some((0, 0, j))
++}
++
++/// SPIKE (lambda): desugar `params -> body` to a core lambda, reusing
++/// the declaration-head machinery so that destructuring patterns work.
++fn desugar_lambda(
++    span: Span,
++    params: &[Element],
++    body: &[Element],
++    desugarer: &mut Desugarer,
++) -> Result<RcExpr, CoreError> {
++    let smid = desugarer.new_smid(span);
++    if params.is_empty() {
++        return Err(CoreError::InvalidEmbedding(
++            "a lambda needs at least one parameter".to_string(),
++            smid,
++        ));
++    }
++    if body.is_empty() {
++        return Err(CoreError::InvalidEmbedding(
++            "a lambda needs a body after the arrow".to_string(),
++            smid,
++        ));
++    }
++    let mut patterns = Vec::new();
++    for p in params {
++        match parse_element_as_pattern(p, desugarer)? {
++            Some(pat) => patterns.push(pat),
++            None => {
++                return Err(CoreError::InvalidEmbedding(
++                    "a lambda parameter must be a name or a destructuring pattern".to_string(),
++                    smid,
++                ))
++            }
++        }
++    }
++    let body_elems: Vec<Element> = body.to_vec();
++    let body_span = {
++        let start = body_elems.first().unwrap().syntax().text_range().start();
++        let end = body_elems.last().unwrap().syntax().text_range().end();
++        text_range_to_span(TextRange::new(start, end))
++    };
++    let mut body_fn = |d: &mut Desugarer| desugar_rowan_soup_inner(body_span, body_elems.clone(), d, false);
++    let all_simple = patterns.iter().all(|p| matches!(p, ParamPattern::Simple(_)));
++    let (body, vars) = if all_simple {
++        let names: Vec<String> = patterns
++            .into_iter()
++            .map(|p| match p {
++                ParamPattern::Simple(n) => n,
++                _ => unreachable!(),
++            })
++            .collect();
++        desugarer.env_mut().push_keys(names.iter().cloned());
++        let vars: Vec<String> = names
++            .iter()
++            .map(|n| desugarer.env().get(n).unwrap().clone())
++            .collect();
++        let body = body_fn(desugarer);
++        desugarer.env_mut().pop();
++        (desugarer.varify(body?), vars)
++    } else {
++        let (body, _names, vars) =
++            desugar_declaration_body_with_patterns(&mut body_fn, desugarer, &patterns, span)?;
++        (body, vars)
++    };
++    crate::core::cook::mark_source_lambda(smid);
++    Ok(core::lam(smid, vars, body))
++}
++
+ /// Literals desugar into core Primitives
+ impl Desugarable for rowan_ast::Literal {
+     fn desugar(&self, desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {
+@@ -1875,7 +1985,7 @@ fn extract_rowan_declaration_components(
+                     // At least one destructuring pattern — use pattern-aware
+                     // desugaring which injects synthetic params and let bindings.
+                     let (body, lambda_param_names, lambda_param_vars) =
+-                        desugar_declaration_body_with_patterns(decl, desugarer, &patterns, span)?;
++                        desugar_declaration_body_with_patterns(&mut decl_body_fn(decl, span), desugarer, &patterns, span)?;
+                     Ok(RowanDeclarationComponents {
+                         span,
+                         metadata,
+@@ -1964,7 +2074,7 @@ fn extract_rowan_declaration_components(
+                 })?;
+ 
+                 let (body, args, arg_vars) =
+-                    desugar_declaration_body_with_patterns(decl, desugarer, &[pattern], span)?;
++                    desugar_declaration_body_with_patterns(&mut decl_body_fn(decl, span), desugarer, &[pattern], span)?;
+ 
+                 Ok(RowanDeclarationComponents {
+                     span,
+@@ -2350,6 +2460,40 @@ fn desugar_rowan_soup_inner(
+     elements: Vec<Element>,
+     desugarer: &mut Desugarer,
+     bracket: bool,
++) -> Result<RcExpr, CoreError> {
++    // SPIKE (lambda): `\x -> e` and `x ↦ e` take the rest of the soup.
++    if !bracket {
++        if let Some((prefix, pstart, arrow)) = find_lambda(&elements) {
++            let start = elements[prefix].syntax().text_range().start();
++            let end = elements.last().unwrap().syntax().text_range().end();
++            let lspan = text_range_to_span(TextRange::new(start, end));
++            let lam = desugar_lambda(
++                lspan,
++                &elements[pstart..arrow],
++                &elements[arrow + 1..],
++                desugarer,
++            )?;
++            if prefix == 0 {
++                return Ok(lam);
++            }
++            return desugar_rowan_soup_elements(
++                span,
++                elements[..prefix].to_vec(),
++                desugarer,
++                bracket,
++                Some(lam),
++            );
++        }
++    }
++    desugar_rowan_soup_elements(span, elements, desugarer, bracket, None)
++}
++
++fn desugar_rowan_soup_elements(
++    span: Span,
++    elements: Vec<Element>,
++    desugarer: &mut Desugarer,
++    bracket: bool,
++    trailing: Option<RcExpr>,
+ ) -> Result<RcExpr, CoreError> {
+     // Define PendingLookup enum locally since we removed the legacy AST module
+     #[derive(Debug, Clone, PartialEq)]
+@@ -2636,6 +2780,11 @@ fn desugar_rowan_soup_inner(
+         }
+     }
+ 
++    // SPIKE (lambda): a lambda after a catenated prefix is one more atom
++    if let Some(t) = trailing {
++        soup.push(t);
++    }
++
+     // Optimise away the soup wrapping in cases where it is definitely
+     // not needed but leave vars for cooking phase (in case of sections).
+     // For bracket content, always wrap so the cook phase produces a List.
+diff --git a/src/syntax/rowan/ast.rs b/src/syntax/rowan/ast.rs
+index ddf1232..941b7f6 100644
+--- a/src/syntax/rowan/ast.rs
++++ b/src/syntax/rowan/ast.rs
+@@ -1322,6 +1322,7 @@ impl AstNode for StringChunk {
+ // - `CStringPattern`: `[:a-cstring-pattern chunks...]` - C-string with interpolation
+ // - `RawStringPattern`: `[:a-rstring-pattern chunks...]` - Raw string with interpolation
+ // - `ApplyTuple`: `[:a-apply-tuple args...]` - Function application arguments
++#[derive(Debug, Clone)] // SPIKE (lambda): Clone
+ pub enum Element {
+     /// Literal value - Embedding: `[:a-lit literal]`
+     Lit(Literal),

@@ -1,0 +1,32 @@
+w01 | ["^a","b$"]
+w02 | [["b",2]]
+w04 | ERR error: tried to call a list as a function
+w05 | {"host":"h","port":80}
+w06 | ERR error[EU-EVAL-TYPE]: type mismatch: expected block, found symbol
+w07 | ["dh","?"]
+w08 | [3,0]
+w09 | 2
+w10 | ["port"]
+w11 | true
+w12 | [[".","c"]]
+w13 | [1,2]
+w14 | ERR error: tried to call a list as a function
+w15 | [2,3]
+w16 | [0,2]
+w17 | [[1,0]]
+w18 | [7,9]
+w19 | [0,1,0,1]
+w20 | ["a","ab"]
+w21 | [[1,20],[2,10]]
+w22 | [2]
+w23 | [4,10]
+w24 | 1
+w25 | [1,3]
+w26 | [10,2000,30]
+w27 | {"tags":["a"],"x":1}
+w28 | ["h",80]
+w29 | [[1,5],[2,0]]
+w30 | [3,5]
+w31 | [["a","b"],["c"]]
+w32 | ERR error: type mismatch: received a function where true or false was expected
+w33 | ["H"]

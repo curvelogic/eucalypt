@@ -1,0 +1,36 @@
+{ import: "data.eu" }
+r: {
+  w01: { m(p): line str.matches?(p) }.(pats filter(m))
+  w02: { has-key(k, [ek, ev]): ek = k }.(defs filter(has-key(key)))
+  w04: { cross(f, xs, ys): xs mapcat({x: •}.(ys map(f(x)))) }.(cross(+, [1, 2], [10, 20]))
+  w05: [:host, :port] map({k: •}.[k, lookup(k, cfg)]) block
+  w06: { tongue(ks, v): foldr({k: • e: •}.([[k, e]] block), v, ks) }.(tongue([:a, :b], 1))
+  w07: [:host, :zz] map(dict.get-in-or(d, "?"))
+  w08: [:a, :z] map(lookup-or-in(counts) flip @ 0)
+  w09: { f(b, acc): lookup-or(:b, acc, b) }.(foldr(f, 0, bs))
+  w10: [:host, :port] filter(∉ spec-keys)
+  w11: { branch-ok?(b): (b lookup-or(:x, null)) = null }.(ts any(branch-ok?))
+  w12: { is-id?(f): head(f) = "#" }.(frags filter(complement(is-id?)))
+  w13: [1, 2] map({ nv: • }.(cfg alter-value(:port, nv))) map(lookup(:port))
+  w14: [5] map({ nv: • }.([10, 20] update-nth(0, -> nv)))
+  w15: [2, 3, 5] filter(dvsr % _ = 0)
+  w16: { op-column?(j): vec.nth(j, op-row) != space }.(range(0, 3) filter(op-column?))
+  w17: { near?(d, p, q): first(q) - first(p) <= d }.(pts take-while(near?(1, h)))
+  w18: [0, 2] map((vertices !! _) ; first)
+  w19: [0, 1, 2, 3] map(_ ∈ hit then(1, 0))
+  w20: { begins?(design, p): design str.starts-with?(p) }.(patterns filter(begins?(design)))
+  w21: { add(k, d, y): d dict.update-strict(y, + k, 0) }.([1, 2, 1] foldl(add(10), dict.empty)) dict.to-list
+  w22: { via(c): c * 2
+         better?(dist, c): via(c) < (dist dict.get-or(c, 100)) }.([1, 2] filter(better?(dict.of[[1, 1]])))
+  w23: [1, 5] map(_0 + max(_0, 3))
+  w24: [:quux, :a] map({ tag: • }) filter(lookup(:tag) ; (= :quux)) count
+  w25: foldl(_0 set.add(_1), ∅, [3, 1]) set.to-list
+  w26: [10, 20, 30] update-nth(1, _ * 100)
+  w27: { with-tags: flip(merge)({ tags: [:a] }) }.({ x: 1 } with-tags)
+  w28: lookups map(cfg _)
+  w29: { entering(beams, col): [col, beams dict.get-or(col, 0)] }.([1, 2] map(entering(beams)))
+  w30: [1, 4, 9] over-sliding-pairs(_1 - _0)
+  w31: ["a,b", "c"] map(str.split-on(","))
+  w32: [1, -1] map(_ > 0 then(:pos, :neg))
+  w33: [:host] map(lookup-in(cfg) ; str.to-upper)
+}

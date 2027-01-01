@@ -1,0 +1,50 @@
+diff --git a/src/core/cook/mod.rs b/src/core/cook/mod.rs
+index 603f03d5..1acd917b 100644
+--- a/src/core/cook/mod.rs
++++ b/src/core/cook/mod.rs
+@@ -231,25 +231,7 @@ impl<'smap> Cooker<'smap> {
+         self.pending_expr_anaphora = outer_pending;
+         self.in_expr_anaphor_scope = outer_scope;
+         let result = result?;
+-        // A bare `_` (or `_0`) directly in the body turns the whole body
+-        // into a second, hidden lambda: reject it.
+-        if let Expr::Lam(s, _, scope) = &*result.inner {
+-            if let Expr::Lam(_, _, inner) = &*scope.body.inner {
+-                if inner
+-                    .pattern
+-                    .iter()
+-                    .any(|p| p.starts_with("_e_a") || p.starts_with("_e_n"))
+-                {
+-                    return Err(CoreError::Lambda(
+-                        "an expression anaphor ('_') directly in a lambda body makes a \
+-                         second, hidden function\n  help: name another parameter instead \
+-                         (λx, y. …), or put the '_' inside an argument (λl. l map(_ + 1))"
+-                            .to_string(),
+-                        *s,
+-                    ));
+-                }
+-            }
+-        }
++        // REVISION: a bare `_` directly in the body is legal
+         Ok(result)
+     }
+ 
+diff --git a/src/syntax/rowan/parse.rs b/src/syntax/rowan/parse.rs
+index 51a4f579..ad12bee6 100644
+--- a/src/syntax/rowan/parse.rs
++++ b/src/syntax/rowan/parse.rs
+@@ -480,13 +480,7 @@ impl<'text> Parser<'text> {
+                 Some((UNQUOTED_IDENTIFIER, _))
+                 | Some((OPEN_SQUARE, _))
+                 | Some((OPEN_BRACE, _)) => {
+-                    let r = self.next_range();
+-                    self.errors.push(ParseError::InvalidLambda {
+-                        range: r,
+-                        message: "lambda parameters are separated by commas: \
+-                                  write λa, b. … (or λ(a, b). …)"
+-                            .to_string(),
+-                    });
++                    // REVISION: commas are optional, as in blocks
+                     // treat as if a comma were there
+                 }
+                 _ => {

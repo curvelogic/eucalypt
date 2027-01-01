@@ -1,0 +1,81 @@
+### p1: ns map(λx. x + 1)
+  [eu-lambda] [4,0,5]    
+      cooked: map(λ(x). +(x, 1))(ns)
+### p2: ns map(λ x. x + 1)
+  [eu-lambda] [4,0,5]    
+      cooked: map(λ(x). +(x, 1))(ns)
+### p3: ns map(λ(x). x + 1)
+  [eu-lambda] [4,0,5]    
+      cooked: map(λ(x). +(x, 1))(ns)
+### p4: zip-with(λa, b. a + b, ys, ns)
+  [eu-lambda] [4,1,7]    
+      cooked: zip-with(λ(a, b). +(a, b), ys, ns)
+### p5: zip-with(λ(a, b). a + b, ys, ns)
+  [eu-lambda] [4,1,7]    
+      cooked: zip-with(λ(a, b). +(a, b), ys, ns)
+### p6: zip-with(λa,b. a + b, ys, ns)
+  [eu-lambda] [4,1,7]    
+      cooked: zip-with(λ(a, b). +(a, b), ys, ns)
+### p7: foldl(λacc, x. acc + x, 0, ys)
+  [eu-lambda] 6    
+      cooked: foldl(λ(acc, x). +(acc, x), 0, ys)
+### p8: (λa, b, c. [c, b, a])(1, 2, 3)
+  [eu-lambda] [3,2,1]    
+      cooked: (λ(a, b, c). [c, b, a])(1, 2, 3)
+### p9: (λa, b. a - b)(10)(3)
+  [eu-lambda] 7    
+      cooked: (λ(a, b). -(a, b))(10)(3)
+### d1: [[1, 2], [3, 4]] map(λ[a, b]. a * b)
+  [eu-lambda] [2,12]    
+      cooked: map(λ(__p'0). let a = HEAD(__p'0); b = HEAD(TAIL(__p'0)) in *(a, b))([[1, 2], [3, 4]])
+### d2: ps map(λ{x y}. x + y)
+  [eu-lambda] [3,7]    
+      cooked: map(λ(__p'0). let x = __p'0.x; y = __p'0.y in +(x, y))(ps)
+### d3: ps map(λ{x, y}. x + y)
+  [eu-lambda] [3,7]    
+      cooked: map(λ(__p'0). let x = __p'0.x; y = __p'0.y in +(x, y))(ps)
+### d4: xs map(λ[h : t]. h)
+  [eu-lambda] [1,1,5]    
+      cooked: map(λ(__p'0). let h = HEAD(__p'0); t = TAIL(__p'0) in h)(xs)
+### d5: xs map(λ[a, b : t]. t)
+  [eu-lambda]   error: tail of empty list  │           ^^^^^^^^^^^^^^
+      cooked: map(λ(__p'0). let a = HEAD(__p'0); b = HEAD(TAIL(__p'0)); t = TAIL(TAIL(__p'0)) in t)(xs)
+### d6: foldl(λacc, [k, v]. acc + v, 0, [[:a, 1], [:b, 2]])
+  [eu-lambda] 3    
+      cooked: foldl(λ(acc, __p'0). let k = HEAD(__p'0); v = HEAD(TAIL(__p'0)) in +(acc, v), 0, [[:a, 1], [:b, 2]])
+### d7: foldl(λ(acc, [k, v]). acc + v, 0, [[:a, 1], [:b, 2]])
+  [eu-lambda] 3    
+      cooked: foldl(λ(acc, __p'0). let k = HEAD(__p'0); v = HEAD(TAIL(__p'0)) in +(acc, v), 0, [[:a, 1], [:b, 2]])
+### d8: [[:a, 1]] map(λ[k, _]. k)
+  [eu-lambda] ["a"]    
+      cooked: map(λ(__p'0). let k = HEAD(__p'0); _ = HEAD(TAIL(__p'0)) in k)([[:a, 1]])
+### d9: ps map(λ{x: px}. px * 10)
+  [eu-lambda] [10,30]    
+      cooked: map(λ(__p'0). let px = __p'0.x in *(px, 10))(ps)
+### d10: [[1, 2]] map(λ[a, b, c]. a)
+  [eu-lambda] [1]    
+      cooked: map(λ(__p'0). let a = HEAD(__p'0); b = HEAD(TAIL(__p'0)); c = HEAD(TAIL(TAIL(__p'0))) in a)([[1, 2]])
+### d11: [[1, 2, 3]] map(λ[a, b]. a)
+  [eu-lambda] [1]    
+      cooked: map(λ(__p'0). let a = HEAD(__p'0); b = HEAD(TAIL(__p'0)) in a)([[1, 2, 3]])
+### d12: [[1]] map(λ[h : t]. t)
+  [eu-lambda] [[]]    
+      cooked: map(λ(__p'0). let h = HEAD(__p'0); t = TAIL(__p'0) in t)([[1]])
+### d13: [[]] map(λ[h : t]. h)
+  [eu-lambda]   error: head of empty list  │             ^^^^^^^^^^^
+      cooked: map(λ(__p'0). let h = HEAD(__p'0); t = TAIL(__p'0) in h)([[]])
+### d14: [{x: 1}] map(λ{x y}. y)
+  [eu-lambda]   error: key 'y' not found in block  │                 ^^^^^^^^^
+      cooked: map(λ(__p'0). let x = __p'0.x; y = __p'0.y in y)([let x = 1 in { x: x }])
+### d15: ([[1, 2]] map(λ[a, b, c]. a)) count
+  [eu-lambda] 1    
+      cooked: count(map(λ(__p'0). let a = HEAD(__p'0); b = HEAD(TAIL(__p'0)); c = HEAD(TAIL(TAIL(__p'0))) in a)([[1, 2]]))
+### a1: (λa, b. a + b)(1)
+  [eu-lambda]   error[EU-EVAL-TYPE]: type mismatch: expected number, found null  
+      cooked: (λ(a, b). +(a, b))(1)
+### a2: (λa, b. a + b)(1, 2, 3)
+  [eu-lambda]   error: tried to call the number 3 as a function  │     ^^^^^^^^^^^^^^^^^^^^^^
+      cooked: (λ(a, b). +(a, b))(1, 2, 3)
+### a3: (λa. a)(1, 2)
+  [eu-lambda]   error: tried to call the number 1 as a function  │     ^^^^^^^^^^^^
+      cooked: (λ(a). a)(1, 2)

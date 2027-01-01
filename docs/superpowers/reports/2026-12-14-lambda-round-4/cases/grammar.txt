@@ -1,0 +1,46 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+ns: [3, -1, 4]
+ys: [1, 2, 3]
+xs: [[1, 2, 3, 4], [1], [5, 6, 7, 8, 9]]
+ps: [{x: 1, y: 2}, {x: 3, y: 4}]
+---
+# commas: before the dot they separate parameters; after it they end the body
+c1 | zip-with(λa, b. a + b, ys, ys)
+c2 | zip-with(λa, b. [a, b], ys, ys)
+c3 | zip-with(λ(a, b). a * b, ys, ys)
+c4 | [λx. x + 1, λx. x * 2] map(λf. f(10))
+c5 | foldl(λacc, x. acc ++ [x], [], ys)
+c6 | zip-with(λa, b. (a, b), ys, ys)
+# the dot
+t1 | ns map(λx.-x)
+t2 | ns map(λx. -x)
+t3 | [true, false] map(λp.!p)
+t4 | ps map(λp. p.x)
+t5 | ps map(λp.p.x)
+t6 | ns map(λx..5)
+t7 | ns map(λx. 0.5 * x)
+t8 | ns map(λx.0.5 * x)
+t9 | ps map(λp. p.(x + y))
+t10 | [ys] map(λl. l.[0, 1])
+t11 | ps map(λp. p .x)
+t13 | ps map(λ{x}. x)
+t14 | ns map(λx.x)
+# nesting and positions
+n1 | [1, 2] mapcat(λx. ys map(λy. [x, y]))
+n2 | (λx. λy. x - y)(10)(3)
+n3 | (λx. λy. x - y)(10, 3)
+n4 | { f: λx. x + 1  g: f(2) }.g
+n5 | { f: λx. x + 1, g: f(2) }.g
+n6 | [λx. x, λx. x * 2] map(λf. f(3))
+n7 | ns λl. l count
+n8 | ns map(inc) λl. l count inc
+n9 | ns map(inc) (λl. l count) inc
+n10 | ((λx. x + 1) ∘ (λx. x * 2))(5)
+n11 | ((λx. x + 1) ; (λx. x * 2))(5)
+n12 | ns map(λx. x) map(+ 1)
+n13 | { k: 3 }.(ns map(λx. x + k))
+n14 | ns map(λx. x > 0 then(:pos, :neg))
+n15 | ns map(λx. x) count
+t10b | ps map(λp. p.[x, y])
+t15 | ns map(λx. ∸x)

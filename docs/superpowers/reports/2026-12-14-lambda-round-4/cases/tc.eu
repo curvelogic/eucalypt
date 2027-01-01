@@ -1,0 +1,23 @@
+# type checker and metadata on lambda-valued declarations
+
+` { doc: "Add one." type: "number -> number" }
+inc1: λx. x + 1
+
+` { type: "number -> string" }
+inc2: λx. x + 1
+
+` { type: "number -> string" }
+inc3(x): x + 1
+
+` "Swap a pair."
+swap: λ[a, b]. [b, a]
+
+up1: [1, 2] map(λx. x str.to-upper)
+up2: [1, 2] map(_ str.to-upper)
+up3: [1, 2] map(str.to-upper)
+
+k: inc1("a")
+k2: inc3("a")
+
+` :target
+t: [1, 2] map(λx. x * 10)

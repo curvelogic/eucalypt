@@ -1,0 +1,24 @@
+### r1: { λ: 1 }.λ
+  [eu-lambda]   error: 'λ' is the lambda marker and cannot start a name: quote the name instead ('λ': … or 'λx': …)  
+  [eu-master] 1    
+### r2: { 'λ': 1 }.'λ'
+  [eu-lambda] 1    
+  [eu-master] 1    
+### r3: { fooλ: 1 }.fooλ
+  [eu-lambda] 1    
+  [eu-master] 1    
+### r4: { x: :λ }.x
+  [eu-lambda] "\u03bb"    
+  [eu-master] "\u03bb"    
+### r5: { x: :'λ' }.x
+  [eu-lambda] "\u03bb"    
+  [eu-master] "\u03bb"    
+### r6: { λx: 2 }.λx
+  [eu-lambda]   error: 'λ' is the lambda marker and cannot start a name: quote the name instead ('λ': … or 'λx': …)  
+  [eu-master] 2    
+### r7: "λ is fine in strings"
+  [eu-lambda] "\u03bb is fine in strings"    
+  [eu-master] "\u03bb is fine in strings"    
+### r8: { 'λ': 1 } keys
+  [eu-lambda] ["\u03bb"]    
+  [eu-master] ["\u03bb"]    

@@ -1,0 +1,35 @@
+{ import: "data.eu" }
+r: {
+  w01: pats filter(\p -> line str.matches?(p))
+  w02: defs filter(\[k, _] -> k = key)
+  w04: { cross(f, xs, ys): xs mapcat(\x -> ys map(\y -> f(x, y))) }.(cross(+, [1, 2], [10, 20]))
+  w05: [:host, :port] map(\k -> [k, lookup(k, cfg)]) block
+  w06: { tongue(ks, v): foldr(\k e -> [[k, e]] block, v, ks) }.(tongue([:a, :b], 1))
+  w07: [:host, :zz] map(\k -> d dict.get-or(k, "?"))
+  w08: [:a, :z] map(\k -> counts lookup-or(k, 0))
+  w09: foldr(\b acc -> lookup-or(:b, acc, b), 0, bs)
+  w10: [:host, :port] filter(\k -> (k ∈ spec-keys) not)
+  w11: ts any(\b -> lookup-or(:x, null, b) = null)
+  w12: frags filter(\f -> head(f) != "#")
+  w13: [1, 2] map(\nv -> cfg alter-value(:port, nv)) map(lookup(:port))
+  w14: [5] map(\nv -> [10, 20] update-nth(0, -> nv))
+  w15: [2, 3, 5] filter(\x -> dvsr % x = 0)
+  w16: range(0, 3) filter(\j -> vec.nth(j, op-row) != space)
+  w17: pts take-while(\q -> first(q) - first(h) <= 1)
+  w18: [0, 2] map(\i -> vertices !! i first)
+  w19: [0, 1, 2, 3] map(\x -> x ∈ hit then(1, 0))
+  w20: patterns filter(\p -> design str.starts-with?(p))
+  w21: ([1, 2, 1] foldl(\d y -> d dict.update-strict(y, + 10, 0), dict.empty)) dict.to-list
+  w22: { via(c): c * 2 dist: dict.of[[1, 1]] }.([1, 2] filter(\c -> via(c) < (dist dict.get-or(c, 100))))
+  w23: [1, 5] map(\x -> x + max(x, 3))
+  w24: [:quux, :a] map({ tag: • }) filter(\b -> lookup(:tag, b) = :quux) count
+  w25: foldl(\s x -> s set.add(x), ∅, [3, 1]) set.to-list
+  w26: [10, 20, 30] update-nth(1, \x -> x * 100)
+  w27: { with-tags: \b -> merge(b, { tags: [:a] }) }.({ x: 1 } with-tags)
+  w28: lookups map(\f -> f(cfg))
+  w29: [1, 2] map(\c -> [c, beams dict.get-or(c, 0)])
+  w30: [1, 4, 9] over-sliding-pairs(\a b -> b - a)
+  w31: ["a,b", "c"] map(\s -> str.split(s, ","))
+  w32: [1, -1] map(\x -> if(x > 0, :pos, :neg))
+  w33: [:host] map(\k -> lookup(k, cfg) str.to-upper)
+}

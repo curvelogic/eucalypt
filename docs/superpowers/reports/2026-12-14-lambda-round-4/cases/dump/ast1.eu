@@ -1,0 +1,1 @@
+r: zip-with(λa, [b, c]. a + b, xs, ys)

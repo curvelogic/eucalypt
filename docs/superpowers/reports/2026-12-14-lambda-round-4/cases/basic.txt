@@ -1,0 +1,37 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+ns: [3, -1, 4]
+ys: [1, 2, 3]
+xs: [[1, 2, 3, 4], [1], [5, 6, 7, 8, 9]]
+ps: [{x: 1, y: 2}, {x: 3, y: 4}]
+---
+# parameters: names, commas, optional parentheses
+p1 | ns map(λx. x + 1)
+p2 | ns map(λ x. x + 1)
+p3 | ns map(λ(x). x + 1)
+p4 | zip-with(λa, b. a + b, ys, ns)
+p5 | zip-with(λ(a, b). a + b, ys, ns)
+p6 | zip-with(λa,b. a + b, ys, ns)
+p7 | foldl(λacc, x. acc + x, 0, ys)
+p8 | (λa, b, c. [c, b, a])(1, 2, 3)
+p9 | (λa, b. a - b)(10)(3)
+# destructuring
+d1 | [[1, 2], [3, 4]] map(λ[a, b]. a * b)
+d2 | ps map(λ{x y}. x + y)
+d3 | ps map(λ{x, y}. x + y)
+d4 | xs map(λ[h : t]. h)
+d5 | xs map(λ[a, b : t]. t)
+d6 | foldl(λacc, [k, v]. acc + v, 0, [[:a, 1], [:b, 2]])
+d7 | foldl(λ(acc, [k, v]). acc + v, 0, [[:a, 1], [:b, 2]])
+d8 | [[:a, 1]] map(λ[k, _]. k)
+d9 | ps map(λ{x: px}. px * 10)
+d10 | [[1, 2]] map(λ[a, b, c]. a)
+d11 | [[1, 2, 3]] map(λ[a, b]. a)
+d12 | [[1]] map(λ[h : t]. t)
+d13 | [[]] map(λ[h : t]. h)
+d14 | [{x: 1}] map(λ{x y}. y)
+d15 | ([[1, 2]] map(λ[a, b, c]. a)) count
+# arity: as for a named function
+a1 | (λa, b. a + b)(1)
+a2 | (λa, b. a + b)(1, 2, 3)
+a3 | (λa. a)(1, 2)

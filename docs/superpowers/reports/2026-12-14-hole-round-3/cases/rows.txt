@@ -1,0 +1,24 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+ns: [3, -1, 4]
+row: [␣0, lookup(␣0, cfg)]
+⟨ xs ⟩: xs
+---
+# row-building under option D: map's whole argument is a list literal
+r1 | ks map([␣0, lookup(␣0, cfg)])
+# spellings that keep the list literal from being the whole argument
+r2 | ks map(([␣0, lookup(␣0, cfg)]))
+r3 | ks map([␣0, lookup(␣0, cfg)] identity)
+r4 | ks map(identity[␣0, lookup(␣0, cfg)])
+r5 | ks map(⟨ ␣0 lookup(␣0, cfg) ⟩)
+r6 | ks map(⟨ ␣0 (lookup(␣0, cfg)) ⟩)
+r7 | ks map(row)
+r8 | ks map(juxt(identity, lookup-in(cfg)))
+r9 | ks map(␣0 juxt(identity, lookup-in(cfg)))
+r10 | ks map(pair(␣0, lookup(␣0, cfg)))
+r11 | ks map([␣0, cfg lookup(␣0)])
+r12 | ns map([␣])
+r13 | ns map(identity[␣])
+r14 | ns map([␣] identity)
+r15 | ks map(cons(␣0, [lookup(␣0, cfg)]))
+r16 | ks map(␣0 cons([cfg lookup(␣0)]))

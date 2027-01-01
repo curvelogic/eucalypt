@@ -1,0 +1,51 @@
+### t1: ns map(max(␣, 0))
+  [eu-spike] [3,0,4]    
+      cooked: map(λ(_h1). max(_h1, 0))(ns)
+### t2: zip-with((␣0 + ␣1) / 2, ys, ns)
+  [eu-spike] [2,0,3]    
+      cooked: zip-with(λ(_h1, _h2). /(+(_h1, _h2), 2), ys, ns)
+### t3: [ys] map(␣ ++ filter(␣ > 1, ys))
+  [eu-spike] [[1,2,3,2,3]]    
+      cooked: map(λ(_h1). ++(_h1, filter(λ(_h2). >(_h2, 1), ys)))([ys])
+### t3x: [ys] map(␣0 ++ filter(> 1, ␣0))
+  [eu-spike] [[1,2,3,2,3]]    
+      cooked: map(λ(_h1). ++(_h1, filter(λ(_e_il[9800]). >(_e_il[9800], 1), _h1)))([ys])
+### t3b: [ys] map(␣ map(␣ + 1))
+  [eu-spike] [[2,3,4]]    
+      cooked: map(λ(_h1). map(λ(_h2). +(_h2, 1))(_h1))([ys])
+### t3bx: [ys] map(␣ map(_ + 1))
+  [eu-spike] [[2,3,4]]    
+      cooked: map(λ(_h1). map(λ(_e_a[9799]). +(_e_a[9799], 1))(_h1))([ys])
+### t3c: [ys] map(count(␣) + count(filter(_ > 1, ys)))
+  [eu-spike] [5]    
+      cooked: map(λ(_h1). +(count(_h1), count(filter(λ(_e_a[9803]). >(_e_a[9803], 1), ys))))([ys])
+### t4b: xs filter(count(␣) >= 4)
+  [eu-spike]   error: tail requires a list, found null  │              ^^^^^^^^
+      cooked: filter(λ(_h1). >=(count(_h1), 4))(xs)
+### t4: xs filter(␣0✓ && count(␣0) >= 4)
+  [eu-spike] [[1,2,3,4],[5,6,7,8,9]]    
+      cooked: filter(λ(_h1). &&(✓(_h1), >=(count(_h1), 4)))(xs)
+### t5: ns map(␣0 + ␣)
+  [eu-spike]   error: mixed anaphora: cannot use '_', '_0'/'_N', and section expressions in the same expression  
+### t6: [cfg] map(␣.host)
+  [eu-spike] ["h"]    
+      cooked: map(λ(_h1). _h1.host)([cfg])
+### t6c: [[1, 2], [3]] map(␣ head = 1)
+  [eu-spike]   error: tried to call a false as a function  = note: '␣ head = 1' was read as '␣ (head = 1)'; parenthesise the pipeline: '(␣ head) = 1' | = note: the value called here is the result of '='
+      cooked: map(λ(_h1). =(head, 1)(_h1))([[1, 2], [3]])
+### t7: ns map({ x: ␣ })
+  [eu-spike]   error: a hole must be part of a larger expression  
+### t7b: ns map(␣ + { a: ␣ }.a)
+  [eu-spike]   error: a hole must be part of a larger expression  
+### t8: ns map([␣, ␣ * 2])
+  [eu-spike]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │       ^^^^^^^^^^^^^^^
+      cooked: λ(_h1, _h2). map([_h1, *(_h2, 2)])(ns)
+### t9: ks map(str.to-upper(lookup(␣, cfg)))
+  [eu-spike]   warning: type mismatch calling 'map' | error: type mismatch: received a function where string was expected  │           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected a → b, found string | │           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      cooked: map(str.to-upper(λ(_h1). lookup(_h1, cfg)))(ks)
+### t9x: ks map(lookup(␣, cfg) str.to-upper)
+  [eu-spike]   error[EU-EVAL-TYPE]: type mismatch: expected string, found number  
+      cooked: map(λ(_h1). str.to-upper(lookup(_h1, cfg)))(ks)
+### t10: ns map(␣ * ␣)
+  [eu-spike]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │       ^^^^^^^^^^
+      cooked: map(λ(_h1, _h2). *(_h1, _h2))(ns)

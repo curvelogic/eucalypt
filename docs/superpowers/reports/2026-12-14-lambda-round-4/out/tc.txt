@@ -1,0 +1,56 @@
+warning: argument type does not match function parameter
+   ┌─ tc.eu:17:6
+   │
+17 │ up3: [1, 2] map(str.to-upper)
+   │      ^^^^^^ expected [string], found [number]
+
+warning: type mismatch calling 'inc1'
+   ┌─ tc.eu:19:9
+   │
+19 │ k: inc1("a")
+   │         ^^^ expected number, found "a"
+
+warning: type mismatch calling 'inc3'
+   ┌─ tc.eu:20:10
+   │
+20 │ k2: inc3("a")
+   │          ^^^ expected number, found "a"
+
+exit 0
+[
+  2,
+  1
+]
+Available targets
+
+ - t [path: t]  
+
+From inputs
+
+  - __args=core@«args»
+  - __io=core@«io»
+  - __build=yaml@[build-meta]
+  - eu@[prelude]
+  - eu@tc.eu
+warning: argument type does not match function parameter
+   ┌─ tc.eu:17:6
+   │
+17 │ up3: [1, 2] map(str.to-upper)
+   │      ^^^^^^ expected [string], found [number]
+
+warning: type mismatch calling 'inc1'
+   ┌─ tc.eu:19:9
+   │
+19 │ k: inc1("a")
+   │         ^^^ expected number, found "a"
+
+warning: type mismatch calling 'inc3'
+   ┌─ tc.eu:20:10
+   │
+20 │ k2: inc3("a")
+   │          ^^^ expected number, found "a"
+
+[
+  10,
+  20
+]

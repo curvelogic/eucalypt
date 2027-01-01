@@ -1,0 +1,19 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+ns: [3, -1, 4]
+ys: [1, 2, 3]
+xs: [[1, 2, 3, 4], [1], [5, 6, 7, 8, 9]]
+ps: [{x: 1, y: 2}, {x: 3, y: 4}]
+---
+e1 | ns map(λx x + 1)
+e2 | ns map(λ. 1)
+e3 | ns map(λx. )
+e4 | ns map(λx y. x)
+e5 | ns map(λ(x + 1). x)
+e6 | ns map(λ3. x)
+e7 | ns map(λx, x. x)
+e8 | ns map(x -> x + 1)
+e9 | ns map(λx)
+e10 | ns map(λ"x". 1)
+e11 | ns map(λf(x). x)
+e12 | ns map(λx. y)

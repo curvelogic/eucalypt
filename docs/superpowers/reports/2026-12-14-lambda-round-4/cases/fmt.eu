@@ -1,0 +1,5 @@
+a: ns map(λ x .x+1)
+b: zip-with(λa,b.  a + b, xs, ys)
+c: zip-with(λ( a , b ). a, xs, ys)
+d: xs map(λ[h : t].h)
+e: { f: λx. x  g: 1 }

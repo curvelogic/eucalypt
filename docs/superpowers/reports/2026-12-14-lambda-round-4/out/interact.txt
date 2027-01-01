@@ -1,0 +1,74 @@
+### u1: [ys] map(λl. l map(_ * 10))
+  [eu-lambda] [[10,20,30]]    
+      cooked: map(λ(l). map(λ(_e_a[9802]). *(_e_a[9802], 10))(l))([ys])
+### u2: ys map(_ + (λy. y * 10)(1))
+  [eu-lambda] [11,12,13]    
+      cooked: map(λ(_e_a[9798]). +(_e_a[9798], (λ(y). *(y, 10))(1)))(ys)
+### u3: ns map(λx. x + _)
+  [eu-lambda]   error: an expression anaphor ('_') directly in a lambda body makes a second, hidden function  │           ^^^^^^^^^
+### u4: ns map(λx. _ + x) map(λf. f(1))
+  [eu-lambda]   error: an expression anaphor ('_') directly in a lambda body makes a second, hidden function  │           ^^^^^^^^^
+### u5: ns map(λx. _0 + x) map(λf. f(1))
+  [eu-lambda]   error: an expression anaphor ('_') directly in a lambda body makes a second, hidden function  │           ^^^^^^^^^^
+### u6: [ys] map(λl. l map(_0 * _0))
+  [eu-lambda] [[1,4,9]]    
+      cooked: map(λ(l). map(λ(_e_n0). *(_e_n0, _e_n0))(l))([ys])
+### u7: ns map(λx. (_ + x)) map(λf. f(1))
+  [eu-lambda]   error: an expression anaphor ('_') directly in a lambda body makes a second, hidden function  │           ^^^^^^^^^^^
+### u8: ns map(λx. x) map(_ * 2)
+  [eu-lambda] [6,-2,8]    
+      cooked: map(λ(_e_a[9802]). *(_e_a[9802], 2))(map(λ(x). x)(ns))
+### s1: ns map(λx. + x) map(λf. f(1))
+  [eu-lambda] [4,0,5]    
+      cooked: map(λ(f). f(1))(map(λ(x). λ(_e_il[9799]). +(_e_il[9799], x))(ns))
+### s2: ns map(λx. (+ x)) map(λf. f(1))
+  [eu-lambda] [4,0,5]    
+      cooked: map(λ(f). f(1))(map(λ(x). λ(_e_il[9799]). +(_e_il[9799], x))(ns))
+### s3: ns map(λx. x) map(+ 1)
+  [eu-lambda] [4,0,5]    
+      cooked: map(λ(_e_il[9802]). +(_e_il[9802], 1))(map(λ(x). x)(ns))
+### s4: [ys] map(λl. l map(+ 1))
+  [eu-lambda] [[2,3,4]]    
+      cooked: map(λ(l). map(λ(_e_il[9802]). +(_e_il[9802], 1))(l))([ys])
+### b1: ns map(λn. { v: n }.(v * 2))
+  [eu-lambda] [6,-2,8]    
+      cooked: map(λ(n). let v = n in *(v, 2))(ns)
+### b2: ns map(λn. { a: • b: n }) map(λf. f(0))
+  [eu-lambda] [{"a":0,"b":3},{"a":0,"b":-1},{"a":0,"b":4}]    
+      cooked: map(λ(f). f(0))(map(λ(n). λ(_b_a[9799]). let a = _b_a[9799]; b = n in { a: a, b: b })(ns))
+### b3: ns map(λx. { x: x })
+  [eu-lambda]   error: binding 'x' refers to itself — this will always diverge  
+      cooked: map(λ(x). let x = x in { x: x })(ns)
+### b4: ns map(λn. { m: n })
+  [eu-lambda] [{"m":3},{"m":-1},{"m":4}]    
+      cooked: map(λ(n). let m = n in { m: m })(ns)
+### b5: ns map({ v: • }.(v * 2))
+  [eu-lambda] [6,-2,8]    
+      cooked: map(λ(v). *(v, 2))(ns)
+### q1: ns map(λn. "n={n}")
+  [eu-lambda] ["n=3","n=-1","n=4"]    
+      cooked: map(λ(n). JOIN(["n=", STR(n)], ""))(ns)
+### q2: ns map(λn. "{}" ++ "{n}")
+  [eu-lambda]   error: head requires a list, found <function>  
+      cooked: map(λ(n). ++(λ(_a[9799]). JOIN([STR(_a[9799])], ""), JOIN([STR(n)], "")))(ns)
+### q3: ["a", "b"] map(λs. s str.to-upper ++ "!")
+  [eu-lambda]   error: tried to call a list as a function  = note: 's str.to-upper ++ "!"' was read as 's (str.to-upper ++ "!")'; parenthesise the pipeline: '(s str.to-upper) ++ "!"' | = note: the value called here is the result of '++'
+      cooked: map(λ(s). ++(str.to-upper, "!")(s))(["a", "b"])
+### q4: ns map(λn. ns map("{}:{n}"))
+  [eu-lambda] [["3:3","-1:3","4:3"],["3:-1","-1:-1","4:-1"],["3:4","-1:4","4:4"]]    
+      cooked: map(λ(n). map(λ(_a[9801]). JOIN([STR(_a[9801]), ":", STR(n)], ""))(ns))(ns)
+### q5: ns map(λn. "{}") map(λf. f(1))
+  [eu-lambda] ["1","1","1"]    
+      cooked: map(λ(f). f(1))(map(λ(n). λ(_a[9799]). JOIN([STR(_a[9799])], ""))(ns))
+### k1: xs map(λl. l head = 1)
+  [eu-lambda]   error: tried to call a false as a function  = note: 'l head = 1' was read as 'l (head = 1)'; parenthesise the pipeline: '(l head) = 1' | = note: the value called here is the result of '='
+      cooked: map(λ(l). =(head, 1)(l))(xs)
+### k2: xs map(λl. (l head) = 1)
+  [eu-lambda] [true,true,false]    
+      cooked: map(λ(l). =(head(l), 1))(xs)
+### k3: xs map(λl. l count + 1)
+  [eu-lambda]   error[EU-EVAL-TYPE]: type mismatch: expected number, found a function  = note: 'l count + 1' was read as 'l (count + 1)'; parenthesise the pipeline: '(l count) + 1'
+      cooked: map(λ(l). +(count, 1)(l))(xs)
+### k4: ns map(λx. x abs + 1)
+  [eu-lambda]   error[EU-EVAL-TYPE]: type mismatch: expected number, found a function  = note: 'x abs + 1' was read as 'x (abs + 1)'; parenthesise the pipeline: '(x abs) + 1'
+      cooked: map(λ(x). +(abs, 1)(x))(ns)

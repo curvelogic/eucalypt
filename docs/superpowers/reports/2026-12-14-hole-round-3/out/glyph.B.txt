@@ -1,0 +1,27 @@
+### g1: ks map(lookup(‗, cfg))
+  [eu-spike] ["h",80]    
+      cooked: map(λ(_h1). lookup(_h1, cfg))(ks)
+### g2: ks map(lookup(__, cfg))
+  [eu-spike] ["h",80]    
+      cooked: map(λ(_h1). lookup(_h1, cfg))(ks)
+### g3: [1, 5] map(‗0 + max(‗0, 3))
+  [eu-spike] [4,10]    
+      cooked: map(λ(_h1). +(_h1, max(_h1, 3)))([1, 5])
+### g4: [1, 5] map(__0 + max(__0, 3))
+  [eu-spike] [4,10]    
+      cooked: map(λ(_h1). +(_h1, max(_h1, 3)))([1, 5])
+### g5: ns map(__ * 10 + 1)
+  [eu-spike] [31,-9,41]    
+      cooked: map(λ(_h1). +(*(_h1, 10), 1))(ns)
+### g6: ks map(lookup(?, cfg))
+  [eu-spike]   error: unresolved variable '?'  
+      cooked: map(lookup(?, cfg))(ks)
+### g7: ks map(lookup(␣, cfg))
+  [eu-spike] ["h",80]    
+      cooked: map(λ(_h1). lookup(_h1, cfg))(ks)
+### g8: [1, 5] map(␣0 + max(␣0, 3))
+  [eu-spike] [4,10]    
+      cooked: map(λ(_h1). +(_h1, max(_h1, 3)))([1, 5])
+### g9: xs filter(count(␣) >= 4)
+  [eu-spike] [[1,2,3,4],[5,6,7,8,9]]    
+      cooked: filter(λ(_h1). >=(count(_h1), 4))(xs)

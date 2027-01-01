@@ -1,0 +1,80 @@
+### i1: ks map(\c -> lookup(␣, cfg))
+  [eu-both]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │                 ^^^^^^^^^^^^^^
+      cooked: map(λ(c). λ(_h1). lookup(_h1, cfg))(ks)
+### i2: ks map(\k -> ␣)
+  [eu-both]   error: a hole must be part of a larger expression  
+### i3: [ys] map(␣ map(\y -> y * 10))
+  [eu-both] [[10,20,30]]    
+      cooked: map(λ(_h1). map(λ(y). *(y, 10))(_h1))([ys])
+### i4: ns map(\x -> max(x, ␣))
+  [eu-both]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │                 ^^^^^^^^^
+      cooked: map(λ(x). λ(_h1). max(x, _h1))(ns)
+### i5: ns map(\x -> max(x, ␣)) map(\f -> f(0))
+  [eu-both] [3,0,4]    
+      cooked: map(λ(f). f(0))(map(λ(x). λ(_h1). max(x, _h1))(ns))
+### i6: ns map(\x -> x + _) map(\f -> f(1))
+  [eu-both] [4,0,5]    
+      cooked: map(λ(f). f(1))(map(λ(x). λ(_e_a[9778]). +(x, _e_a[9778]))(ns))
+### i7: ys map(_ + (\y -> y * 10)(1))
+  [eu-both] [11,12,13]    
+      cooked: map(λ(_e_a[9775]). +(_e_a[9775], (λ(y). *(y, 10))(1)))(ys)
+### i8: [ys] map(\l -> l map(_ * 10))
+  [eu-both] [[10,20,30]]    
+      cooked: map(λ(l). map(λ(_e_a[9779]). *(_e_a[9779], 10))(l))([ys])
+### i9: ns map(\x -> (+ x)) map(\f -> f(1))
+  [eu-both] [4,0,5]    
+      cooked: map(λ(f). f(1))(map(λ(x). λ(_e_il[9776]). +(_e_il[9776], x))(ns))
+### i10: ns map(\x -> x) map(+ 1)
+  [eu-both] [4,0,5]    
+      cooked: map(λ(_e_il[9780]). +(_e_il[9780], 1))(map(λ(x). x)(ns))
+### i11: ns map(\x -> + x)
+  [eu-both]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  
+      cooked: map(λ(x). λ(_e_il[9776]). +(_e_il[9776], x))(ns)
+### i12: ns map(\n -> { v: n }.(v * 2))
+  [eu-both] [6,-2,8]    
+      cooked: map(λ(n). let v = n in *(v, 2))(ns)
+### i13: { f: \x -> x + 1  g: f(2) }.g
+  [eu-both] 3    
+      cooked: let f = λ(x). +(x, 1); g = f(2) in { f: f, g: g }.g
+### i14: ns map(\n -> { a: • b: n }) map(\f -> f(0))
+  [eu-both] [{"a":0,"b":3},{"a":0,"b":-1},{"a":0,"b":4}]    
+      cooked: map(λ(f). f(0))(map(λ(n). λ(_b_a[9776]). let a = _b_a[9776]; b = n in { a: a, b: b })(ns))
+### i15: ns \l -> l count
+  [eu-both] 3    
+      cooked: (λ(l). count(l))(ns)
+### i16: ns map(inc) (\l -> l count) inc
+  [eu-both] 4    
+      cooked: inc((λ(l). count(l))(map(inc)(ns)))
+### i17: ns map(inc) \l -> l count inc
+  [eu-both] 4    
+      cooked: (λ(l). inc(count(l)))(map(inc)(ns))
+### i18: (\x -> x + 1) ∘ (\x -> x * 2) apply(5)
+  [eu-both]   error: tail requires a list, found <function>  
+      cooked: apply(5)(∘(λ(x). +(x, 1), λ(x). *(x, 2)))
+### i19: ((\x -> x + 1) ∘ (\x -> x * 2))(5)
+  [eu-both] 11    
+      cooked: ∘(λ(x). +(x, 1), λ(x). *(x, 2))(5)
+### i20: [\x -> x + 1, \x -> x * 2] map(\f -> f(10))
+  [eu-both] [11,20]    
+      cooked: map(λ(f). f(10))([λ(x). +(x, 1), λ(x). *(x, 2)])
+### i21: ns map(\x -> cond[x > 0 => :pos, :neg])
+  [eu-both] ["pos","neg","pos"]    
+      cooked: map(λ(x). cond([=>(>(x, 0), :pos), :neg]))(ns)
+### i22: ns map(\x -> -> x) map(\f -> f(:ignored))
+  [eu-both] [3,-1,4]    
+      cooked: map(λ(f). f(:ignored))(map(λ(x). ->(x))(ns))
+### i23: ns map(\n -> "<{n}>")
+  [eu-both] ["<3>","<-1>","<4>"]    
+      cooked: map(λ(n). JOIN(["<", STR(n), ">"], ""))(ns)
+### i24: (\x -> \y -> x - y)(10)(3)
+  [eu-both] 7    
+      cooked: (λ(x). λ(y). -(x, y))(10)(3)
+### i25: ns map(x ↦ x + 1)
+  [eu-both] [4,0,5]    
+      cooked: map(λ(x). +(x, 1))(ns)
+### i26: zip-with(\a b -> [a, b], ys, ns)
+  [eu-both] [[1,3],[2,-1],[3,4]]    
+      cooked: zip-with(λ(a, b). [a, b], ys, ns)
+### i27: ns map(\x -> x ␣)
+  [eu-both]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  
+      cooked: map(λ(x). λ(_h1). _h1(x))(ns)

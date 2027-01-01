@@ -1,0 +1,16 @@
+### m-d5: xs map(g5)
+  [eu-master]   error: tail of empty list  │ ^^^^^^^^^^^^^^^^^
+### m-d10: [[1, 2]] map(g3)
+  [eu-master] [1]    
+### m-d11: [[1, 2, 3]] map(g2)
+  [eu-master] [1]    
+### m-d13: [[]] map(gh)
+  [eu-master]   error: head of empty list  │ ^^^^^^^^^^^^^^
+### m-d14: [{x: 1}] map(gb)
+  [eu-master]   error: key 'y' not found in block  │ ^^^^^^^^^^^^
+### m-a1: f2(1)
+  [eu-master]   error[EU-EVAL-TYPE]: type mismatch: expected number, found null  
+### m-a2: f2(1, 2, 3)
+  [eu-master]   error: tried to call the number 3 as a function  │    ^^^^^^^^^^^
+### m-a3: f1(1, 2)
+  [eu-master]   error: tried to call the number 1 as a function  │    ^^^^^^^^
