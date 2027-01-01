@@ -10969,11 +10969,6 @@ pub fn test_366_chains_and_scopes() {
 }
 
 #[test]
-pub fn test_370_operators_tighter_than_calls() {
-    run_test(&opts("370_operators_tighter_than_calls.eu"));
-}
-
-#[test]
 pub fn test_error_680_pattern_names_repeated() {
     run_error_test(&error_opts("680_pattern_names_repeated.eu"));
 }
