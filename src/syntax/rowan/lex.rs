@@ -76,6 +76,11 @@ pub fn is_normal_start(c: char) -> bool {
     }
 }
 
+/// Is `name` one that 0.18 reserves for lambdas, unless it is quoted?
+pub fn is_reserved_for_lambda(name: &str) -> bool {
+    name.starts_with('λ')
+}
+
 /// is c a character which can continue a normal identifier?
 pub fn is_normal_continuation(c: char) -> bool {
     match c {

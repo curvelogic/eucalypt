@@ -1769,7 +1769,9 @@ fn names_with_lambda(syntax: &SyntaxNode) -> Vec<ReservedName> {
         .descendants_with_tokens()
         .filter_map(|element| element.into_token())
     {
-        if token.kind() != SyntaxKind::UNQUOTED_IDENTIFIER || !token.text().starts_with('λ') {
+        if token.kind() != SyntaxKind::UNQUOTED_IDENTIFIER
+            || !lex::is_reserved_for_lambda(token.text())
+        {
             continue;
         }
         let takes_arguments = token.next_token().is_some_and(|next| {

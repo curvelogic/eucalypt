@@ -8,7 +8,7 @@ use crate::core::anaphora::{PrefixAnaphorIncantation, BLOCK_ANAPHORA, EXPR_ANAPH
 use crate::core::binding::Var;
 use crate::core::expr::*;
 use crate::core::typecheck::parse::parse_scheme;
-use crate::export::eu::{is_plain_name, number_literal, string_literal};
+use crate::export::eu::{declared_name, is_plain_name, number_literal, string_literal};
 use crate::syntax::export::embed::Embed;
 use crate::syntax::export::pretty;
 use crate::syntax::rowan::{ast as rowan_ast, parse_expr};
@@ -284,15 +284,6 @@ impl CoreWriter {
     }
 }
 
-/// `name` as it is written where it is declared, quoted if need be.
-fn declared_name(name: &str) -> String {
-    if is_plain_name(name) {
-        name.to_string()
-    } else {
-        format!("'{name}'")
-    }
-}
-
 /// A string literal, and not a string pattern, that is read as `s`.
 fn literal_string(s: &str) -> String {
     string_literal(s, false)
@@ -406,10 +397,11 @@ pub mod tests {
         let expr = acore::block(vec![
             ("x".to_string(), acore::num(1)),
             ("y".to_string(), acore::num(2)),
+            ("λ".to_string(), acore::num(3)),
         ]);
         assert_eq!(
             embedded((*expr.inner).clone()),
-            "[:c-block, { x: [:c-lit, 1], y: [:c-lit, 2] }]"
+            "[:c-block, { x: [:c-lit, 1], y: [:c-lit, 2], 'λ': [:c-lit, 3] }]"
         );
     }
 
