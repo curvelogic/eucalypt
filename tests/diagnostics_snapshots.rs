@@ -126,28 +126,9 @@ fn capture_all() -> &'static [Snapshot] {
     })
 }
 
-/// Windows is out of scope for this gate.
-///
-/// The goldens embed repo-relative fixture paths and verbatim source excerpts,
-/// and neither Windows path rendering nor a CRLF checkout of the corpus has
-/// been verified against them. Rather than let an unverified platform decide
-/// whether master is red, the gate announces itself as skipped there and runs
-/// on Linux and macOS, which is where diagnostics rendering is exercised.
-/// Tracked by eu-1tkk.7.22.
-fn skip_on_windows(what: &str) -> bool {
-    if cfg!(windows) {
-        eprintln!("SKIPPED on Windows: {what} (see eu-1tkk.7.22)");
-        return true;
-    }
-    false
-}
-
 /// Compare one mode's half of every golden against a fresh capture, or rewrite
 /// the goldens when blessing.
 fn check_mode(mode: Mode) {
-    if skip_on_windows("diagnostic snapshot gate") {
-        return;
-    }
     let dir = snapshot_dir();
     let snapshots = capture_all();
 
@@ -325,7 +306,7 @@ fn blob_prelude_snapshots_match() {
 #[cfg(prelude_blob_ok)]
 #[test]
 fn divergence_inventory_is_current() {
-    if blessing() || skip_on_windows("blob/source divergence inventory") {
+    if blessing() {
         return;
     }
     let snapshots = capture_all();
