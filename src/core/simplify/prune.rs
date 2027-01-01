@@ -1251,5 +1251,27 @@ pub mod tests {
             prune(program(num(2), num(3), var(free("holder")))),
             program(num(2), gone(), var(free("holder")))
         );
+
+        // Here what uses the block is a definition to keep that comes after it,
+        // when the block has already been found to hold one.
+        let kept_list = |items| RcExpr::from(Expr::List(at, items));
+        let program = let_(
+            vec![
+                (free("other"), num(2)),
+                (
+                    free("holder"),
+                    let_(vec![(free("kept"), kept_list(vec![]))], var(free("other"))),
+                ),
+                (
+                    free("user"),
+                    let_(
+                        vec![(free("kept"), kept_list(vec![var(free("holder"))]))],
+                        num(5),
+                    ),
+                ),
+            ],
+            num(4),
+        );
+        assert_eq!(prune(program.clone()), program);
     }
 }
