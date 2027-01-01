@@ -34,7 +34,7 @@ use crate::{
         expr::{BlockMap, CoreBinding, Expr, LetType, Primitive, RcExpr},
         typecheck::{
             aliases::{AliasMap, AliasScopes, ScopeId, ScopedType, Undecided},
-            error::{CallSite, TypeWarning, UncallableOperand},
+            error::{comparison_not_declaration_note, CallSite, TypeWarning, UncallableOperand},
             names::for_each_part,
             parse,
             resolve_typedata::ResolvedTypeData,
@@ -1869,6 +1869,7 @@ impl Checker {
             Expr::Operator(_, _, _, operator) => operator,
             _ => func,
         };
+        self.check_function_comparison(smid, func, args);
         let ty = self.synthesise_app_inner(smid, func, args);
         // Drop any argument type a precise path stored but the generic path
         // did not consume, so it cannot leak to a later synthesis of the same
@@ -1881,6 +1882,59 @@ impl Checker {
             }
         }
         ty
+    }
+
+    /// Warn of `count = 3`: the name of a function before `=`, and a value that
+    /// is never a function after it. That is always false, and was most often
+    /// meant as a declaration or as `(xs count) = 3`.
+    fn check_function_comparison(&mut self, smid: Smid, func: &RcExpr, args: &[RcExpr]) {
+        let [left, right] = args else {
+            return;
+        };
+        if self.prelude_equality(func) != Some(true) {
+            return;
+        }
+        let Some((name, may_be_block)) = self.defined_function(left) else {
+            return;
+        };
+        let right_type = without_failure(self.synthesise_once(right));
+        let Some(kind) = kind_of_value(&right_type) else {
+            return;
+        };
+        if may_be_block && kind == "a block" {
+            return;
+        }
+        let warning = TypeWarning::new(format!(
+            "'{name}' is a function, so comparing it with {kind} is always false"
+        ))
+        .at(smid)
+        .with_note(comparison_not_declaration_note(name))
+        .with_note(format!(
+            "'=' binds more tightly than a pipeline; to compare a result of '{name}', \
+             use parentheses, as in '(x {name}) = …'"
+        ));
+        self.warnings.push(warning);
+    }
+
+    /// The name that `expr` is, if it is defined, by the prelude or the
+    /// program, as a function, and whether its value may be a block, which can
+    /// have a function type such as `{..} → {..}`.
+    ///
+    /// A parameter has no definition, whatever its type.
+    fn defined_function<'e>(&self, expr: &'e RcExpr) -> Option<(&'e str, bool)> {
+        let name = var_name(expr)?;
+        let expr = peel_meta(expr);
+        if let Expr::Var(_, Var::Bound(bv)) = &*expr.inner {
+            match self.bound_body_or_beyond(bv, self.scope_stack.len()) {
+                Some(Some(body)) if matches!(&*body.inner, Expr::Lam(..)) => {
+                    return Some((name, false));
+                }
+                Some(None) => return None,
+                _ => {}
+            }
+        }
+        let ty = self.lookup_scheme_for_expr(expr)?.body;
+        matches!(ty, Type::Function(..)).then(|| (name, may_be_block(&ty)))
     }
 
     /// Synthesise an argument for a precise typing path that may fall through
@@ -5316,6 +5370,32 @@ fn never_callable_kind(ty: &Type) -> Option<&'static str> {
             kinds.all(|k| k == Some(first)).then_some(first)
         }
         _ => None,
+    }
+}
+
+/// What to call a value of type `ty`, when `ty` says what it is and that it is
+/// no function. `None` for a union of more than one kind.
+fn kind_of_value(ty: &Type) -> Option<&'static str> {
+    match ty {
+        Type::Null => Some("null"),
+        Type::Set => Some("a set"),
+        Type::Vec => Some("a vec"),
+        Type::Array => Some("an array"),
+        Type::Record { .. } => Some("a block"),
+        Type::Union(variants) => {
+            let mut kinds = variants.iter().map(kind_of_value);
+            let first = kinds.next()??;
+            kinds.all(|kind| kind == Some(first)).then_some(first)
+        }
+        _ if ListShape::of(ty).is_some() => Some("a list"),
+        _ => match never_callable_kind(ty)? {
+            "number" => Some("a number"),
+            "string" => Some("a string"),
+            "symbol" => Some("a symbol"),
+            "bool" => Some("a boolean"),
+            "datetime" => Some("a date-time"),
+            _ => None,
+        },
     }
 }
 

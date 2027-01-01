@@ -162,6 +162,12 @@ impl TypeWarning {
     }
 }
 
+/// The note for a comparison that was probably meant as the declaration of
+/// `head`: a name, or a function's name and parameters.
+pub fn comparison_not_declaration_note(head: &str) -> String {
+    format!("'=' compares; to declare '{head}', write '{head}: …'")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

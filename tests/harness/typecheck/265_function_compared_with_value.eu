@@ -1,0 +1,17 @@
+{ doc: "A function's name before `=`, and a value that is no function after it (eu-oaz72.138)" }
+
+xs: [1, 2]
+f(x): x + 1
+g: inc
+
+a: count = 3
+b: f = "a"
+c: g = [1]
+d: count = { a: 1 }
+e: inc = null
+h: count = nth(0, xs)
+i: xs any?(inc = 2)
+
+` { doc: "Not declared: the line is part of `k`" export: :suppress }
+k: 1
+count = :done

@@ -11114,3 +11114,13 @@ pub fn test_error_693_nested_block_anaphora_in_monadic_block() {
 pub fn test_typecheck_260_destructuring_declarations() {
     run_typecheck_test("260_destructuring_declarations.eu");
 }
+
+#[test]
+pub fn test_typecheck_265_function_compared_with_value() {
+    run_typecheck_test("265_function_compared_with_value.eu");
+}
+
+#[test]
+pub fn test_typecheck_266_function_comparison_no_warning() {
+    run_typecheck_test("266_function_comparison_no_warning.eu");
+}
