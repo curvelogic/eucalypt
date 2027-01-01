@@ -1749,9 +1749,10 @@ pub mod tests {
 
     #[test]
     fn test_desugar_tests() {
-        let mut loader = SourceLoader::new(vec![Path::new("./tests/harness").to_path_buf()]);
-
         for f in eu_paths() {
+            // One loader for each: in a shared one, they are the inputs of one
+            // program, and see the bracket pairs of those before them.
+            let mut loader = SourceLoader::new(vec![Path::new("./tests/harness").to_path_buf()]);
             let loc = Locator::Fs(f.clone());
 
             if let Err(e) = loader.load(&Input::from(loc.clone())) {
