@@ -1,0 +1,186 @@
+{ doc: "366 chains, cycles and shadowed operators through many scopes (eu-92f0m.9)" }
+
+# The compiler follows references between declarations, drops those nothing uses
+# with the scopes they leave empty, and finds an operator's precedence from where
+# it is bound. Each target here would give a wrong answer, or none, if it lost its
+# place.
+
+` "Each declaration uses the one before, and has an unused one beside it."
+forwards(a0): {
+  a1: a0 + 1
+  unused-1: a0 + a1
+  a2: a1 + 1
+  unused-2: a1 + a2
+  a3: a2 + 1
+  unused-3: a2 + a3
+  a4: a3 + 1
+  unused-4: a3 + a4
+  a5: a4 + 1
+  unused-5: a4 + a5
+  a6: a5 + 1
+  unused-6: a5 + a6
+  a7: a6 + 1
+  unused-7: a6 + a7
+  a8: a7 + 1
+  unused-8: a7 + a8
+  a9: a8 + 1
+  unused-9: a8 + a9
+  a10: a9 + 1
+  unused-10: a9 + a10
+  a11: a10 + 1
+  unused-11: a10 + a11
+  a12: a11 + 1
+  unused-12: a11 + a12
+  a13: a12 + 1
+  unused-13: a12 + a13
+  a14: a13 + 1
+  unused-14: a13 + a14
+  a15: a14 + 1
+  unused-15: a14 + a15
+  a16: a15 + 1
+  unused-16: a15 + a16
+  a17: a16 + 1
+  unused-17: a16 + a17
+  a18: a17 + 1
+  unused-18: a17 + a18
+  a19: a18 + 1
+  unused-19: a18 + a19
+  a20: a19 + 1
+  unused-20: a19 + a20
+  a21: a20 + 1
+  unused-21: a20 + a21
+  a22: a21 + 1
+  unused-22: a21 + a22
+  a23: a22 + 1
+  unused-23: a22 + a23
+  a24: a23 + 1
+  unused-24: a23 + a24
+  a25: a24 + 1
+  unused-25: a24 + a25
+  a26: a25 + 1
+  unused-26: a25 + a26
+  a27: a26 + 1
+  unused-27: a26 + a27
+  a28: a27 + 1
+  unused-28: a27 + a28
+  a29: a28 + 1
+  unused-29: a28 + a29
+  a30: a29 + 1
+  unused-30: a29 + a30
+  a31: a30 + 1
+  unused-31: a30 + a31
+  a32: a31 + 1
+  unused-32: a31 + a32
+  a33: a32 + 1
+  unused-33: a32 + a33
+  a34: a33 + 1
+  unused-34: a33 + a34
+  a35: a34 + 1
+  unused-35: a34 + a35
+  a36: a35 + 1
+  unused-36: a35 + a36
+  a37: a36 + 1
+  unused-37: a36 + a37
+  a38: a37 + 1
+  unused-38: a37 + a38
+  a39: a38 + 1
+  unused-39: a38 + a39
+}.(a39 - a20)
+
+` "The same, written last first."
+backwards(b0): {
+  b39: b38 + 1
+  b38: b37 + 1
+  b37: b36 + 1
+  b36: b35 + 1
+  b35: b34 + 1
+  b34: b33 + 1
+  b33: b32 + 1
+  b32: b31 + 1
+  b31: b30 + 1
+  b30: b29 + 1
+  b29: b28 + 1
+  b28: b27 + 1
+  b27: b26 + 1
+  b26: b25 + 1
+  b25: b24 + 1
+  b24: b23 + 1
+  b23: b22 + 1
+  b22: b21 + 1
+  b21: b20 + 1
+  b20: b19 + 1
+  b19: b18 + 1
+  b18: b17 + 1
+  b17: b16 + 1
+  b16: b15 + 1
+  b15: b14 + 1
+  b14: b13 + 1
+  b13: b12 + 1
+  b12: b11 + 1
+  b11: b10 + 1
+  b10: b9 + 1
+  b9: b8 + 1
+  b8: b7 + 1
+  b7: b6 + 1
+  b6: b5 + 1
+  b5: b4 + 1
+  b4: b3 + 1
+  b3: b2 + 1
+  b2: b1 + 1
+  b1: b0 + 1
+}.b39
+
+` "Every function here calls the next, and the last calls the first."
+round(n): {
+  c0(k): (k = 0) then(0, c1(k - 1))
+  c1(k): (k = 0) then(1, c2(k - 1))
+  c2(k): (k = 0) then(2, c3(k - 1))
+  c3(k): (k = 0) then(3, c4(k - 1))
+  c4(k): (k = 0) then(4, c5(k - 1))
+  c5(k): (k = 0) then(5, c6(k - 1))
+  c6(k): (k = 0) then(6, c7(k - 1))
+  c7(k): (k = 0) then(7, c8(k - 1))
+  c8(k): (k = 0) then(8, c9(k - 1))
+  c9(k): (k = 0) then(9, c10(k - 1))
+  c10(k): (k = 0) then(10, c11(k - 1))
+  c11(k): (k = 0) then(11, c0(k - 1))
+  unused(k): c3(k) + unused(k - 1)
+}.c0(n)
+
+` "Scopes that are left empty stand between `x`, `y` and `z` and their use."
+through(x): { gone: x }.({ y: x * 10 }.({ lost: y absent: lost }.({ z: y * 10 }.(x + y + z))))
+
+` { doc: "Adds, and binds more tightly than `*`."
+    precedence: 95 associates: :left }
+(l ⊞ r): l + r
+
+` "Uses the outer operator, where nothing shadows it."
+outside: 2 * 3 ⊞ 4
+
+` "Uses an operator of its own, from inside another scope."
+inside(m): {
+  ` { doc: "Subtracts, and binds more loosely than `*`."
+      precedence: 30 associates: :right }
+  (l ⊞ r): l - r
+  deep(k): { v: m * 3 ⊞ k ⊞ 1 }.v
+}.deep
+
+` "Uses the outer operator, after the block that shadows it."
+after-it(m): { v: m * 3 ⊞ 4 }.v
+
+` { target: :test-chains }
+chains: {
+  fwd: forwards(5) //= 19
+  bwd: backwards(5) //= 44
+  rnd: [0, 1, 12, 31] map(round) //= [0, 1, 0, 7]
+  thr: through(1) //= 111
+  RESULT: [fwd, bwd, rnd, thr] all-true? then(:PASS, :FAIL)
+}
+
+` { target: :test-operators }
+operators: {
+  out: outside //= 14
+  ins: inside(2, 4) //= 3
+  aft: after-it(2) //= 14
+  RESULT: [out, ins, aft] all-true? then(:PASS, :FAIL)
+}

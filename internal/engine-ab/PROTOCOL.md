@@ -167,8 +167,8 @@ This is a real P0/P1 class-I finding for the transition, not a bench artefact.
   ```
 
   `dispatch` (eu-hxu6) records the bc side's dispatch strategy: `"predecoded"`
-  (default since eu-vcr8 Phase 2) or `"byte"` (`EU_PREDECODE=0`, the path
-  eu-1hcw is soaking before deletion). Rows written before this field existed
+  (default since eu-vcr8 Phase 2) or `"byte"` (the byte-dispatch path,
+  since deleted by eu-1hcw). Rows written before this field existed
   have no `dispatch` key; `--check` treats a missing value as `"predecoded"`,
   which was the only bytecode path measured then.
 

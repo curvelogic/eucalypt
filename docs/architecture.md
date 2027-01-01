@@ -230,8 +230,7 @@ collector has no code to scan.
 The byte array is the form in which code is stored. Before it runs,
 `predecode.rs` decodes it once into an array of fixed-size instructions, so
 that the main loop reads fields and not bytes. Source locations move to a
-table beside it and take no step to run. `EU_PREDECODE=0` runs from the bytes
-instead. That path gives the same results and is due to be removed.
+table beside it and take no step to run.
 
 ### The machine
 
