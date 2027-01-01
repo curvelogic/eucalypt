@@ -44,4 +44,34 @@ tests: {
     after: ⟦ x: [1, 2] ⟧.(x count)
     all: [p, q, after]
   }.all //= [2, 3, 2]
+
+  ` "a block's own pair is in scope after its dot, as its names are"
+  after-dot: {
+    ⟦{}⟧: { :monad bind: list-bind  return: list-return }
+    a: [1, 2]
+  }.(⟦ x: a ⟧.[x]) //= [[1], [2]]
+
+  ` "the same through a second block, and with the first in parentheses"
+  after-two-dots: ({
+    ⟦{}⟧: { :monad bind: list-bind  return: list-return }
+    a: [1, 2]
+  }).{ b: a }.(⟦ x: b ⟧.[x]) //= [[1], [2]]
+
+  ` "the same in a monadic block after the dot"
+  after-dot-monadic: {
+    ⟦{}⟧: { :monad bind: list-bind  return: list-return }
+    a: [1, 2]
+  }.{ { :monad bind: list-bind  return: list-return } n: ⟦ x: a ⟧.[x] } //= [{ n: [1] }, { n: [2] }]
+
+  ` "what comes after that is outside the block again"
+  outside-after-dot: [{
+    ⟦{}⟧: { :monad bind: list-bind  return: list-return }
+    a: [1, 2]
+  }.(⟦ x: a ⟧.[x]), ⟦ x: [1, 2] ⟧.(x count)] //= [[[1], [2]], 2]
+
+  ` "but a pair from inside an action of a monadic block is not"
+  not-from-an-action: ({
+    { :monad bind: id-bind  return: id-return }
+    n: { ⟦{}⟧: { :monad bind: list-bind  return: list-return }  a: 1 }.a
+  }).(⟦ x: [n, n] ⟧.(x count)) //= 2
 }

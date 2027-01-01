@@ -619,6 +619,29 @@ fn an_input_uses_its_own_bracket_pair_over_an_earlier_one() {
                 .as_bytes(),
         ),
         ("function.eu", "r: ⟦ 5 6 ⟧\n⟦x⟧: x count".as_bytes()),
+        (
+            "in-parentheses.eu",
+            "r: ⟦ x: [5] ⟧.(x count)\n⟦{}⟧: ({ (:monad) bind(m, f): f(m)  return(v): v })"
+                .as_bytes(),
+        ),
+        (
+            "elsewhere-in-parentheses.eu",
+            "m: { bind(m, f): f(m)  return(v): v }\nr: ⟦ x: [5] ⟧.(x count)\n\
+             ⟦{}⟧: { :monad namespace: (m) }"
+                .as_bytes(),
+        ),
+        // after the dot of the block that declares it
+        (
+            "after-dot.eu",
+            "r: { ⟦{}⟧: { :monad bind(m, f): f(m)  return(v): v }  a: [5] }.(⟦ x: a ⟧.(x count))"
+                .as_bytes(),
+        ),
+        (
+            "after-dot-imports.eu",
+            "ib(m, f): f(m)\nir(v): v\n\
+             r: { { import: \"identity.eu\" } a: [5] }.(⟦ x: a ⟧.(x count))"
+                .as_bytes(),
+        ),
         // an import that only `r` sees
         (
             "imports-it.eu",
@@ -632,6 +655,10 @@ fn an_input_uses_its_own_bracket_pair_over_an_earlier_one() {
     for (own, expected) in [
         ("monad.eu", "1"),
         ("elsewhere.eu", "1"),
+        ("in-parentheses.eu", "1"),
+        ("elsewhere-in-parentheses.eu", "1"),
+        ("after-dot.eu", "1"),
+        ("after-dot-imports.eu", "1"),
         ("function.eu", "2"),
         ("imports-it.eu", "1"),
     ] {
@@ -661,6 +688,19 @@ fn a_bracket_pair_does_not_reach_where_its_name_does_not() {
                 .as_bytes(),
         ),
         (
+            "after-dot.eu",
+            "lb(m, f): m mapcat(f)\nlr(v): [v]\n\
+             b: { ⟦{}⟧: { :monad bind: lb  return: lr }  a: [1] }.(⟦ x: a ⟧.[x])\n\
+             r: ⟦ x: [1, 2] ⟧.(x + 1)"
+                .as_bytes(),
+        ),
+        (
+            "after-dot-beside.eu",
+            "lb(m, f): m mapcat(f)\nlr(v): [v]\n\
+             r: [{ ⟦{}⟧: { :monad bind: lb  return: lr }  a: [1] }.(a), ⟦ x: [1] ⟧.[x]]"
+                .as_bytes(),
+        ),
+        (
             "after-import.eu",
             "` { import: \"list.eu\" }\na: 1\nr: ⟦ x: [1, 2] ⟧.(x + 1)".as_bytes(),
         ),
@@ -682,6 +722,8 @@ fn a_bracket_pair_does_not_reach_where_its_name_does_not() {
         &["-c", "all", "list.eu", "use.eu"],
         // Inside one file, it ends with the block or declaration.
         &["after-block.eu"],
+        &["after-dot.eu"],
+        &["after-dot-beside.eu"],
         &["after-import.eu"],
         &["after-taken-apart.eu"],
         // A pair of its own that is for no monad hides an earlier one.

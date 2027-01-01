@@ -179,6 +179,8 @@ pub struct Desugarer<'smap> {
     ///
     /// Consulted when desugaring `⟦ … ⟧` expressions.
     bracket_pairs: BracketPairs,
+    /// Those in scope at the end of the block that was desugared last
+    last_block_brackets: BracketPairs,
     /// Registry mapping namespace names (e.g. `"io"`) to their monad spec.
     ///
     /// Populated when a top-level declaration carries `monad: true` metadata.
@@ -232,6 +234,7 @@ impl<'smap> Desugarer<'smap> {
             env: DefaultingEnvironment::new(|k: &String| k.clone()),
             file: vec![],
             bracket_pairs: BracketPairs::new(),
+            last_block_brackets: BracketPairs::new(),
             monad_namespace_registry: HashMap::new(),
             monad_type_registry: HashMap::new(),
             import_scope: ImportScope::default(),
@@ -282,6 +285,18 @@ impl<'smap> Desugarer<'smap> {
     /// Go back to the bracket pairs of `outer`, and no others.
     pub fn leave_bracket_scope(&mut self, outer: BracketPairs) {
         self.bracket_pairs = outer;
+    }
+
+    /// Leave a block for the bracket pairs of `outer`, and keep those of the
+    /// block for what follows its dot, if it has one.
+    pub fn end_block_brackets(&mut self, outer: BracketPairs) {
+        self.last_block_brackets = std::mem::replace(&mut self.bracket_pairs, outer);
+    }
+
+    /// The bracket pairs in scope at the end of the block that was desugared
+    /// last.
+    pub fn last_block_brackets(&self) -> BracketPairs {
+        self.last_block_brackets.clone()
     }
 
     /// Start with the bracket pairs that the inputs before this one declare.
