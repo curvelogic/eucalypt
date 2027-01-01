@@ -457,13 +457,12 @@ fn find_monad_spec_in_bindings(expr: &RcExpr) -> Option<super::desugarer::MonadS
 /// The value of a declaration that is one name, symbol or other literal, as it
 /// is written but for a symbol's `:`.
 fn word_value(decl: &rowan_ast::Declaration) -> Option<String> {
-    let elements: Vec<_> = decl.body()?.soup()?.elements().collect();
-    match elements.as_slice() {
-        [Element::Lit(lit)] => {
+    match decl.body()?.soup()?.unwrapped_singleton()? {
+        Element::Lit(lit) => {
             let text = lit.syntax().text().to_string();
             Some(text.strip_prefix(':').unwrap_or(&text).to_string())
         }
-        [Element::Name(name)] => name.identifier().map(|id| id.value().to_string()),
+        Element::Name(name) => name.identifier().map(|id| id.value().to_string()),
         _ => None,
     }
 }
@@ -472,14 +471,10 @@ fn word_value(decl: &rowan_ast::Declaration) -> Option<String> {
 /// monad: in the block that `namespace:` names, or in its own. `None` if its
 /// block is not marked `:monad`.
 fn bracket_monad_namespace(decl: &rowan_ast::Declaration, name: &str) -> Option<String> {
-    let only_element = |soup: rowan_ast::Soup| {
-        let mut elements = soup.elements();
-        elements.next().filter(|_| elements.next().is_none())
-    };
-    let Element::Block(block) = only_element(decl.body()?.soup()?)? else {
+    let Element::Block(block) = decl.body()?.soup()?.unwrapped_singleton()? else {
         return None;
     };
-    let Element::Lit(mark) = only_element(block.meta()?.soup()?)? else {
+    let Element::Lit(mark) = block.meta()?.soup()?.unwrapped_singleton()? else {
         return None;
     };
     if mark.syntax().text() != ":monad" {
@@ -927,6 +922,7 @@ fn desugar_bind_chain(
     let return_expr = return_expr(&steps, desugarer)?;
     desugarer.set_bind_levels(outer_levels);
     desugarer.env_mut().pop();
+    desugarer.end_block_brackets(desugarer.bracket_scope());
 
     // For an Explicit spec: call bind_name(value, lambda) and return_name(expr)
     // For a Namespace spec: call ns.bind(value, lambda) and ns.return(expr)
@@ -1833,6 +1829,18 @@ fn desugar_rowan_soup_bracket(
     desugar_rowan_soup_inner(span, elements, desugarer, true)
 }
 
+/// Whether an element is a block, in parentheses or not.
+fn is_block(element: &Element) -> bool {
+    match element {
+        Element::Block(_) => true,
+        Element::ParenExpr(paren) => paren
+            .soup()
+            .and_then(|soup| soup.unwrapped_singleton())
+            .is_some_and(|only| matches!(only, Element::Block(_))),
+        _ => false,
+    }
+}
+
 fn desugar_rowan_soup_inner(
     span: Span,
     elements: Vec<Element>,
@@ -1850,8 +1858,22 @@ fn desugar_rowan_soup_inner(
     let mut soup: Vec<RcExpr> = Vec::with_capacity(elements.len() * 2);
     let mut lookup = PendingLookup::None;
 
+    // The names of a block are in scope in what follows its dot, as in
+    // `{ a: 1 }.(a + 1)`, so its bracket pairs are too: the pairs for the next
+    // element, if it is such a one, and those to go back to after it.
+    let mut pairs_after_dot = None;
+    let mut outer_pairs = None;
+
     let mut idx = 0;
     while idx < elements.len() {
+        if let Some(outer) = outer_pairs.take() {
+            desugarer.leave_bracket_scope(outer);
+        }
+        if let Some(pairs) = pairs_after_dot.take() {
+            outer_pairs = Some(desugarer.bracket_scope());
+            desugarer.leave_bracket_scope(pairs);
+        }
+
         // Check for BracketBlock — needs lookahead to consume the return expr
         if let Element::BracketBlock(ref bracket) = elements[idx] {
             let bracket_span = text_range_to_span(bracket.syntax().text_range());
@@ -2077,6 +2099,9 @@ fn desugar_rowan_soup_inner(
             Expr::Operator(s, _, _, ref body) => {
                 // If we're propagating a dot, we must classify it first
                 if body.inner.is_pseudodot() {
+                    if idx >= 2 && is_block(&elements[idx - 2]) {
+                        pairs_after_dot = Some(desugarer.last_block_brackets());
+                    }
                     if soup.is_empty() {
                         soup.push(RcExpr::from(Expr::ExprAnaphor(
                             *s,
@@ -2122,6 +2147,10 @@ fn desugar_rowan_soup_inner(
                 }
             }
         }
+    }
+
+    if let Some(outer) = outer_pairs {
+        desugarer.leave_bracket_scope(outer);
     }
 
     // Optimise away the soup wrapping in cases where it is definitely
@@ -3054,7 +3083,7 @@ impl Desugarable for rowan_ast::Block {
         expr = imports.iter().rfold(expr, |acc, import| import.rebody(acc));
 
         desugarer.env_mut().pop();
-        desugarer.leave_bracket_scope(outer_brackets);
+        desugarer.end_block_brackets(outer_brackets);
         Ok(expr)
     }
 }
