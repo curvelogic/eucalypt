@@ -157,23 +157,23 @@ io: monad{bind(a, c): __IO_BIND(a, c), return(a): __IO_RETURN(a)} {
 
   ` { doc: "`io.read-file(p)` - the text of the file at path `p`, which must be UTF-8."
       type: s"string → IO(string)" }
-  read-file(p): __IO_ACTION({file-op: "read-file", path: p})
+  read-file(p): __IO_ACTION{file-op: "read-file", path: p}
 
   ` { doc: "`io.stat(p)` - describe the file or directory at path `p`: a block of its `path`, `name`, `type` (`:file`, `:dir`, `:symlink` or `:other`), `size` in bytes and time last `modified`. A symbolic link is described itself, not what it points to."
       type: s"string → IO({path: string, name: string, type: (:file | :dir | :symlink | :other), size: number, modified: datetime})" }
-  stat(p): __IO_ACTION({file-op: "stat", path: p})
+  stat(p): __IO_ACTION{file-op: "stat", path: p}
 
   ` { doc: "`io.ls(p)` - what the directory `p` holds, in order of name, each described as by `io.stat`."
       type: s"string → IO([{path: string, name: string, type: (:file | :dir | :symlink | :other), size: number, modified: datetime}])" }
-  ls(p): __IO_ACTION({file-op: "ls", path: p})
+  ls(p): __IO_ACTION{file-op: "ls", path: p}
 
   ` { doc: "`io.walk(p)` - everything below the directory `p`, each described as by `io.stat`, and each directory before what it holds. Directories are read as the list is used. Symbolic links are listed but not followed."
       type: s"string → IO([{path: string, name: string, type: (:file | :dir | :symlink | :other), size: number, modified: datetime}])" }
-  walk(p): __IO_ACTION({file-op: "walk", path: p})
+  walk(p): __IO_ACTION{file-op: "walk", path: p}
 
   ` { doc: "`io.glob(pattern)` - the paths that match a pattern, in order, or `[]`. `*` and `?` match within a name, `**` matches any number of directories and `[…]` one of some characters."
       type: s"string → IO([string])" }
-  glob(pattern): __IO_ACTION({file-op: "glob", path: pattern})
+  glob(pattern): __IO_ACTION{file-op: "glob", path: pattern}
 
   ` { doc: "Check a command result: if exit-code is non-zero, fail with the stderr message; otherwise return the result."
       type: s"{..} → IO({..})" }

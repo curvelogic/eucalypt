@@ -1,2 +1,2 @@
 ` { target: :main requires-io: true }
-main: io.ls(["tests"])
+main: io.ls["tests"]

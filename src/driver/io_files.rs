@@ -11,9 +11,9 @@
 //! text could not name that file again.
 
 use std::collections::HashMap;
-use std::fs::{self, File, Metadata};
+use std::fs::{self, File, Metadata, ReadDir};
 use std::io::{ErrorKind, Read};
-use std::path::{is_separator, Path};
+use std::path::{is_separator, Component, Path};
 use std::rc::Rc;
 
 use chrono::{DateTime, Utc};
@@ -21,6 +21,7 @@ use chrono::{DateTime, Utc};
 use crate::common::sourcemap::Smid;
 use crate::driver::io_common::{IoRunError, SpecField};
 use crate::eval::error::ExecutionError;
+use crate::eval::machine::interrupt::interrupted;
 use crate::eval::stg::json_to_stg::block_to_stg;
 use crate::eval::stg::stream::LazyProducer;
 use crate::eval::stg::syntax::{dsl, StgSyn};
@@ -189,20 +190,44 @@ impl FileAction {
                 limit >> 20
             )));
         }
-        let text = String::from_utf8(bytes).map_err(|e| {
+        let mut text = String::from_utf8(bytes).map_err(|e| {
             self.error(format!(
                 "'{}' is not UTF-8 text: byte {} is not valid",
                 self.path,
                 e.utf8_error().valid_up_to()
             ))
         })?;
+        // A byte-order mark is no part of the text, as in an import.
+        if text.starts_with('\u{feff}') {
+            text.remove(0);
+        }
         Ok(dsl::box_str(text))
     }
 
     /// The path and name of everything in a directory, in order of name.
     fn names_below(&self, directory: &str) -> Result<Vec<(String, String)>, ExecutionError> {
+        let contents = fs::read_dir(directory).map_err(|e| self.unreadable(directory, e))?;
+        self.names_in(directory, contents)
+    }
+
+    /// As [`Self::names_below`], but nothing if it is no longer a directory.
+    fn names_if_directory(&self, directory: &str) -> Result<Vec<(String, String)>, ExecutionError> {
+        match fs::read_dir(directory) {
+            Ok(contents) => self.names_in(directory, contents),
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                Ok(Vec::new())
+            }
+            Err(e) => Err(self.unreadable(directory, e)),
+        }
+    }
+
+    fn names_in(
+        &self,
+        directory: &str,
+        contents: ReadDir,
+    ) -> Result<Vec<(String, String)>, ExecutionError> {
         let mut names = Vec::new();
-        for item in fs::read_dir(directory).map_err(|e| self.unreadable(directory, e))? {
+        for item in contents {
             let name = item
                 .map_err(|e| self.unreadable(directory, e))?
                 .file_name()
@@ -266,13 +291,16 @@ impl FileAction {
 
     /// The paths that match the pattern, in order.
     fn glob(&self) -> Result<Vec<String>, ExecutionError> {
-        let steps = self.glob_steps()?;
-        let absolute = self.path.starts_with(is_separator);
+        let (root, pattern) = split_root(&self.path);
+        let steps = self.glob_steps(pattern)?;
         let mut paths = Vec::new();
         // Paths that match the steps before the number given. The empty path
         // is the working directory.
-        let mut todo = vec![(if absolute { "/" } else { "" }.to_string(), 0)];
+        let mut todo = vec![(root, 0)];
         while let Some((base, done)) = todo.pop() {
+            if interrupted() {
+                return Err(ExecutionError::Interrupted);
+            }
             let Some(step) = steps.get(done) else {
                 if !base.is_empty() {
                     paths.push(base);
@@ -280,13 +308,6 @@ impl FileAction {
                 continue;
             };
             let directory = if base.is_empty() { "." } else { base.as_str() };
-            if let GlobStep::Name(name) = step {
-                let path = joined(&base, name);
-                if self.metadata_if_present(&path)?.is_some() {
-                    todo.push((path, done + 1));
-                }
-                continue;
-            }
             // A step into a symbolic link to a directory is taken where the
             // pattern has a name or `*` for the link, but not under `**`,
             // which could go round for ever.
@@ -294,7 +315,12 @@ impl FileAction {
                 continue;
             }
             match step {
-                GlobStep::Name(_) => {}
+                GlobStep::Name(name) => {
+                    let path = joined(&base, name);
+                    if self.metadata_if_present(&path)?.is_some() {
+                        todo.push((path, done + 1));
+                    }
+                }
                 GlobStep::Directory => todo.push((base, done + 1)),
                 GlobStep::Matching(pattern) => {
                     for (_, name) in self.names_below(directory)? {
@@ -320,10 +346,10 @@ impl FileAction {
         Ok(paths)
     }
 
-    /// The pattern of `io.glob`, a step for each name in it.
-    fn glob_steps(&self) -> Result<Vec<GlobStep>, ExecutionError> {
+    /// A pattern without its root, a step for each name in it.
+    fn glob_steps(&self, pattern: &str) -> Result<Vec<GlobStep>, ExecutionError> {
         let mut steps = Vec::new();
-        for name in self.path.split(is_separator).filter(|n| !n.is_empty()) {
+        for name in pattern.split(is_separator).filter(|n| !n.is_empty()) {
             if name == "**" {
                 // Two in a row would find each path twice.
                 if !matches!(steps.last(), Some(GlobStep::AnyDepth)) {
@@ -333,7 +359,7 @@ impl FileAction {
             }
             steps.push(self.glob_step(name)?);
         }
-        if self.path.ends_with(is_separator) {
+        if pattern.is_empty() || pattern.ends_with(is_separator) {
             steps.push(GlobStep::Directory);
         } else if matches!(steps.last(), Some(GlobStep::AnyDepth)) {
             steps.push(self.glob_step("*")?);
@@ -362,9 +388,33 @@ enum GlobStep {
     Directory,
 }
 
+/// A path's root, or nothing if it is relative, and the rest of the path. On
+/// Windows the root may be a drive or a network share, as in `C:/`, and no
+/// wildcard is looked for there.
+fn split_root(path: &str) -> (String, &str) {
+    let mut root = String::new();
+    for component in Path::new(path).components() {
+        match component {
+            Component::Prefix(prefix) => root.push_str(&path[..prefix.as_os_str().len()]),
+            Component::RootDir => {
+                return (
+                    format!("{root}/"),
+                    path[root.len()..].trim_start_matches(is_separator),
+                );
+            }
+            _ => break,
+        }
+    }
+    let rest = &path[root.len()..];
+    (root, rest)
+}
+
 /// The path of `name` in `directory`, which is empty for the working directory.
 fn joined(directory: &str, name: &str) -> String {
-    if directory.is_empty() || directory.ends_with(is_separator) {
+    // On Windows `C:` is the working directory of that drive, and `C:/` its
+    // root.
+    let drive = cfg!(windows) && directory.ends_with(':');
+    if directory.is_empty() || directory.ends_with(is_separator) || drive {
         format!("{directory}{name}")
     } else {
         format!("{directory}/{name}")
@@ -422,9 +472,11 @@ struct Walk {
 impl Walk {
     fn advance(&mut self) -> Result<Option<Rc<StgSyn>>, ExecutionError> {
         if let Some(directory) = self.unread.take() {
-            // It may have been deleted since it was given.
-            if self.action.metadata_if_present(&directory)?.is_some() {
-                let contents = self.action.names_below(&directory)?;
+            // It may have been deleted, or replaced by a file or a link, since
+            // it was given.
+            let metadata = self.action.metadata_if_present(&directory)?;
+            if metadata.is_some_and(|metadata| metadata.is_dir()) {
+                let contents = self.action.names_if_directory(&directory)?;
                 self.pending.extend(contents.into_iter().rev());
             }
         }
@@ -517,6 +569,82 @@ mod tests {
     }
 
     #[test]
+    fn a_walk_does_not_read_what_replaced_a_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        fs::write(elsewhere.path().join("other"), "").unwrap();
+        for name in ["a", "b", "c"] {
+            fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        let root = dir.path().to_str().unwrap();
+        let mut walk = action(FileOp::Walk, root).perform(None).unwrap();
+        let mut next = || walk.next().map(|entry| format!("{:?}", entry.unwrap()));
+        assert!(next().unwrap().contains("/a\""));
+        fs::remove_dir(dir.path().join("a")).unwrap();
+        fs::write(dir.path().join("a"), "").unwrap();
+        assert!(next().unwrap().contains("/b\""));
+        #[cfg(unix)]
+        {
+            fs::remove_dir(dir.path().join("b")).unwrap();
+            std::os::unix::fs::symlink(elsewhere.path(), dir.path().join("b")).unwrap();
+        }
+        assert!(next().unwrap().contains("/c\""));
+        assert!(next().is_none());
+    }
+
+    #[test]
+    fn what_is_no_longer_a_directory_holds_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("f");
+        fs::write(&file, "").unwrap();
+        let glob = action(FileOp::Glob, "*");
+        for path in [file, dir.path().join("gone")] {
+            let names = glob.names_if_directory(path.to_str().unwrap());
+            assert!(names.unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_leading_byte_order_mark_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("f");
+        fs::write(&file, "\u{feff}a\u{feff}").unwrap();
+        let text = action(FileOp::ReadFile, file.to_str().unwrap()).perform(None);
+        let text = text.unwrap().next().unwrap().unwrap();
+        assert_eq!(text, dsl::box_str("a\u{feff}"));
+    }
+
+    #[test]
+    fn the_root_of_a_pattern() {
+        let split = |path| {
+            let (root, rest) = split_root(path);
+            (root, rest.to_string())
+        };
+        let is = |root: &str, rest: &str| (root.to_string(), rest.to_string());
+        assert_eq!(split("a/*"), is("", "a/*"));
+        assert_eq!(split("./*"), is("", "./*"));
+        #[cfg(unix)]
+        assert_eq!(split("//a/*"), is("/", "a/*"));
+        assert_eq!(split("/"), is("/", ""));
+        #[cfg(windows)]
+        {
+            assert_eq!(split("C:/*"), is("C:/", "*"));
+            assert_eq!(split(r"C:\a\*"), is("C:/", r"a\*"));
+            assert_eq!(split("C:*"), is("C:", "*"));
+            assert_eq!(split("//server/share/a/*"), is("//server/share/", "a/*"));
+            assert_eq!(joined("C:", "a"), "C:a");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_pattern_directly_under_a_drive() {
+        let drive = std::env::var("SystemDrive").unwrap();
+        let found = action(FileOp::Glob, &format!("{drive}/*")).glob().unwrap();
+        assert!(found.contains(&format!("{drive}/Windows")));
+    }
+
+    #[test]
     fn times_before_1970_and_out_of_range() {
         let before = date_time(UNIX_EPOCH - Duration::from_millis(1500)).unwrap();
         assert_eq!(before.to_rfc3339(), "1969-12-31T23:59:58.500+00:00");
@@ -555,6 +683,11 @@ mod tests {
         assert_eq!(glob("**/*.txt"), ["/f.txt"]);
         assert_eq!(glob("**"), ["/a", "/a/up", "/f.txt"]);
         assert_eq!(glob("*/up/*.txt"), ["/a/up/f.txt"]);
+        std::os::unix::fs::symlink("loop", dir.path().join("loop")).unwrap();
+        assert_eq!(glob("*/up/*.txt"), ["/a/up/f.txt"]);
+        assert_eq!(glob("*/f.txt"), [""; 0]);
+        assert_eq!(glob("l*"), ["/loop"]);
+        fs::remove_file(dir.path().join("loop")).unwrap();
         let walk = action(FileOp::Walk, root).perform(None).unwrap();
         let walk = std::iter::from_fn({
             let mut walk = walk;

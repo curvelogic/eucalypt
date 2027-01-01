@@ -19,15 +19,15 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 warning: argument type does not match function parameter
-  ┌─ tests/harness/errors/698_io_ls_list_path.eu:2:13
+  ┌─ tests/harness/errors/698_io_ls_list_path.eu:2:12
   │
-2 │ main: io.ls(["tests"])
-  │             ^^^^^^^^^ expected string, found ("tests",)
+2 │ main: io.ls["tests"]
+  │            ^^^^^^^^^ expected string, found ("tests",)
 
 error: IO operations are not permitted; use the --allow-io (-I) flag to enable
   ┌─ tests/harness/errors/698_io_ls_list_path.eu:2:7
   │
-2 │ main: io.ls(["tests"])
-  │       ^^^^^^^^^^^^^^^^
-  │             │
-  │             expected string, found ("tests",)
+2 │ main: io.ls["tests"]
+  │       ^^^^^^^^^^^^^^
+  │            │
+  │            expected string, found ("tests",)

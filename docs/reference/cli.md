@@ -503,8 +503,8 @@ error: IO operations are not permitted; use the --allow-io (-I) flag to enable
 The flag is a deliberate security measure. Eucalypt files are often used as
 configuration or data templates, and it would be unsafe for arbitrary `.eu`
 files loaded from the filesystem or network to execute shell commands, or read
-files of their choosing, without explicit consent. The `--allow-io` flag is your explicit acknowledgement that
-the program you are running may do so.
+files of their choosing, without explicit consent. The `--allow-io` flag is
+your explicit acknowledgement that the program you are running may do so.
 
 ### Usage with IO targets
 
