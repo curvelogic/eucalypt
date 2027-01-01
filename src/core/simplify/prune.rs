@@ -25,9 +25,32 @@ pub fn prune(expr: &RcExpr) -> RcExpr {
 /// `keep` accepts, whether or not anything uses it.
 pub fn prune_keeping(expr: &RcExpr, keep: &dyn Fn(Smid) -> bool) -> RcExpr {
     let markable_expression = RcMarkExpr::from(expr);
-    let mut tracker = ScopeTracker::new(keep);
+    mark_kept(&markable_expression, keep);
+    let mut tracker = ScopeTracker::default();
     tracker.mark_used(&markable_expression);
     tracker.blank_unseen(&markable_expression)
+}
+
+/// Mark each definition whose value's location `keep` accepts as used, and
+/// each around it as holding something used. Returns whether there are any.
+///
+/// This is done before anything else is marked, so that whether a definition is
+/// kept does not depend on what uses those around it, or when that is found.
+fn mark_kept(expr: &RcMarkExpr, keep: &dyn Fn(Smid) -> bool) -> bool {
+    let mut found = false;
+    if let Expr::Let(_, scope, _) = &*expr.inner {
+        for b in &scope.pattern {
+            if keep(b.expr.inner.smid()) {
+                b.expr.mark();
+                found = true;
+            }
+        }
+    }
+    expr.inner.each_child(|e| found |= mark_kept(e, keep));
+    if found {
+        expr.mark_soft();
+    }
+    found
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
@@ -219,9 +242,8 @@ struct ScopeFrame<'expr> {
 /// inside that let can turn out to be used, and the traversal never comes back
 /// to it. A node is visited at most twice: when looking in an unused value for
 /// a definition to keep, and again if that value proves to be used after all.
+#[derive(Default)]
 struct ScopeTracker<'expr> {
-    /// Which definitions to treat as used, by the location of their values.
-    keep: &'expr dyn Fn(Smid) -> bool,
     /// The scopes around the current node, innermost last
     scopes: Vec<ScopeFrame<'expr>>,
     /// Whether the current node is in a value that is used
@@ -233,16 +255,6 @@ struct ScopeTracker<'expr> {
 }
 
 impl<'expr> ScopeTracker<'expr> {
-    fn new(keep: &'expr dyn Fn(Smid) -> bool) -> Self {
-        ScopeTracker {
-            keep,
-            scopes: Vec::new(),
-            reachable: false,
-            block_tracker: BlockAccessTracker::default(),
-            visits: 0,
-        }
-    }
-
     /// Mark what the program `expr` uses.
     pub fn mark_used(&mut self, expr: &'expr RcMarkExpr) {
         Self::mark_body(expr);
@@ -420,9 +432,6 @@ impl<'expr> ScopeTracker<'expr> {
                     if b.expr.inner.is_default_let() {
                         let id: BindingId = Rc::as_ptr(&b.expr.inner);
                         self.block_tracker.register(id);
-                    }
-                    if (self.keep)(b.expr.inner.smid()) {
-                        b.expr.mark();
                     }
                 }
                 if self.reachable {
@@ -1185,7 +1194,7 @@ pub mod tests {
             false
         });
         let marked = RcMarkExpr::from(expr);
-        let mut tracker = ScopeTracker::new(&|_| false);
+        let mut tracker = ScopeTracker::default();
         tracker.mark_used(&marked);
         (nodes, tracker.visits)
     }
@@ -1216,6 +1225,28 @@ pub mod tests {
             assert!(visits <= 2 * nodes, "{visits} visits to {nodes} nodes");
             // Each is used, so each stays.
             assert_eq!(strip_demands(&prune(&expr)), expr);
+        }
+    }
+
+    /// A definition to keep is kept however deep it is, whatever is around it,
+    /// and whether or not that is used.
+    #[test]
+    fn a_kept_definition_is_kept_at_any_depth() {
+        let at = Smid::from(7);
+        let kept = || RcExpr::from(Expr::List(at, vec![]));
+        let within = |name: &str, value| let_(vec![(free(name), value)], num(1));
+        let deep = within("v2", within("v3", within("v4", kept())));
+        let documented = lam(
+            vec![free("x")],
+            within("v2", meta(within("v3", kept()), num(2))),
+        );
+
+        for value in [deep, documented] {
+            for body in [var(free("v1")), num(3)] {
+                let program = let_(vec![(free("v1"), value.clone())], body);
+                let pruned = prune_keeping(&program, &|smid| smid == at);
+                assert_eq!(strip_demands(&pruned), program);
+            }
         }
     }
 

@@ -5,7 +5,7 @@
 # it is bound. Each target here would give a wrong answer, or none, if it lost its
 # place.
 
-# Each declaration uses the one before, and each has an unused one beside it.
+` "Each declaration uses the one before, and has an unused one beside it."
 forwards(a0): {
   a1: a0 + 1
   unused-1: a0 + a1
@@ -87,7 +87,7 @@ forwards(a0): {
   unused-39: a38 + a39
 }.(a39 - a20)
 
-# The same, written last first.
+` "The same, written last first."
 backwards(b0): {
   b39: b38 + 1
   b38: b37 + 1
@@ -130,39 +130,42 @@ backwards(b0): {
   b1: b0 + 1
 }.b39
 
-# Every function here calls the next, and the last calls the first.
+` "Every function here calls the next, and the last calls the first."
 round(n): {
-  c0(k): if(k = 0, 0, c1(k - 1))
-  c1(k): if(k = 0, 1, c2(k - 1))
-  c2(k): if(k = 0, 2, c3(k - 1))
-  c3(k): if(k = 0, 3, c4(k - 1))
-  c4(k): if(k = 0, 4, c5(k - 1))
-  c5(k): if(k = 0, 5, c6(k - 1))
-  c6(k): if(k = 0, 6, c7(k - 1))
-  c7(k): if(k = 0, 7, c8(k - 1))
-  c8(k): if(k = 0, 8, c9(k - 1))
-  c9(k): if(k = 0, 9, c10(k - 1))
-  c10(k): if(k = 0, 10, c11(k - 1))
-  c11(k): if(k = 0, 11, c0(k - 1))
+  c0(k): (k = 0) then(0, c1(k - 1))
+  c1(k): (k = 0) then(1, c2(k - 1))
+  c2(k): (k = 0) then(2, c3(k - 1))
+  c3(k): (k = 0) then(3, c4(k - 1))
+  c4(k): (k = 0) then(4, c5(k - 1))
+  c5(k): (k = 0) then(5, c6(k - 1))
+  c6(k): (k = 0) then(6, c7(k - 1))
+  c7(k): (k = 0) then(7, c8(k - 1))
+  c8(k): (k = 0) then(8, c9(k - 1))
+  c9(k): (k = 0) then(9, c10(k - 1))
+  c10(k): (k = 0) then(10, c11(k - 1))
+  c11(k): (k = 0) then(11, c0(k - 1))
   unused(k): c3(k) + unused(k - 1)
 }.c0(n)
 
-# Scopes that are left empty stand between `x`, `y` and `z` and their use.
+` "Scopes that are left empty stand between `x`, `y` and `z` and their use."
 through(x): { gone: x }.({ y: x * 10 }.({ lost: y absent: lost }.({ z: y * 10 }.(x + y + z))))
 
-# Adds, and binds more tightly than `*`.
-` { precedence: 95 associates: :left }
+` { doc: "Adds, and binds more tightly than `*`."
+    precedence: 95 associates: :left }
 (l ⊞ r): l + r
 
+` "Uses the outer operator, where nothing shadows it."
 outside: 2 * 3 ⊞ 4
 
-# Subtracts, and binds more loosely than `*`.
+` "Uses an operator of its own, from inside another scope."
 inside(m): {
-  ` { precedence: 30 associates: :right }
+  ` { doc: "Subtracts, and binds more loosely than `*`."
+      precedence: 30 associates: :right }
   (l ⊞ r): l - r
   deep(k): { v: m * 3 ⊞ k ⊞ 1 }.v
 }.deep
 
+` "Uses the outer operator, after the block that shadows it."
 after-it(m): { v: m * 3 ⊞ 4 }.v
 
 ` { target: :test-chains }
