@@ -305,19 +305,15 @@ test-type-str: {
          = "[dict(symbol, dict(number, [string]))]"
   t20: (s"dict(string, number)" to-data from-data) = s"dict(string, number)"
 
-  ` "The block type's old constructor name `:Dict` is still accepted for one
-    release and renders in the new spelling (eu-oaz72.129)."
-  t21: ([:t-app, [:t-con, :Dict], s"number" to-data] type-str) = "block(number)"
-  t22: ([:t-app, [:t-con, :Dict], s"number" to-data] from-data) = s"block(number)"
+  ` "The block type's constructor is `:block`; its old name `:Dict` is like any
+    other unknown one (eu-oaz72.210)."
+  t21: (s"block(number)" to-data from-data) = s"block(number)"
+  t22: ([:t-app, [:t-con, :Dict], s"number" to-data] type-str)
+         = ([:t-app, [:t-con, :Other], s"number" to-data] type-str str.replace("Other", "Dict"))
   t23: (s"block(number)" to-data second) = [:t-con, :block]
 
-  ` "An s-string in the deprecated spelling is the same type-data value as
-    the new one at runtime (eu-oaz72.129)."
-  t24: (s"Dict(number)") = (s"block(number)")
-  t25: (s"[Dict(number)]" to-data type-str) = "[block(number)]"
-
   RESULT: [t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15,
-           t16, t17, t18, t19, t20, t21, t22, t23, t24, t25]
+           t16, t17, t18, t19, t20, t21, t22, t23]
     all-true? then(:PASS, :FAIL)
 }
 

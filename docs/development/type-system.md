@@ -118,7 +118,6 @@ rows        ::= '..' | '..' IDENT ( ',' '..' IDENT )* ( ',' '..' )?
   against it. An `s"…"` string does not take it, so write `"!number"`.
 - `_` may stand for the last return type, only beside `result-def`, which then
   names the inferred type.
-- `Dict(T)` is the old spelling of `block(T)`. It is accepted with a warning.
 
 A type may nest 1,000 levels deep as written, and 2,000 with its aliases
 expanded, when it may have 100,000 parts. The limits are in
