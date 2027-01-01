@@ -485,6 +485,22 @@ fn rsplit_line_col(s: &str) -> Option<&str> {
     Some(path)
 }
 
+/// Write the path in a codespan header (`┌─ path:LINE:COL`) with `/`, given
+/// the separator the platform uses.
+///
+/// Windows joins the `-L` directory and an imported file's name with `\`, so
+/// a location in an imported file reads `tests\harness\...` there. Only
+/// headers are rewritten: a backslash anywhere else is part of the message or
+/// of the source excerpt. Where the separator is `/` nothing changes, since a
+/// backslash in a path is then part of a name.
+pub fn header_path_with_slashes(line: &str, separator: char) -> String {
+    if separator != '/' && line.trim_start().starts_with("┌─") {
+        line.replace(separator, "/")
+    } else {
+        line.to_string()
+    }
+}
+
 /// True for a codespan gutter line that carries an excerpt of source text,
 /// e.g. `1391 │ nth(n, l): ...` or `     │        ^^^`.
 fn is_gutter_line(line: &str) -> bool {
@@ -552,11 +568,11 @@ pub fn prelude_excerpt_lines(raw_normalised: &str) -> usize {
 
 /// Turn raw `eu` stderr into snapshot-stable text.
 ///
-/// Everything removed here is either machine-specific (absolute paths, thread
-/// ids), or churns without carrying diagnostic meaning (prelude line numbers,
-/// prelude source excerpts, `rustc` panic line numbers, the MiB a heap-limit
-/// error found needed). Anything else a user would read as part of the
-/// diagnostic is preserved verbatim.
+/// Everything removed here is either machine-specific (absolute paths, path
+/// separators in location headers, thread ids), or churns without carrying
+/// diagnostic meaning (prelude line numbers, prelude source excerpts, `rustc`
+/// panic line numbers, the MiB a heap-limit error found needed). Anything else
+/// a user would read as part of the diagnostic is preserved verbatim.
 pub fn normalise(raw: &str, cwd: &Path) -> String {
     let mut text = strip_ansi(raw);
     // Absolute paths: fixtures are always invoked with repo-relative paths, so
@@ -566,6 +582,10 @@ pub fn normalise(raw: &str, cwd: &Path) -> String {
             text = text.replace(root, "<root>");
         }
     }
+    text = text
+        .split_inclusive('\n')
+        .map(|l| header_path_with_slashes(l, std::path::MAIN_SEPARATOR))
+        .collect();
     text = suppress_prelude_paths(&text);
     text = suppress_prelude_positions(&text);
     let (text, _) = suppress_prelude_excerpts(&text);
