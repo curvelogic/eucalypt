@@ -269,9 +269,12 @@ pub struct Checker {
     /// be solved.
     given_vars: Vec<TypeVarId>,
 
-    /// The type of the call synthesised last, if it is a function still to be
-    /// applied, with the variables in it and what they stand for so far.
-    partial_call: Option<(Type, Substitution)>,
+    /// The call synthesised last, if it is a function still to be applied.
+    partial_call: Option<PartialCall>,
+
+    /// How many times a tuple has had no item at the place that a projection
+    /// gives.
+    missing_items: usize,
 
     /// Accumulated warnings.
     warnings: Vec<TypeWarning>,
@@ -405,6 +408,7 @@ impl Checker {
             var_counter: 0,
             given_vars: Vec::new(),
             partial_call: None,
+            missing_items: 0,
             warnings: Vec::new(),
             aliases: AliasScopes::default(),
             let_scopes: HashMap::new(),
@@ -1089,6 +1093,14 @@ impl Checker {
                     self.record_pattern_types(&scope.pattern);
                 }
                 let body_type = self.synthesise(&scope.body);
+                if let Some(mut call) = self.partial_call.take() {
+                    // One left from a function defined here has names that are
+                    // no longer in scope.
+                    if call.is_of(&scope.body) {
+                        self.take_out_of_scope(&mut call);
+                    }
+                    self.partial_call = Some(call);
+                }
                 self.pop_scope();
                 self.aliases.enter(outer);
                 body_type
@@ -2164,40 +2176,8 @@ impl Checker {
         if spine_args.len() == 1 {
             if let Some(index) = self.recognise_projection_index(head) {
                 let synth = self.synthesise_once(spine_args[0]);
-                // Unfold a recursive alias one step so a `Mu`-wrapped prefix-list
-                // (the markup `Element` shape) is projected precisely.
-                let arg_type = match &synth {
-                    Type::Mu(x, body) => unfold_mu(x, body, &synth),
-                    _ => synth.clone(),
-                };
-                if let Type::Tuple(ref elems) = arg_type {
-                    if let Some(ty) = elems.get(index) {
-                        return ty.clone();
-                    } else {
-                        // Out-of-range index — warn and return any.
-                        let smid = head.smid();
-                        let warning = TypeWarning::new(format!("tuple index {index} out of range"))
-                            .at(smid)
-                            .with_note(format!("tuple has {} elements", elems.len()));
-                        self.warnings.push(warning);
-                        return Type::Any;
-                    }
-                }
-                // Prefix-list projection (§5.2).  An index inside the fixed
-                // prefix is precise; an index past it lands in the homogeneous
-                // tail, which may be empty at runtime, so it synthesises as `t!`
-                // (`t | ExecutionError`) rather than bare `t` — the possible
-                // absence is carried in the type (owner decision Q2).
-                if let Type::PrefixList {
-                    ref prefix,
-                    ref tail,
-                } = arg_type
-                {
-                    if let Some(ty) = prefix.get(index) {
-                        return ty.clone();
-                    } else {
-                        return Type::fallible(tail.as_ref().clone());
-                    }
+                if let Some(item) = self.item_at(&synth, index, head.smid()) {
+                    return item;
                 }
                 // Not a Tuple or prefix-list — fall through to generic path.
             }
@@ -2278,7 +2258,8 @@ impl Checker {
         // When the head has no constraints (the common case), fall back to the
         // ordinary `synthesise(func)` path.
         self.partial_call = None;
-        let (func_type, pending_constraints): (Type, Vec<Constraint>) = {
+        let mut prefix_call = None;
+        let func_type = {
             let head_scheme = self.lookup_scheme_for_expr(head);
             if let Some(ref scheme) = head_scheme {
                 if !scheme.constraints.is_empty() {
@@ -2289,62 +2270,429 @@ impl Checker {
                     // Apply any prefix args (from the flattened spine) to the
                     // freshened head body to arrive at the partially-applied
                     // type that `synthesise(func)` would normally produce.
-                    let mut pre_subst = Substitution::new();
-                    let ft = prefix_args.iter().fold(head_body, |t, a| {
-                        self.apply_one_with_subst(
-                            a.smid(),
-                            t,
-                            a,
-                            &mut pre_subst,
-                            func_name.as_deref(),
-                            call_site,
-                        )
-                    });
-                    (apply_subst(&ft, &pre_subst), constraints)
+                    let mut prefix = PartialCall::new(head_body);
+                    prefix.constraints = constraints;
+                    for arg in &prefix_args {
+                        self.apply_to_argument(&mut prefix, arg, func_name.as_deref(), call_site);
+                    }
+                    prefix.ty = apply_subst(&prefix.ty, &prefix.subst);
+                    prefix.subst = Substitution::new();
+                    let ty = prefix.ty.clone();
+                    prefix_call = Some(prefix);
+                    ty
                 } else {
-                    (self.synthesise(func), Vec::new())
+                    self.synthesise(func)
                 }
             } else {
-                (self.synthesise(func), Vec::new())
+                self.synthesise(func)
             }
         };
 
         // `x same(y)` is `same(y)` applied to `x`: go on from what `y` left, where
         // variables may yet be widened, not from the type of `same(y)`.
-        let (mut current_type, mut subst) = match self.partial_call.take() {
-            Some((ty, subst)) if apply_subst(&ty, &subst) == func_type => (ty, subst),
-            _ => (func_type, Substitution::new()),
+        let mut call = match (prefix_call, self.partial_call.take()) {
+            (Some(call), _) => call,
+            (None, Some(mut call)) if call.shown == func_type => {
+                if !call.is_of(func) {
+                    // One of several that `func` may be, accepted as it is.
+                    call.is_settled = true;
+                    call.warnings.clear();
+                }
+                call
+            }
+            _ => PartialCall::new(func_type),
         };
+        call.id = args.as_ptr() as usize;
+        call.smid = smid;
 
         for arg in args {
-            // Use the argument's own Smid so warnings point at the offending
-            // argument, not the function call site.
-            let arg_smid = arg.smid();
-            current_type = self.apply_one_with_subst(
-                arg_smid,
-                current_type,
-                arg,
-                &mut subst,
-                func_name.as_deref(),
-                call_site,
-            );
+            self.apply_to_argument(&mut call, arg, func_name.as_deref(), call_site);
         }
-
-        // ── Constraint discharge (B2) ─────────────────────────────────────────
-        //
-        // After all arguments have been applied, the accumulated substitution
-        // `subst` maps fresh type variables to their concrete types.  Discharge
-        // each pending constraint: if the operator does not accept the resolved
-        // argument types, emit a type warning.
-        for constraint in &pending_constraints {
-            self.discharge_constraint(constraint, &subst, smid);
-        }
-
-        // Apply the accumulated substitution to resolve any remaining vars.
-        let ty = apply_subst(&current_type, &subst);
-        self.partial_call =
-            matches!(current_type, Type::Function(..)).then_some((current_type, subst));
+        self.settle(&mut call);
+        let ty = call.shown.clone();
+        self.partial_call = matches!(call.ty, Type::Function(..)).then_some(call);
         ty
+    }
+
+    // ── Projections given as functions ───────────────────────────────────────
+
+    /// Apply `call` to one more argument, and keep back what it warns of for
+    /// [`Self::settle`].
+    ///
+    /// A projection such as `second` has here the type written for it,
+    /// `[a] → a`, which takes a pair for a list with items of one type.
+    fn apply_to_argument(
+        &mut self,
+        call: &mut PartialCall,
+        arg: &RcExpr,
+        func_name: Option<&str>,
+        call_site: CallSite,
+    ) {
+        let mut given = GivenArgument {
+            arg: arg.clone(),
+            ty: None,
+            projector: None,
+            reported: Vec::new(),
+            func_name: func_name.map(str::to_owned),
+            call_site,
+        };
+        let is_typed_by_param = match (&*arg.inner, &call.ty) {
+            (Expr::Lam(..), _) => true,
+            (Expr::List(..), Type::Function(param, _)) => matches!(**param, Type::Tuple(_)),
+            _ => false,
+        };
+        let warnings;
+        let mut found = None;
+        if is_typed_by_param {
+            warnings = self.warnings.len();
+        } else {
+            let (ty, projector) = self.synthesise_projector(arg);
+            warnings = self.warnings.len();
+            if takes_function(&call.ty, &call.subst) {
+                given.projector = projector;
+            }
+            found = Some(ty.clone());
+            // What was kept back of a call given is wrong here too, for a list.
+            if let Some(Projector::Call(inner)) = &given.projector {
+                call.warnings.extend(inner.warnings.iter().cloned());
+            }
+            // A parameter with no variables says what pair the projection has.
+            if let (Some(projector), Type::Function(param, _)) = (&given.projector, &call.ty) {
+                if param.is_closed() {
+                    let param = param.clone();
+                    found = self.projector_type(projector, &param, arg).or(found);
+                }
+            }
+            given.ty = Some(ty);
+        }
+        let reported = is_typed_by_param.then(|| self.warned_annotation_smids.clone());
+        let ty = std::mem::replace(&mut call.ty, Type::Any);
+        call.ty = self.apply_to_given(ty, &given, found, &mut call.subst);
+        call.warnings.extend(self.warnings.drain(warnings..));
+        if let Some(reported) = reported {
+            let now = self.warned_annotation_smids.difference(&reported);
+            given.reported = now.copied().collect();
+        }
+        call.given.push(given);
+    }
+
+    /// Make `call` fit to be typed again outside the scope that it was written
+    /// in, by giving each argument that the parameter's type was needed for the
+    /// type that it has without it.
+    fn take_out_of_scope(&mut self, call: &mut PartialCall) {
+        if call.is_settled {
+            return;
+        }
+        if !call.has_projector() {
+            call.is_settled = call.given.iter().any(|given| given.ty.is_none());
+            return;
+        }
+        for given in &mut call.given {
+            if let Some(Projector::Call(inner)) = &mut given.projector {
+                self.take_out_of_scope(inner);
+            }
+            if given.ty.is_some() {
+                continue;
+            }
+            // What is wrong within it has been found already.
+            let warnings = self.warnings.len();
+            let reported = self.warned_annotation_smids.clone();
+            let lambda_params = self.lambda_params.clone();
+            given.ty = Some(self.synthesise(&given.arg));
+            self.warnings.truncate(warnings);
+            self.warned_annotation_smids = reported;
+            self.lambda_params = lambda_params;
+            // A name has no more to it than its type.
+            given.arg = RcExpr::from(Expr::Name(given.arg.smid(), String::new()));
+        }
+    }
+
+    /// Apply a function of type `ty` to the argument `given`, taken to be of type
+    /// `found`, or of the type that it has for the parameter if that is `None`.
+    fn apply_to_given(
+        &mut self,
+        ty: Type,
+        given: &GivenArgument,
+        found: Option<Type>,
+        subst: &mut Substitution,
+    ) -> Type {
+        let key = expr_key(&given.arg);
+        if let Some(found) = found {
+            self.presynthesised.insert(key, found);
+        }
+        // The argument's own Smid makes warnings point at the offending
+        // argument, not the function call site.
+        let ty = self.apply_one_with_subst(
+            given.arg.smid(),
+            ty,
+            &given.arg,
+            subst,
+            given.func_name.as_deref(),
+            given.call_site,
+        );
+        self.presynthesised.remove(&key);
+        ty
+    }
+
+    /// Give `call`, for the arguments that it has so far, its type, and warn of
+    /// those that do not suit.
+    ///
+    /// What `second` gives for a pair is known only with the type of the pair,
+    /// and in `ps sort-by(second, <)` that comes from a later argument. So the
+    /// pair is found first, from the other arguments, and the call is then typed
+    /// again as if `second` were a function written for that pair alone. The
+    /// argument is right if either way to type the call finds nothing wrong, so a
+    /// projection never brings a warning that its written type does not, unless
+    /// the pair has no such item.
+    fn settle(&mut self, call: &mut PartialCall) {
+        let start = self.warnings.len();
+        for constraint in &call.constraints {
+            self.discharge_constraint(constraint, &call.subst, call.smid);
+        }
+        let mut as_lists = Attempt {
+            ty: call.ty.clone(),
+            warnings: call.warnings.clone(),
+            params: Vec::new(),
+            subst: call.subst.clone(),
+        };
+        as_lists.warnings.extend(self.warnings.drain(start..));
+
+        let mut best = None;
+        if !call.is_settled && call.has_projector() {
+            let missing = self.missing_items;
+            let is_typed_again = call.given.iter().any(|given| given.ty.is_none());
+            let lambda_params = is_typed_again.then(|| self.lambda_params.clone());
+            let (types, is_guess) = self.types_for_pairs(call);
+            let warnings: Vec<_> = self.warnings.drain(start..).collect();
+            if self.missing_items > missing {
+                as_lists.warnings.extend(warnings.iter().cloned());
+            }
+            if !types.is_empty() {
+                best = self.attempt(call, &types, true).map(|mut typed| {
+                    typed.warnings.extend(warnings);
+                    typed
+                });
+                // One that rests on a guess has to be better.
+                let (most, guess) = (as_lists.warnings.len(), usize::from(is_guess));
+                best = best.filter(|best| best.warnings.len() + guess <= most);
+            }
+            if let (None, Some(lambda_params)) = (&best, lambda_params) {
+                self.lambda_params = lambda_params;
+            }
+        }
+        let best = best.unwrap_or(as_lists);
+        call.shown = apply_subst(&best.ty, &best.subst);
+        if !best.warnings.is_empty() {
+            // Each is given once, whatever the call is applied to next.
+            call.is_settled = true;
+            call.ty = best.ty;
+            call.subst = best.subst;
+            self.warnings.extend(best.warnings);
+        }
+        if call.is_settled {
+            call.warnings.clear();
+        }
+    }
+
+    /// The type that each projection given to `call`, by its place among the
+    /// arguments, has for the pair that the other arguments make it take, where
+    /// that is known. Warns if there is no such item.
+    ///
+    /// Where nothing is known of the pair, a projection that may not suit it is
+    /// guessed to, and the second value returned is true.
+    fn types_for_pairs(&mut self, call: &PartialCall) -> (HashMap<usize, Type>, bool) {
+        let mut types = HashMap::new();
+        loop {
+            // The pair for one may come from what another gives, as it does in
+            // `second ; first`.
+            let Some(others) = self.attempt(call, &types, false) else {
+                return (types, false);
+            };
+            let mut found = Vec::new();
+            let mut guesses = Vec::new();
+            for (place, param) in &others.params {
+                let given = &call.given[*place];
+                let (Some(projector), Some(written)) = (&given.projector, &given.ty) else {
+                    continue;
+                };
+                let wanted = apply_subst(param, &others.subst);
+                let ty = self.projector_type(projector, &wanted, &given.arg);
+                match ty {
+                    Some(ty) => found.push((*place, ty)),
+                    None => {
+                        guesses.extend(projector.guess(&wanted, written).map(|ty| (*place, ty)))
+                    }
+                }
+            }
+            if found.is_empty() {
+                let is_guess = !guesses.is_empty();
+                types.extend(guesses);
+                return (types, is_guess);
+            }
+            types.extend(found);
+        }
+    }
+
+    /// Type `call` afresh, with the type in `types` for each projection there. One
+    /// that has none is left out, unless `is_whole`.
+    ///
+    /// `None` if one is left out where no one function type is wanted.
+    fn attempt(
+        &mut self,
+        call: &PartialCall,
+        types: &HashMap<usize, Type>,
+        is_whole: bool,
+    ) -> Option<Attempt> {
+        let warnings = self.warnings.len();
+        // An annotation in a lambda typed again is to be warned of again.
+        for smid in call.given.iter().flat_map(|given| &given.reported) {
+            self.warned_annotation_smids.remove(smid);
+        }
+        let mut ty = call.start.clone();
+        let mut subst = Substitution::new();
+        let mut params = Vec::new();
+        for (place, given) in call.given.iter().enumerate() {
+            if given.projector.is_some() {
+                ty = the_overload_taking(ty, given.ty.as_ref(), &subst);
+                if !is_whole && !types.contains_key(&place) {
+                    let Type::Function(param, result) = ty else {
+                        self.warnings.truncate(warnings);
+                        let reported = call.given.iter().flat_map(|given| &given.reported);
+                        self.warned_annotation_smids.extend(reported);
+                        return None;
+                    };
+                    params.push((place, *param));
+                    ty = *result;
+                    continue;
+                }
+            }
+            let found = types.get(&place).or(given.ty.as_ref()).cloned();
+            ty = self.apply_to_given(ty, given, found, &mut subst);
+        }
+        for constraint in &call.constraints {
+            self.discharge_constraint(constraint, &subst, call.smid);
+        }
+        let reported = call.given.iter().flat_map(|given| &given.reported);
+        self.warned_annotation_smids.extend(reported);
+        Some(Attempt {
+            ty,
+            subst,
+            params,
+            warnings: self.warnings.drain(warnings..).collect(),
+        })
+    }
+
+    /// Synthesise `expr`, and say what it is if its type depends on that of the
+    /// pair it is given: a projection, or a call still to be applied that one was
+    /// given to, as `second ; f` is.
+    fn synthesise_projector(&mut self, expr: &RcExpr) -> (Type, Option<Projector>) {
+        self.partial_call = None;
+        let ty = self.synthesise(expr);
+        let call = self.partial_call.take();
+        if let Some(index) = self.projection_index(expr) {
+            let projector = is_type_of_any_projection(&ty).then_some(Projector::Item(index));
+            return (ty, projector);
+        }
+        let projector = call
+            .filter(|call| {
+                call.is_of(expr) && !call.is_settled && call.shown == ty && call.has_projector()
+            })
+            .map(|call| Projector::Call(Box::new(call)));
+        (ty, projector)
+    }
+
+    /// The place in a tuple of the item that `expr`, if it is a projection,
+    /// gives.
+    fn projection_index(&self, expr: &RcExpr) -> Option<usize> {
+        if self.special_fn(expr) == Some(SpecialFn::Head) {
+            return Some(0);
+        }
+        self.recognise_projection_index(peel_meta(expr))
+    }
+
+    /// The type of `projector`, written as `expr`, where a function of type
+    /// `wanted` is, or `None` if it is no more than the type written for it.
+    /// Warns if it cannot take what it is given.
+    fn projector_type(
+        &mut self,
+        projector: &Projector,
+        wanted: &Type,
+        expr: &RcExpr,
+    ) -> Option<Type> {
+        let Type::Function(taken, _) = wanted else {
+            return None;
+        };
+        if matches!(**taken, Type::Var(..)) {
+            return None;
+        }
+        match projector {
+            Projector::Item(index) => {
+                let item = self.item_at(taken, *index, expr.smid())?;
+                Some(Type::Function(taken.clone(), Box::new(item)))
+            }
+            Projector::Call(call) => {
+                let mut call = (**call).clone();
+                let mut wanted = wanted;
+                let mut taken = Vec::new();
+                while let (Type::Function(..), Type::Function(param, rest)) = (&call.ty, wanted) {
+                    let warnings = self.warnings.len();
+                    let given = GivenArgument {
+                        arg: expr.clone(),
+                        ty: Some((**param).clone()),
+                        projector: None,
+                        reported: Vec::new(),
+                        func_name: None,
+                        call_site: CallSite::new(expr.smid(), expr.smid()),
+                    };
+                    let ty = std::mem::replace(&mut call.ty, Type::Any);
+                    call.ty = self.apply_to_given(ty, &given, given.ty.clone(), &mut call.subst);
+                    call.warnings.extend(self.warnings.drain(warnings..));
+                    call.given.push(given);
+                    taken.push(param.clone());
+                    wanted = rest;
+                }
+                self.settle(&mut call);
+                Some(taken.into_iter().rev().fold(call.shown, |result, param| {
+                    Type::Function(param, Box::new(result))
+                }))
+            }
+        }
+    }
+
+    /// The type of the item at `index` of a tuple or prefix list `ty`, or of
+    /// either in a union, or `None` for any other type. Warns if there is none.
+    fn item_at(&mut self, ty: &Type, index: usize, smid: Smid) -> Option<Type> {
+        // An index past the prefix lands in the homogeneous tail, which may be
+        // empty at run time, so the type carries the possible failure.
+        let item = |ty: &Type| match ty {
+            Type::Tuple(items) => items.get(index).cloned(),
+            Type::PrefixList { prefix, tail } => Some(match prefix.get(index) {
+                Some(ty) => ty.clone(),
+                None => Type::fallible(tail.as_ref().clone()),
+            }),
+            _ => None,
+        };
+        // One step into a recursive alias shows a prefix list such as the markup
+        // `Element`.
+        let unfolded = match ty {
+            Type::Mu(x, body) => unfold_mu(x, body, ty),
+            _ => ty.clone(),
+        };
+        match &unfolded {
+            Type::Tuple(items) if index >= items.len() => {
+                let warning = TypeWarning::new(format!("tuple index {index} out of range"))
+                    .at(smid)
+                    .with_note(format!("tuple has {} elements", items.len()));
+                self.warnings.push(warning);
+                self.missing_items += 1;
+                Some(Type::Any)
+            }
+            Type::Union(variants) => {
+                let items: Option<Vec<Type>> = variants.iter().map(item).collect();
+                items.map(Type::union)
+            }
+            ty => item(ty),
+        }
     }
 
     /// Infer the element type of a monadic container from its hint string and
@@ -2466,51 +2814,7 @@ impl Checker {
                 }
 
                 let arg_type = self.synthesise(arg);
-
-                let arg_type = widen_tuple_for(&param_type, arg_type);
-
-                if !is_informative(&arg_type) || !is_informative(&param_applied) {
-                    // Gradual boundary — no warning.  A variable that stood for
-                    // the items of `[]` may now have a type.
-                    if param_applied == Type::Never {
-                        let _ = unify(&param_type, &arg_type, subst);
-                    }
-                    return *result_type;
-                }
-
-                // B5.3 — Partial argument in total parameter position.
-                // When the caller passes a partial result (`T!`) where the function
-                // expects a total value, warn.  The Union consistency rule would
-                // otherwise suppress the warning.  A type variable still to be
-                // solved takes the `T!` whole, so the call may give one.
-                if self.fails_where_total(&arg_type, &param_applied) {
-                    let message = build_arg_mismatch_message(func_name);
-                    self.emit_arg_mismatch(
-                        arg,
-                        call_site,
-                        &param_applied,
-                        &arg_type,
-                        (func_name, &message),
-                    );
-                    return *result_type;
-                }
-
-                let unified = unify(&param_type, &arg_type, subst);
-                keep_given(&self.given_vars, subst);
-                // Fall back to subtyping (e.g. Lens <: Traversal, or a block
-                // literal whose field types are subtypes of the parameter's,
-                // eu-lrybm).
-                let is_taken = unified.is_ok() || takes_argument(&param_applied, &arg_type);
-                if !is_taken || self.fails_where_given(&param_applied, &arg_type, subst) {
-                    let message = build_arg_mismatch_message(func_name);
-                    self.emit_arg_mismatch(
-                        arg,
-                        call_site,
-                        &param_applied,
-                        &arg_type,
-                        (func_name, &message),
-                    );
-                }
+                self.take_argument(arg, &param_type, arg_type, subst, func_name, call_site);
                 *result_type
             }
 
@@ -2595,6 +2899,64 @@ impl Checker {
                 self.synthesise(arg);
                 Type::Any
             }
+        }
+    }
+
+    /// Unify the type `param_type` of a parameter with the type `arg_type` of the
+    /// argument `arg` for it, and warn if the argument does not suit.
+    fn take_argument(
+        &mut self,
+        arg: &RcExpr,
+        param_type: &Type,
+        arg_type: Type,
+        subst: &mut Substitution,
+        func_name: Option<&str>,
+        call_site: CallSite,
+    ) {
+        let param_applied = apply_subst(param_type, subst);
+        let arg_type = widen_tuple_for(param_type, arg_type);
+
+        if !is_informative(&arg_type) || !is_informative(&param_applied) {
+            // Gradual boundary — no warning.  A variable that stood for
+            // the items of `[]` may now have a type.
+            if param_applied == Type::Never {
+                let _ = unify(param_type, &arg_type, subst);
+            }
+            return;
+        }
+
+        // B5.3 — Partial argument in total parameter position.
+        // When the caller passes a partial result (`T!`) where the function
+        // expects a total value, warn.  The Union consistency rule would
+        // otherwise suppress the warning.  A type variable still to be
+        // solved takes the `T!` whole, so the call may give one.
+        if self.fails_where_total(&arg_type, &param_applied) {
+            let message = build_arg_mismatch_message(func_name);
+            self.emit_arg_mismatch(
+                arg,
+                call_site,
+                &param_applied,
+                &arg_type,
+                (func_name, &message),
+            );
+            return;
+        }
+
+        let unified = unify(param_type, &arg_type, subst);
+        keep_given(&self.given_vars, subst);
+        // Fall back to subtyping (e.g. Lens <: Traversal, or a block
+        // literal whose field types are subtypes of the parameter's,
+        // eu-lrybm).
+        let is_taken = unified.is_ok() || takes_argument(&param_applied, &arg_type);
+        if !is_taken || self.fails_where_given(&param_applied, &arg_type, subst) {
+            let message = build_arg_mismatch_message(func_name);
+            self.emit_arg_mismatch(
+                arg,
+                call_site,
+                &param_applied,
+                &arg_type,
+                (func_name, &message),
+            );
         }
     }
 
@@ -3131,7 +3493,11 @@ impl Checker {
             // Length mismatch — fall through to synthesis path for error
         }
 
-        let found = self.synthesise(expr);
+        // A projection over pairs has a type of its own for the pair expected.
+        let (found, projector) = self.synthesise_projector(expr);
+        let found = projector
+            .and_then(|projector| self.projector_type(&projector, expected, expr))
+            .unwrap_or(found);
 
         if !is_informative(&found) {
             return;
@@ -4626,6 +4992,158 @@ enum SpecialFn {
     Filter,
     /// `=>`, which pairs a condition and a result for `cond`.
     Clause,
+}
+
+/// A call, given some or all of its arguments.
+#[derive(Clone)]
+struct PartialCall {
+    /// The address of the last arguments given to it, which says which
+    /// expression it is.
+    id: usize,
+    smid: Smid,
+    /// The type of the function called.
+    start: Type,
+    /// The constraints on the variables in it.
+    constraints: Vec<Constraint>,
+    given: Vec<GivenArgument>,
+    /// Its type, with the variables in it left as they are, if each projection
+    /// given to it has the type written for it.
+    ty: Type,
+    /// What the variables stand for so far.
+    subst: Substitution,
+    /// What is wrong with it so typed, not yet warned of.
+    warnings: Vec<TypeWarning>,
+    /// The type synthesised for it (see [`Checker::settle`]).
+    shown: Type,
+    /// Whether projections given to it have the type written for them, whatever
+    /// it is given next.
+    is_settled: bool,
+}
+
+impl PartialCall {
+    /// A function of type `ty`, given nothing yet.
+    fn new(ty: Type) -> Self {
+        PartialCall {
+            id: 0,
+            smid: Smid::default(),
+            start: ty.clone(),
+            constraints: Vec::new(),
+            given: Vec::new(),
+            shown: ty.clone(),
+            ty,
+            subst: Substitution::new(),
+            warnings: Vec::new(),
+            is_settled: false,
+        }
+    }
+
+    /// Whether this is the call that `expr` is, and not one of several that it
+    /// may be.
+    fn is_of(&self, expr: &RcExpr) -> bool {
+        match &*expr.inner {
+            Expr::App(_, _, args) => args.as_ptr() as usize == self.id,
+            Expr::Meta(_, inner, _) => self.is_of(inner),
+            Expr::Let(_, scope, _) => self.is_of(&scope.body),
+            _ => false,
+        }
+    }
+
+    fn has_projector(&self) -> bool {
+        self.given.iter().any(|given| given.projector.is_some())
+    }
+}
+
+/// An argument given to a call.
+#[derive(Clone)]
+struct GivenArgument {
+    arg: RcExpr,
+    /// The type synthesised for it, or `None` if the parameter's type is needed
+    /// to find it.
+    ty: Option<Type>,
+    projector: Option<Projector>,
+    /// The annotations warned of when the parameter's type was needed.
+    reported: Vec<Smid>,
+    func_name: Option<String>,
+    call_site: CallSite,
+}
+
+/// A function whose type depends on that of the pair it is given.
+#[derive(Clone)]
+enum Projector {
+    /// `first`, `second` and the like: the item at an index.
+    Item(usize),
+    /// A call that was given one, such as `second ; f`.
+    Call(Box<PartialCall>),
+}
+
+impl Projector {
+    /// The type `ty` written for it, without the failure that it allows for, if
+    /// `wanted` does not say what it is given and it may not suit a list.
+    fn guess(&self, wanted: &Type, ty: &Type) -> Option<Type> {
+        let (Type::Function(taken, _), Type::Function(list, item)) = (wanted, ty) else {
+            return None;
+        };
+        let may_not_suit = match self {
+            Projector::Item(_) => is_partial_type(item),
+            Projector::Call(call) => !call.warnings.is_empty(),
+        };
+        (matches!(**taken, Type::Var(..)) && may_not_suit)
+            .then(|| Type::Function(list.clone(), Box::new(without_failure((**item).clone()))))
+    }
+}
+
+/// One way to type a call.
+struct Attempt {
+    /// Its type, with the variables in it left as they are.
+    ty: Type,
+    /// What the variables stand for.
+    subst: Substitution,
+    /// The type of the parameter for each projection left out, by its place
+    /// among the arguments.
+    params: Vec<(usize, Type)>,
+    warnings: Vec<TypeWarning>,
+}
+
+/// Whether a function of type `ty` takes a function as its next argument.
+fn takes_function(ty: &Type, subst: &Substitution) -> bool {
+    match ty {
+        Type::Function(param, _) => matches!(apply_subst(param, subst), Type::Function(..)),
+        Type::Union(overloads) => overloads.iter().any(|ty| takes_function(ty, subst)),
+        _ => false,
+    }
+}
+
+/// The one overload of `ty` that takes a projection whose written type is
+/// `projection`, or `ty` itself if it has no overloads or several take it.
+fn the_overload_taking(ty: Type, projection: Option<&Type>, subst: &Substitution) -> Type {
+    let (Type::Union(overloads), Some(projection)) = (&ty, projection) else {
+        return ty;
+    };
+    let mut taking = overloads.iter().filter(|&overload| {
+        !overloads_taking(std::slice::from_ref(overload), projection, subst).is_empty()
+    });
+    match (taking.next(), taking.next()) {
+        (Some(overload), None) if takes_function(overload, subst) => overload.clone(),
+        _ => ty,
+    }
+}
+
+/// Whether the type `ty` of a projection is one that any projection has, such as
+/// the prelude's `[a] → a`, and not an annotation that says what the list or its
+/// item is. An `[a] → a!` is one too: that the item may be missing is known from
+/// the type of the list.
+fn is_type_of_any_projection(ty: &Type) -> bool {
+    match ty {
+        Type::Forall(_, body) => is_type_of_any_projection(body),
+        Type::Function(list, item) if is_informative(list) => list
+            .as_list()
+            .or_else(|| list.as_non_empty())
+            .is_some_and(|of| {
+                matches!(of, Type::Var(..)) && *of == without_failure((**item).clone())
+            }),
+        Type::Function(..) => true,
+        ty => !is_informative(ty),
+    }
 }
 
 /// Apply a `head`/`tail` projection to a known `Tuple` or `PrefixList` type.
