@@ -157,6 +157,15 @@ struct Shunter<'smap> {
     source_map: &'smap mut SourceMap,
 }
 
+/// Whether an operator is the one put in for a call or a lookup, whose right
+/// operand is the arguments or the name written against it, and no more.
+fn is_call_or_lookup(op: &RcExpr) -> bool {
+    matches!(
+        &*op.inner,
+        Expr::Operator(_, _, _, body) if body.is_pseudocall() || body.is_pseudodot()
+    )
+}
+
 fn is_postfix(op: &RcExpr) -> bool {
     matches!(&*op.inner, Expr::Operator(_, Fixity::UnaryPostfix, _, _))
 }
@@ -272,6 +281,14 @@ impl<'smap> Shunter<'smap> {
                 // until that operand is complete, whatever the precedences.
                 Some(top) if *this_fixity == Fixity::UnaryPrefix && !is_postfix(&top) => {
                     self.push_op(op)
+                }
+                // `f(x) ⊞ y` and `a.b ⊞ y` are operations on `f(x)` and `a.b`
+                // even if `⊞` binds more tightly: neither `(x)` nor `b` is an
+                // operand alone.
+                Some(top) if is_call_or_lookup(&top) => {
+                    self.drop_op();
+                    self.apply_op(top);
+                    self.seat_op(op);
                 }
                 Some(top) => match &*top.inner {
                     Expr::Operator(_, top_fixity, top_prec, _) => {

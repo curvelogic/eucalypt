@@ -129,6 +129,12 @@ Precedence can be specified as:
   such as `:sum`, `:prod` or `:cmp`
 - A numeric value: any integer (higher binds tighter)
 
+A call or a lookup to the left of an operator is always complete first,
+however tightly the operator binds: `f(x) ⊞ y` is `(f(x)) ⊞ y`, and
+`a.b ⊞ y` is `(a.b) ⊞ y`. To the right, an operator above 90, or a
+left-associative one at 90, takes only the name: `y ⊞ f(x)` is then
+`(y ⊞ f)(x)`.
+
 Associativity can be `:left`, `:right`, or omitted (defaults to
 `:left`).
 
