@@ -61,7 +61,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu -e` reads piped input when no input is named** (see *Fixed*). It therefore waits for standard input to end: a program that runs `eu -e` with standard input left open, or in a shell `while read` loop whose lines it would take, should redirect it from `/dev/null`.
 - **Importing standard input or a pipe as a stream in two declarations is an error** (see *Fixed*): the first to be read got the lines and the other got none.
 - **`-t` with `-e` is a usage error** (see *Fixed*).
-- **A monadic bracket pair ends with the block, or the named import, that declares it** (see *Fixed*): one whose `bind` and `return` are names, as in `⟦{}⟧: { :monad bind: my-bind return: my-return }`, also worked after that block, and in `b.( … )` for a block or import `b` that has the pair. Such code now uses a pair of the same brackets from around it, so **its value can change with no error**, and it is an error where there is no such pair. A file's own `⟦x⟧: …` also stops it using an imported monadic pair of the same brackets.
+- **A monadic bracket pair ends with the block, or the named import, that declares it** (see *Fixed*): one whose `bind` and `return` are names, as in `⟦{}⟧: { :monad bind: my-bind return: my-return }`, or that gives a `namespace:`, also worked after that block, and in `b.( … )` for a block or import `b` that has the pair. Such code now uses a pair of the same brackets from around it, so **its value can change with no error**, and it is an error where there is no such pair. A file's own `⟦x⟧: …` also stops it using an imported monadic pair of the same brackets.
 - **The first file found is the one read** (see *Fixed*): one that is not UTF-8 text is an error, where the search went on to the next of that name.
 - **`eu x.xml` and an import of `x.xml` read XML** (see *Fixed*): without `xml@` the file was read as eucalypt.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
@@ -304,7 +304,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 ### Known limits
 
 - An expression nested thousands of levels deep is slow to compile: a sum of 9,000 terms takes about 10 seconds.
-- A monadic bracket pair can be the wrong one in a few rare places, with no error. In a block that has metadata of its own, a pair with its `bind` and `return` written inline is not used after the block's dot. If a later input on the command line defines a function with the name of an earlier pair's `bind` or `return`, that function is used. An input that only uses a pair, when it is named twice, keeps the first meaning. In `{ … }.{ … }.( … )`, the last part also gets the first block's pairs, which can make an error of an expression that should work.
+- A monadic bracket pair can be the wrong one in a few rare places, with no error. In a block that has metadata of its own, a pair with its `bind` and `return` written inline is not used after the block's dot. If a later input on the command line defines a function with the name of an earlier pair's `bind` or `return`, that function is used. An input that only uses a pair, when it is named twice, keeps the first meaning. A pair marked `export: :internal` can still be used by the next input. In `{ … }.{ … }.( … )`, the last part also gets the first block's pairs, which can make an error of an expression that should work.
 
 ## [0.16.4] - 2026-12-25
 
