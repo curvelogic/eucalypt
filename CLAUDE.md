@@ -152,8 +152,8 @@ eu-7oshh A/B study showed parity or a bytecode win everywhere that mattered
 — see `internal/reports/2026-08-03-engine-ab-study.md`). There is no
 longer a second engine to compare against, so the bc-vs-hs protocol below is
 historical, and the `cargo xtask engine-ab` command that automated it is
-deleted. Run comparisons by hand, for example of predecoded against byte
-dispatch.
+deleted. Run comparisons by hand, for example of a build before and after a
+change.
 
 - **Protocol (historical bc/hs form):** `internal/engine-ab/PROTOCOL.md`
   — interleaved pairs on a quiet machine, ticks-first, wall median-of-N with

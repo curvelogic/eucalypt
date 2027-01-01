@@ -319,9 +319,6 @@ row:
 
 ### 5.9 The engine
 
-- **Delete byte dispatch** (0.17, eu-1hcw). Pre-decoded dispatch is the default,
-  and the older path is kept behind `EU_PREDECODE=0` only until it has proved
-  unnecessary.
 - **Collection inside built-in functions** (0.18, design agreed under
   eu-xind0.15). Built-in functions that build large results are converted, group
   by group, to hold their values through rooted handles, so that the collector

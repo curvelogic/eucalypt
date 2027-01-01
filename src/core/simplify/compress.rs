@@ -1,8 +1,6 @@
 //! Compress a pruned tree to remove all eliminated bindings
 use crate::core::binding::{BoundVar, Scope, Var};
 use crate::core::expr::*;
-use crate::core::transform::succ;
-use std::collections::VecDeque;
 
 pub fn compress(expr: &RcExpr) -> RcExpr {
     ScopeCompressor::default().compress(expr)
@@ -12,27 +10,44 @@ pub type Permutation = Vec<Option<usize>>;
 
 #[derive(Default)]
 pub struct ScopeCompressor {
-    /// How to permute bindings for nested scopes
-    perms: VecDeque<Permutation>,
+    /// The scopes around the current expression, innermost last
+    scopes: Vec<CompressedScope>,
+}
+
+/// A scope, and what becomes of it.
+struct CompressedScope {
+    /// How to permute its bindings
+    perm: Permutation,
+    /// How many of the scopes from the outermost to this one go, having no
+    /// bindings left
+    gone_to_here: u32,
 }
 
 impl ScopeCompressor {
-    /// Enter a let or lambda scope and store a permutation of binder indexes
-    fn enter(&mut self, perm: Permutation) {
-        self.perms.push_front(perm);
+    /// How many of the scopes around the current expression go
+    fn gone(&self) -> u32 {
+        self.scopes.last().map_or(0, |s| s.gone_to_here)
     }
 
-    /// Pop a permutation
+    /// Enter a let or lambda scope, saying what becomes of its binder indexes
+    /// and whether the scope itself goes
+    fn enter(&mut self, perm: Permutation, goes: bool) {
+        let gone_to_here = self.gone() + u32::from(goes);
+        self.scopes.push(CompressedScope { perm, gone_to_here });
+    }
+
+    /// Leave a scope
     fn exit(&mut self) {
-        self.perms.pop_front();
+        self.scopes.pop();
     }
 
-    /// Update a bound var according to the relevant permutation
+    /// Update a bound var according to the relevant permutation, and for the
+    /// scopes between it and its binding that go
     fn encounter(&mut self, bound_var: &BoundVar) -> Option<BoundVar> {
-        let perm = &self.perms[bound_var.scope as usize];
-        let reindex = perm.get(bound_var.binder as usize).cloned().flatten();
+        let scope = &self.scopes[self.scopes.len() - 1 - bound_var.scope as usize];
+        let reindex = scope.perm.get(bound_var.binder as usize).cloned().flatten();
         reindex.map(|i| BoundVar {
-            scope: bound_var.scope,
+            scope: bound_var.scope - (self.gone() - scope.gone_to_here),
             binder: i as u32,
             name: bound_var.name.clone(),
         })
@@ -41,7 +56,10 @@ impl ScopeCompressor {
     pub fn compress(&mut self, expr: &RcExpr) -> RcExpr {
         match &*expr.inner {
             Expr::Let(s, scope, t) => {
-                self.enter(permutation_from_let_scope(scope));
+                let perm = permutation_from_let_scope(scope);
+                // optimise away a let with no bindings left entirely
+                let goes = perm.iter().all(Option::is_none);
+                self.enter(perm, goes);
 
                 let new_bindings: Vec<CoreBinding<RcExpr>> = scope
                     .pattern
@@ -53,7 +71,9 @@ impl ScopeCompressor {
 
                 self.exit();
 
-                if !new_bindings.is_empty() {
+                if goes {
+                    new_body
+                } else {
                     RcExpr::from(Expr::Let(
                         *s,
                         Scope {
@@ -62,13 +82,10 @@ impl ScopeCompressor {
                         },
                         *t,
                     ))
-                } else {
-                    // optimise away the let entirely
-                    succ::pred(&new_body)
                 }
             }
             Expr::Lam(_, _, scope) => {
-                self.enter(permutation_from_lam_scope(scope));
+                self.enter(permutation_from_lam_scope(scope), false);
                 let ret = expr.walk(|e| self.compress(e));
                 self.exit();
                 ret
@@ -148,6 +165,40 @@ pub mod tests {
         let expected = let_(
             vec![(a.clone(), let_(vec![(e.clone(), num(2))], var(e)))],
             var(a),
+        );
+
+        assert_eq!(compress(&sample), expected);
+    }
+
+    /// A variable loses a scope for each let between it and its binding that
+    /// goes, and no other.
+    #[test]
+    pub fn lets_that_go_are_allowed_for() {
+        let gone =
+            |name: &str, body| let_(vec![(free(name), RcExpr::from(Expr::ErrEliminated))], body);
+        let uses = || {
+            app(
+                bif("ADD"),
+                vec![var(free("x")), var(free("y")), var(free("z"))],
+            )
+        };
+
+        let sample = gone(
+            "a",
+            let_(
+                vec![(free("x"), num(1))],
+                gone(
+                    "b",
+                    lam(
+                        vec![free("y")],
+                        gone("c", gone("d", let_(vec![(free("z"), num(2))], uses()))),
+                    ),
+                ),
+            ),
+        );
+        let expected = let_(
+            vec![(free("x"), num(1))],
+            lam(vec![free("y")], let_(vec![(free("z"), num(2))], uses())),
         );
 
         assert_eq!(compress(&sample), expected);

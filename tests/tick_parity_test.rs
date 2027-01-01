@@ -61,16 +61,16 @@
 //! Not an exact tick count (too brittle across codegen changes) — instead
 //! that the source-prelude handicap on a fused, strict-recursion program
 //! stays within a small bound. Since the handicap is now closed (ratio
-//! ~1.0000000225, i.e. real parity), the caps below are pure regression
-//! tripwires, not a documented-handicap allowance: they exist to catch a
+//! ~1.0000000225, i.e. real parity), the cap below is a pure regression
+//! tripwire, not a documented-handicap allowance: it exists to catch a
 //! *reintroduction* of the demand-analysis divergence (e.g. a future
 //! `analyse_demand` or inline-pass change that reintroduces Meta-blindness
 //! for some binding class), not to tolerate a known gap. Halved 2026-07-16
-//! (owner ruling, eu-vcr8) from the pre-closure caps of 1.12 / 1.13 — with
-//! the measured ratio at ~1.00000002, even the halved caps (1.06 / 1.065)
-//! leave roughly six orders of magnitude of headroom over the actual noise
-//! floor, so tightening costs nothing in false-positive risk while cutting
-//! the regression window in half.
+//! (owner ruling, eu-vcr8) from the pre-closure cap of 1.13 — with
+//! the measured ratio at ~1.00000002, even the halved cap leaves roughly six
+//! orders of magnitude of headroom over the actual noise floor, so
+//! tightening costs nothing in false-positive risk while cutting the
+//! regression window in half.
 //!
 //! If the binary under test was built *without* a prelude blob (e.g. a
 //! bare `cargo test` run without first running `cargo xtask
@@ -86,26 +86,12 @@ mod common;
 use common::BoundedOutput;
 use std::path::Path;
 
-/// Regression tripwire cap for the byte-dispatch engine. The handicap this
-/// guards is closed (measured ratio ~1.0000000225 on `fib(30)`, bead
-/// eu-npp9) — 1.06 is not a documented allowance, it is headroom over
-/// measurement noise for a ratio that should sit at ~1.00. Halved
-/// 2026-07-16 from 1.12 (owner ruling, eu-vcr8) now that parity is
-/// confirmed; still enormous relative to the actual noise floor, so a
-/// regression that reopens the old demand-analysis gap (or any similar
-/// divergence) will trip this long before the true ratio approaches 1.06.
-const MAX_SOURCE_PRELUDE_RATIO: f64 = 1.06;
-
-/// Regression tripwire cap under the pre-decoded engine (the default as of
-/// Phase 2, eu-vcr8; bead eu-2sa6.13). Kept marginally above
-/// [`MAX_SOURCE_PRELUDE_RATIO`] for
-/// consistency with the byte-dispatch cap's historical relationship (BV2's
-/// `Op::Ann` elimination shrinks `machine_ticks` uniformly on both configs,
-/// which mechanically inflates a ratio computed from smaller numbers by the
-/// same absolute gap) — but with the underlying handicap now closed, that
-/// baseline-shrink effect acts on an already-negligible ~2-tick gap and is
-/// itself noise-scale. Halved 2026-07-16 from 1.13 (owner ruling, eu-vcr8).
-const MAX_SOURCE_PRELUDE_RATIO_PREDECODE: f64 = 1.065;
+/// Regression tripwire cap. The handicap this guards is closed (measured
+/// ratio ~1.0000000225 on `fib(30)`, bead eu-npp9) — 1.065 is not a
+/// documented allowance, it is headroom for a ratio that should sit at ~1.00.
+/// A regression that reopens the old demand-analysis gap (or any similar
+/// divergence) will trip it.
+const MAX_SOURCE_PRELUDE_RATIO: f64 = 1.065;
 
 fn eu_binary() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_eu"))
@@ -165,31 +151,12 @@ fn source_prelude_tick_parity_tripwire() {
 
     let ratio = source_ticks as f64 / blob_ticks as f64;
 
-    // The pre-decoded engine shrinks `machine_ticks` uniformly via
-    // Ann-elimination, inflating this ratio without changing the absolute
-    // handicap (see `MAX_SOURCE_PRELUDE_RATIO_PREDECODE`). The spawned `eu`
-    // inherits `EU_PREDECODE` from this process, so both `run_ticks` calls
-    // above measured whichever dispatch path this test itself runs under —
-    // select the matching cap.
-    //
-    // Since Phase 2 (eu-vcr8) pre-decoded dispatch is the *default*: it is
-    // selected unless `EU_PREDECODE=0` opts out (eu-1hcw retains the
-    // byte-dispatch path through its soak period).
-    let predecode = std::env::var("EU_PREDECODE").as_deref() != Ok("0");
-    let cap = if predecode {
-        MAX_SOURCE_PRELUDE_RATIO_PREDECODE
-    } else {
-        // The byte-dispatch engine (bytecode with EU_PREDECODE=0), measured
-        // at near-exact parity (eu-npp9), well inside this cap.
-        MAX_SOURCE_PRELUDE_RATIO
-    };
-
     assert!(
-        source_ticks as f64 <= blob_ticks as f64 * cap,
+        source_ticks as f64 <= blob_ticks as f64 * MAX_SOURCE_PRELUDE_RATIO,
         "source-prelude tick handicap has grown beyond the tripwire bound \
          (eu-2sa6.5 / eu-npp9 — the handicap itself is closed, this is a pure \
          regression guard): default={blob_ticks} ticks, --source-prelude={source_ticks} ticks, \
-         ratio={ratio:.4} > {cap} (predecode={predecode}). If this binary embeds no prelude \
+         ratio={ratio:.4} > {MAX_SOURCE_PRELUDE_RATIO}. If this binary embeds no prelude \
          blob, default and --source-prelude use the identical code path and this assertion \
          should be trivially satisfied — a failure here with no blob present points at a \
          different regression, not the (closed) historical handicap."

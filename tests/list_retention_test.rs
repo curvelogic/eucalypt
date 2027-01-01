@@ -16,8 +16,6 @@
 //! 1,026 (source prelude) or 1,031 (blob, with the blob demand-analysis fix
 //! #1278 and the `beta_reduce` body reduction) with the fix, ~10,000-11,000
 //! without closed bindings.
-//!
-//! Both dispatch paths are exercised (`EU_PREDECODE=0` selects byte dispatch).
 
 use std::path::Path;
 use std::process::Command;
@@ -27,8 +25,8 @@ fn eu_binary() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_eu"))
 }
 
-/// Peak heap blocks and stdout for `fixture` under the given dispatch path.
-fn run(fixture: &str, predecode: &str) -> (u64, String) {
+/// Peak heap blocks and stdout for `fixture`.
+fn run(fixture: &str) -> (u64, String) {
     use wait_timeout::ChildExt;
     let dir = tempfile::tempdir().unwrap();
     let stats = dir.path().join("stats.json");
@@ -40,7 +38,6 @@ fn run(fixture: &str, predecode: &str) -> (u64, String) {
         .arg("--statistics-file")
         .arg(&stats)
         .arg(fixture)
-        .env("EU_PREDECODE", predecode)
         .stdout(std::fs::File::create(&out_path).unwrap())
         .stderr(std::fs::File::create(&err_path).unwrap())
         .spawn()
@@ -79,24 +76,21 @@ fn run(fixture: &str, predecode: &str) -> (u64, String) {
 /// Peak-block bound for both prelude modes. Unfixed, 200,000 cells peak at
 /// about 10,000-11,000 blocks (either mode). With closed bindings, the
 /// blob demand-analysis fix and `beta_reduce`'s body reduction, both modes
-/// and both dispatch paths peak at 1,026-1,031; the bound leaves a little
-/// headroom above that and sits an order of magnitude below the unfixed
-/// figure.
+/// peak at 1,026-1,031; the bound leaves a little headroom above that and
+/// sits an order of magnitude below the unfixed figure.
 const PEAK_BLOCK_BOUND: u64 = 1100;
 
 fn assert_bounded_space(fixture: &str, expect: &str) {
-    for predecode in ["1", "0"] {
-        let (peak, stdout) = run(fixture, predecode);
-        assert!(
-            stdout.lines().any(|l| l == expect),
-            "{fixture} (EU_PREDECODE={predecode}): unexpected output {stdout}"
-        );
-        assert!(
-            peak <= PEAK_BLOCK_BOUND,
-            "{fixture} (EU_PREDECODE={predecode}) peaked at {peak} heap blocks: \
-             the consumed list prefix is being retained through a frame"
-        );
-    }
+    let (peak, stdout) = run(fixture);
+    assert!(
+        stdout.lines().any(|l| l == expect),
+        "{fixture}: unexpected output {stdout}"
+    );
+    assert!(
+        peak <= PEAK_BLOCK_BOUND,
+        "{fixture} peaked at {peak} heap blocks: the consumed list prefix is \
+         being retained through a frame"
+    );
 }
 
 #[test]

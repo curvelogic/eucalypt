@@ -477,7 +477,7 @@ binding warns and registers nothing.
 | `{..r, ..s}`       | row concatenation (union of r and s)   |
 | `{k: T}`           | closed record — no other field allowed |
 | `block`            | any block (no known shape), = `{..}`   |
-| `block(T)`         | homogeneous block — all values type T (`Dict(T)` deprecated) |
+| `block(T)`         | homogeneous block — all values type T |
 | `"value"`          | literal string — subtype of `string`; c-string escapes for the quotes: `c"\"value\""` |
 | `:name`            | literal symbol — subtype of `symbol`   |
 | `A -> B`           | function                               |
