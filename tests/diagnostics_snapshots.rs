@@ -126,28 +126,9 @@ fn capture_all() -> &'static [Snapshot] {
     })
 }
 
-/// Windows is out of scope for this gate.
-///
-/// The goldens embed repo-relative fixture paths and verbatim source excerpts,
-/// and neither Windows path rendering nor a CRLF checkout of the corpus has
-/// been verified against them. Rather than let an unverified platform decide
-/// whether master is red, the gate announces itself as skipped there and runs
-/// on Linux and macOS, which is where diagnostics rendering is exercised.
-/// Tracked by eu-1tkk.7.22.
-fn skip_on_windows(what: &str) -> bool {
-    if cfg!(windows) {
-        eprintln!("SKIPPED on Windows: {what} (see eu-1tkk.7.22)");
-        return true;
-    }
-    false
-}
-
 /// Compare one mode's half of every golden against a fresh capture, or rewrite
 /// the goldens when blessing.
 fn check_mode(mode: Mode) {
-    if skip_on_windows("diagnostic snapshot gate") {
-        return;
-    }
     let dir = snapshot_dir();
     let snapshots = capture_all();
 
@@ -325,7 +306,7 @@ fn blob_prelude_snapshots_match() {
 #[cfg(prelude_blob_ok)]
 #[test]
 fn divergence_inventory_is_current() {
-    if blessing() || skip_on_windows("blob/source divergence inventory") {
+    if blessing() {
         return;
     }
     let snapshots = capture_all();
@@ -354,7 +335,7 @@ fn divergence_inventory_is_current() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 mod normalisation {
-    use super::engine::{facts, normalise, Primary};
+    use super::engine::{facts, header_path_with_slashes, normalise, Primary};
     use std::path::Path;
 
     fn norm(s: &str) -> String {
@@ -391,6 +372,32 @@ mod normalisation {
     fn replaces_the_checkout_path() {
         let raw = "error: could not read /tmp/some/checkout/foo.eu\n";
         assert_eq!(norm(raw), "error: could not read <root>/foo.eu\n");
+    }
+
+    /// A location in an imported file is rendered with the platform's
+    /// separator, so the goldens hold one spelling for all of them. A
+    /// backslash outside the header is content, and stays.
+    #[test]
+    fn location_headers_use_forward_slashes() {
+        let header = "  ┌─ tests\\harness\\errors\\testdata\\infinity.yaml:2:8";
+        let slashed = "  ┌─ tests/harness/errors/testdata/infinity.yaml:2:8";
+        assert_eq!(header_path_with_slashes(header, '\\'), slashed);
+        assert_eq!(header_path_with_slashes(header, '/'), header);
+
+        for content in ["2 │ result: c\"a\\tb\"", "  help: write it as \\{"] {
+            assert_eq!(header_path_with_slashes(content, '\\'), content);
+        }
+    }
+
+    /// The same through `normalise`, with a header this platform would render.
+    #[test]
+    fn normalises_separators_in_location_headers() {
+        let file = ["tests", "harness", "a.yaml"].join(std::path::MAIN_SEPARATOR_STR);
+        let excerpt = "  │\n2 │ x: c\"a\\tb\"\n";
+        assert_eq!(
+            norm(&format!("error: boom\n  ┌─ {file}:2:8\n{excerpt}")),
+            format!("error: boom\n  ┌─ tests/harness/a.yaml:2:8\n{excerpt}")
+        );
     }
 
     #[test]

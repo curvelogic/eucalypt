@@ -88,6 +88,7 @@ A snapshot is only useful if a diff means the *diagnostic* changed.
 |---|---|
 | ANSI colour | terminal-dependent |
 | the checkout's absolute path | machine-dependent |
+| `\` between directories in a location header, written as `/` | Windows joins an imported file's path with it |
 | `[prelude]:LINE:COL` → `[prelude]` | prelude line numbers move on every edit to `lib/prelude.eu`; the combinator *name* is the part that carries meaning and is kept |
 | a `lib/*.eu` path → `[prelude]` | a real filesystem path reaching a diagnostic would embed a machine-specific path in a golden |
 | prelude **source excerpts** | rustc's `ignore-directory-in-diagnostics-source-blocks` analogue: library source the user did not write and cannot change |
