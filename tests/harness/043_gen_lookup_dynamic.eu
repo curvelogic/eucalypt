@@ -23,7 +23,7 @@ tests: {
   # Only free vars in the name context are treated dynamically
   ι: ab.({ a: 3 b: 4}.b) //= 4
   κ: a1.({ c: a }.c) //= 1
-  λ: a1.({ c: a b: 1 }.[b, c]) //= [1, 1]
+  'λ': a1.({ c: a b: 1 }.[b, c]) //= [1, 1]
   μ: abc.4 //= 4
   ν: abc.:d //= :d
 

@@ -3,7 +3,7 @@ use crate::common::input;
 use crate::common::pipe::emit_to_stderr;
 use crate::common::sourcemap::*;
 use crate::core::desugar::desugarable::Desugarable;
-use crate::core::desugar::{Content, Desugarer};
+use crate::core::desugar::{desugarable::ReservedName, Content, Desugarer};
 use crate::core::expr::{mask_internal_free_vars, RcExpr};
 use crate::core::transform::passes::{CompiledPrelude, CoreErrors, DeclaredTypes, Pass, Program};
 use crate::core::unit::TranslationUnit;
@@ -60,6 +60,13 @@ impl Desugarable for ParsedAst {
         match self {
             ParsedAst::Unit(unit) => unit.bound_names(),
             ParsedAst::Soup(soup) => soup.bound_names(),
+        }
+    }
+
+    fn reserved_names(&self) -> Vec<ReservedName> {
+        match self {
+            ParsedAst::Unit(unit) => unit.reserved_names(),
+            ParsedAst::Soup(soup) => soup.reserved_names(),
         }
     }
 }

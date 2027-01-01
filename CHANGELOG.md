@@ -88,6 +88,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A second value after a number, `true`, `false` or `null` on a line of JSON Lines is an error** (see *Fixed*): `1 2` was read as the string `1 2`.
 - **`eu` warns about mistakes in metadata and about an expression at the start of a file or block** (see *Fixed*): these passed in silence, so `eu check --strict` can fail on a file that it accepted.
 - **`eu` warns when a function is compared with a value** (see *Added*): `r: count = 3` passed in silence, so `eu check --strict` can fail on a file that it accepted. The result is as before.
+- **`eu` warns of a name that starts with `λ`** (see *Added*), so `eu check --strict` can fail on a file that it accepted. The result is as before.
 - **`deprecated: false` means not deprecated** (see *Fixed*): it marked the declaration as deprecated.
 - **An unknown `associates:` value is ignored, with a warning** (see *Fixed*): anything but `:left` was taken as `:right`.
 - **`meta` does not show `associates:` and `verify:`** (see *Fixed*): `eu` uses them up when it reads the file, as it does `precedence:` and `target:`, which were hidden already. On a block they, and the other keys that `eu` reads only before a declaration, are your own, so `meta` now shows them there.
@@ -281,6 +282,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`without-meta(e)`** — `e` with every layer of its metadata removed: doc string, `:suppress`, YAML tag and any other. `e // {}` only adds a layer, and leaves the rest for `meta`, a merge and output to find. It takes any value, and metadata on the values inside a block or list stays.
 - **`e //=! "text"`** — a test can expect an error: it is `true` when evaluating `e` raises an error whose message contains the text (`""` accepts any error). Otherwise it fails as `//=` does. `eu test` needed a validator for this, and one target for each error.
 - **Warnings for `=` written where `:` was meant** — `count = 3`, with the name of a function before `=` and a value that is no function after it, is always false and now gives a warning, which also catches `xs count = 3`, read as `xs (count = 3)`. The warning for `size = 3` at the start of a file or block now points at the `=` and says that nothing is declared. It recognises `f(x) = …` too, and a comparison that follows a doc string or a block of metadata.
+- **A warning for names that start with `λ`** — 0.18 will reserve `λ` at the start of a name, for lambdas. Until then such a name works as before, with a warning to quote it (`'λ': 1`), or to rename it if it is called with arguments, which a quoted name cannot be. `fooλ`, `:λ` and strings are not affected (eu-3sks9).
 
 ## [0.16.4] - 2026-12-25
 

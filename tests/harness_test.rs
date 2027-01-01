@@ -11124,3 +11124,13 @@ pub fn test_typecheck_265_function_compared_with_value() {
 pub fn test_typecheck_266_function_comparison_no_warning() {
     run_typecheck_test("266_function_comparison_no_warning.eu");
 }
+
+#[test]
+pub fn test_typecheck_267_names_starting_with_lambda() {
+    run_typecheck_test("267_names_starting_with_lambda.eu");
+}
+
+#[test]
+pub fn test_typecheck_268_lambda_in_names_no_warning() {
+    run_typecheck_test("268_lambda_in_names_no_warning.eu");
+}

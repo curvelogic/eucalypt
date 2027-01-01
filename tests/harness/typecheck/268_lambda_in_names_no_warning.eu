@@ -1,0 +1,9 @@
+{ doc: "`λ` where 0.18 does not reserve it: quoted, inside a name, in a symbol or a string (eu-3sks9)" }
+
+'λ': 1
+add('λp'): 'λp' + 'λ'
+fooλ: 2
+x-λ(nλ): nλ + fooλ
+sym: [:λ, :λx]
+text: "λ is fine, and so is {λ}"
+applied: add(2) + x-λ(3) # λ in a comment

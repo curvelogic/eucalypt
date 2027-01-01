@@ -327,6 +327,7 @@ impl<'smap> Desugarer<'smap> {
     pub fn translate_unit(&mut self, input: &Input) -> Result<TranslationUnit, CoreError> {
         if let Some(source) = self.find_content(input) {
             self.file.push(source.file_id());
+            self.warn_of_reserved_names(source.content());
             let mut expr = source.content().desugar(self)?;
 
             // A lone name at the top level won't have passed through
@@ -651,6 +652,7 @@ impl<'smap> Desugarer<'smap> {
         // Snapshot targets before desugaring the import so we can
         // identify which targets were added by the imported file.
         let targets_before = self.targets.clone();
+        self.warn_of_reserved_names(source.content());
         let mut expr = source.content().desugar(self)?;
 
         if crate::import::is_stream_format(format) && !self.streams.insert(file_id) {
@@ -876,6 +878,25 @@ impl<'smap> Desugarer<'smap> {
     /// `Expr::Meta`.
     pub fn record_blame(&mut self, name: &str, spec: BlameSpec) {
         self.blame.insert(name.to_string(), spec);
+    }
+
+    /// Warn of each name in the file being desugared that a later version
+    /// reserves.
+    fn warn_of_reserved_names(&mut self, content: &dyn Desugarable) {
+        for reserved in content.reserved_names() {
+            let name = &reserved.name;
+            let will_be = "names starting with 'λ' will be reserved for lambdas in 0.18";
+            let warning = if reserved.takes_arguments {
+                TypeWarning::new(format!("{will_be}: rename '{name}'")).with_note(format!(
+                    "quoting the name is not enough, as it has arguments: \
+                     a quoted name cannot be followed by them, as in '{name}(…)'"
+                ))
+            } else {
+                TypeWarning::new(format!("{will_be}: quote the name ('{name}')"))
+            };
+            let smid = self.new_smid(reserved.span);
+            self.record_warnings([warning.at(smid)]);
+        }
     }
 
     /// Record warnings to be shown with those of the type checker.

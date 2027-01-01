@@ -1,0 +1,14 @@
+{ doc: "Names that start with `λ`, which 0.18 reserves for lambdas (eu-3sks9)"
+  import: "testdata/267_lambda_names.eu" }
+
+λ: 1
+λx(λp): λp + λ
+again: λx(λ) + λx(2)
+b: { inner: { λkey: 3 } }.inner.λkey
+imported: λlib
+λs: [1, 2]
+λlist(xs): xs count
+λblock(x): x
+called: λlist[λs] + λblock{ a: 1 }.a
+later: λlater
+λlater(x): x
