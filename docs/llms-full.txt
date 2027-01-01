@@ -13372,7 +13372,10 @@ warning: type mismatch calling '+': no matching overload
 - An operand of unknown type is accepted, as an argument is.
 - An operand whose type says that it may fail, such as `nth(0, xs) + 1`,
   warns: `nth` gives a `T!` (see [`T!`](#t-a-t-that-may-fail)).
-- `=` and `≠` compare values of any types, so they never warn.
+- `=` and `≠` compare values of any types. The one warning is for the name of
+  a function before `=` and a value that is no function after it, as in
+  `count = 3`. That is always false, and was probably meant as `count: 3` or
+  `(xs count) = 3`.
 - `t !! 1`, with a literal index, has the type of that element of a
   tuple, and `filter` with one of the prelude's type tests, such as
   `number?`, gives a list of that type.
@@ -16569,11 +16572,11 @@ comparison is legal: it is read as the file's metadata.
 
 ```console
 $ eu example.eu
-warning: the expression at the start of this file is taken as metadata, not as content
-  ┌─ example.eu:1:1
+warning: 'count = …' declares nothing: at the start of a file it is taken as metadata
+  ┌─ example.eu:1:7
   │
 1 │ count = 3
-  │ ^^^^^^^^^
+  │       ^
   │
   = '=' compares; to declare 'count', write 'count: …'
   = this file has no declarations, so its value is {}; to give it content, name the value, as in 'result: …'
@@ -19070,6 +19073,13 @@ b: iterate(+ 3, 0) nth(1000) //=> 3000                              # constant s
 
 See the [Advent of Code cookbook](../guide/advent-of-code.md#loops-with-a-lazy-accumulator).
 
+### 5.25 `=` Compares, `:` Declares
+
+`count = 3` declares nothing. At the start of a file or block it is taken as
+metadata, and in `r: count = 3` it is `false`, because `count` is a function;
+`eu` warns of both. Write `count: 3` to declare, and `(xs count) = 3` to
+compare a pipeline's result: `xs count = 3` is `xs (count = 3)`.
+
 ---
 
 ## 6. Quick CLI Reference
@@ -21494,6 +21504,58 @@ as `map(_ nth(0) = 1)`, it states the parse but suggests no parentheses:
 **Rule of thumb**: If a pipeline result feeds into an infix operator,
 always use parentheses around the pipeline or bind it to a name first.
 
+### `=` Compares, `:` Declares
+
+**Problem**: `=` is the equality operator. `total = 3` declares nothing, and
+what it does depends on where it is:
+
+```eu,warns,file=equals.eu
+xs: [1, 2, 3]
+
+n: count = 3     # false: `count` is a function, and is no number
+
+settings: {
+  xs = 4         # metadata of the block, which has no `xs`
+  depth: 2
+}
+```
+
+```console
+$ eu equals.eu
+warning: 'count' is a function, so comparing it with a number is always false
+  ┌─ equals.eu:3:10
+  │
+3 │ n: count = 3     # false: `count` is a function, and is no number
+  │          ^
+  │
+  = '=' compares; to declare 'count', write 'count: …'
+  = '=' binds more tightly than a pipeline; to compare a result of 'count', use parentheses, as in '(x count) = …'
+
+warning: 'xs = …' declares nothing: at the start of a block it is taken as metadata
+  ┌─ equals.eu:6:6
+  │
+6 │   xs = 4         # metadata of the block, which has no `xs`
+  │      ^
+  │
+  = '=' compares; to declare 'xs', write 'xs: …'
+
+---
+xs:
+  - 1
+  - 2
+  - 3
+n: false
+settings:
+  depth: 2
+```
+
+After another declaration, `xs = 4` is the end of that declaration's value,
+because a declaration may run over several lines. Where the name is defined
+nowhere, `total = 3` is an error.
+
+**Rule**: Write `name: value` to declare. To compare the result of a pipeline,
+put it in parentheses: `(xs count) = 3`.
+
 ## Anaphora and Function Syntax
 
 ### Lambda Syntax Does Not Exist
@@ -22047,7 +22109,8 @@ more than one block. (The files are still loaded, so a missing one is an
 error.)
 
 The same goes for any other expression at the start of a file or block.
-`count = 3` above the first declaration is read as metadata, with a warning.
+`count = 3` above the first declaration is read as metadata, with a warning
+(see [`=` Compares, `:` Declares](#-compares--declares)).
 A file that holds only `[1, 2] map(inc)` is `{}`, also with a warning: name
 the result (`result: [1, 2] map(inc)`) or use `eu -e`.
 

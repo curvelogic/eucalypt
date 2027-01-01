@@ -18,7 +18,7 @@ use crate::core::metadata_keys::{
     extract_bool, metadata_mistakes, MetadataKey, MetadataPart, MetadataSite, ASSOCIATES, MONAD,
     PRECEDENCE, RESULT_DEF, TARGET, TYPE, TYPE_DEF,
 };
-use crate::core::typecheck::error::TypeWarning;
+use crate::core::typecheck::error::{comparison_not_declaration_note, TypeWarning};
 use crate::{
     common::{
         depth::MAX_EXPRESSION_DEPTH,
@@ -2288,6 +2288,51 @@ fn check_metadata(
     desugarer.record_warnings(warnings);
 }
 
+/// Whether `element` is metadata by itself: a block, a string or a symbol.
+fn is_metadata_element(element: &Element) -> bool {
+    match element {
+        Element::Lit(lit) => matches!(
+            lit.value(),
+            None | Some(
+                rowan_ast::LiteralValue::Sym(_)
+                    | rowan_ast::LiteralValue::Str(_)
+                    | rowan_ast::LiteralValue::CStr(_)
+                    | rowan_ast::LiteralValue::RawStr(_)
+            )
+        ),
+        _ => matches!(
+            element,
+            Element::Block(_)
+                | Element::StringPattern(_)
+                | Element::CStringPattern(_)
+                | Element::RawStringPattern(_)
+        ),
+    }
+}
+
+/// The head of a declaration, `size` or `f(…)`, that `elements` give with `=`
+/// in place of `:`, and where the `=` is. The declaration's metadata, or that
+/// of the file or block, may come first.
+fn declaration_with_equals(elements: &[Element]) -> Option<(String, TextRange)> {
+    let elements = match elements {
+        [first, rest @ ..] if is_metadata_element(first) => rest,
+        _ => elements,
+    };
+    let (name, params, equals) = match elements {
+        [name, Element::ApplyTuple(_), equals, ..] => (name, "(…)", equals),
+        [name, equals, ..] => (name, "", equals),
+        _ => return None,
+    };
+    let name = name.as_normal_identifier()?;
+    equals
+        .as_operator_identifier()
+        .filter(|op| op.text() == "=")?;
+    Some((
+        format!("{}{params}", name.value()),
+        equals.syntax().text_range(),
+    ))
+}
+
 /// Record a warning for an expression before the declarations of a file or
 /// block that is not metadata in any form that `eu` reads: a block, a string
 /// or a symbol.
@@ -2303,41 +2348,28 @@ fn check_leading_expression(
     desugarer: &mut Desugarer,
 ) {
     let elements = soup.unwrapped_elements();
-    let is_metadata = match elements.as_slice() {
-        [] => true,
-        [Element::Lit(lit)] => matches!(
-            lit.value(),
-            None | Some(
-                rowan_ast::LiteralValue::Sym(_)
-                    | rowan_ast::LiteralValue::Str(_)
-                    | rowan_ast::LiteralValue::CStr(_)
-                    | rowan_ast::LiteralValue::RawStr(_)
-            )
-        ),
-        [element] => matches!(
-            element,
-            Element::Block(_)
-                | Element::StringPattern(_)
-                | Element::CStringPattern(_)
-                | Element::RawStringPattern(_)
-        ),
-        _ => false,
-    };
-    if is_metadata {
+    if elements.is_empty() || matches!(elements.as_slice(), [e] if is_metadata_element(e)) {
         return;
     }
 
     let Some(range) = extent(&elements) else {
         return;
     };
-    let smid = desugarer.new_smid(text_range_to_span(range));
 
+    // In parentheses, a comparison is meant as one.
+    let as_written: Vec<Element> = soup.elements().collect();
     let all_blocks = elements.iter().all(|e| matches!(e, Element::Block(_)));
-    let mut warning = if all_blocks {
+    let mut warning = if let Some((head, equals)) = declaration_with_equals(&as_written) {
+        TypeWarning::new(format!(
+            "'{head} = …' declares nothing: at the start of a {place} it is taken as metadata"
+        ))
+        .at(desugarer.new_smid(text_range_to_span(equals)))
+        .with_note(comparison_not_declaration_note(&head))
+    } else if all_blocks {
         TypeWarning::new(format!(
             "more than one block at the start of a {place}: eu reads none of them as metadata"
         ))
-        .at(smid)
+        .at(desugarer.new_smid(text_range_to_span(range)))
         .with_note(
             "blocks side by side are one expression; put all the keys in a single block, \
              such as '{ import: [\"a.eu\", \"b.eu\"] doc: \"…\" }'",
@@ -2346,19 +2378,8 @@ fn check_leading_expression(
         TypeWarning::new(format!(
             "the expression at the start of this {place} is taken as metadata, not as content"
         ))
-        .at(smid)
+        .at(desugarer.new_smid(text_range_to_span(range)))
     };
-    if let [Element::Name(name), op, ..] = elements.as_slice() {
-        let is_equals = op
-            .as_operator_identifier()
-            .is_some_and(|op| op.text() == "=");
-        if let (Some(name), true) = (name.identifier(), is_equals) {
-            let name = name.value();
-            warning = warning.with_note(format!(
-                "'=' compares; to declare '{name}', write '{name}: …'"
-            ));
-        }
-    }
     if !has_declarations {
         warning = warning.with_note(format!(
             "this {place} has no declarations, so its value is {{}}; \

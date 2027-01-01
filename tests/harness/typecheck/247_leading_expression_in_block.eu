@@ -7,3 +7,9 @@ a: {
 c: { { doc: "one" } { doc: "two" } d: 1 }
 
 e: { a }
+
+f: { "A doc string" size = 3 b: 1 }
+
+g: { inc(x) = x b: 1 }
+
+h: { (a = 3) b: 1 }

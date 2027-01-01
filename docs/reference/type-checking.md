@@ -74,7 +74,10 @@ warning: type mismatch calling '+': no matching overload
 - An operand of unknown type is accepted, as an argument is.
 - An operand whose type says that it may fail, such as `nth(0, xs) + 1`,
   warns: `nth` gives a `T!` (see [`T!`](#t-a-t-that-may-fail)).
-- `=` and `≠` compare values of any types, so they never warn.
+- `=` and `≠` compare values of any types. The one warning is for the name of
+  a function before `=` and a value that is no function after it, as in
+  `count = 3`. That is always false, and was probably meant as `count: 3` or
+  `(xs count) = 3`.
 - `t !! 1`, with a literal index, has the type of that element of a
   tuple, and `filter` with one of the prelude's type tests, such as
   `number?`, gives a list of that type.

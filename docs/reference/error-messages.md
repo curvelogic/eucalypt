@@ -219,11 +219,11 @@ count = 3
 -->
 ```console
 $ eu example.eu
-warning: the expression at the start of this file is taken as metadata, not as content
-  ┌─ example.eu:1:1
+warning: 'count = …' declares nothing: at the start of a file it is taken as metadata
+  ┌─ example.eu:1:7
   │
 1 │ count = 3
-  │ ^^^^^^^^^
+  │       ^
   │
   = '=' compares; to declare 'count', write 'count: …'
   = this file has no declarations, so its value is {}; to give it content, name the value, as in 'result: …'
