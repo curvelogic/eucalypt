@@ -65,7 +65,12 @@ fn merge_chain(head: &LetScope<RcExpr>) -> LetScope<RcExpr> {
             Some(target) => (0, offsets[target] + binder),
             None => (scope - level as u32, binder),
         };
-        renumber_bound_vars(&renumber, 0, &walk(expr))
+        let walked = walk(expr);
+        if chain.len() == 1 {
+            // Every variable keeps its place.
+            return walked;
+        }
+        renumber_bound_vars(&renumber, 0, &walked)
     };
 
     Scope {

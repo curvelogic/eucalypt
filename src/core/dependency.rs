@@ -80,7 +80,7 @@ fn split_scope(
         .collect();
 
     // Compute SCCs via Tarjan's algorithm.
-    let sccs = tarjan_scc(n, &deps);
+    let sccs = strong_components(&deps);
     // `sccs` is in reverse topological order (Tarjan's produces them
     // bottom-up): sinks first (no dependencies), sources last
     // (depended upon but don't depend on others in the SCC DAG).
@@ -163,66 +163,67 @@ fn siblings_used(expr: &RcExpr) -> Vec<usize> {
     used.into_iter().collect()
 }
 
-// --- Tarjan's SCC algorithm ---
+/// The strongly connected components of a graph, given the nodes that each node
+/// refers to, by Tarjan's algorithm. They are in reverse topological order: a
+/// component comes after those it refers to.
+///
+/// This keeps its own stack, as a chain of references can be as long as the
+/// program.
+pub(crate) fn strong_components(deps: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    let n = deps.len();
+    let mut components = Vec::new();
+    let mut next_index = 0;
+    let mut index: Vec<Option<usize>> = vec![None; n];
+    let mut lowlink = vec![0; n];
+    // The nodes met that are in no component yet.
+    let mut open = Vec::new();
+    let mut is_open = vec![false; n];
+    // The path to the node being visited, with how many of each one's
+    // references have been followed.
+    let mut path: Vec<(usize, usize)> = Vec::new();
 
-struct TarjanState {
-    index_counter: usize,
-    stack: Vec<usize>,
-    on_stack: Vec<bool>,
-    index: Vec<Option<usize>>,
-    lowlink: Vec<usize>,
-    sccs: Vec<Vec<usize>>,
-}
-
-/// Compute SCCs using Tarjan's algorithm.  Returns SCCs in reverse
-/// topological order (sinks first).
-fn tarjan_scc(n: usize, deps: &[Vec<usize>]) -> Vec<Vec<usize>> {
-    let mut state = TarjanState {
-        index_counter: 0,
-        stack: Vec::new(),
-        on_stack: vec![false; n],
-        index: vec![None; n],
-        lowlink: vec![0; n],
-        sccs: Vec::new(),
-    };
-
-    for v in 0..n {
-        if state.index[v].is_none() {
-            strongconnect(v, deps, &mut state);
+    for root in 0..n {
+        if index[root].is_some() {
+            continue;
         }
-    }
-
-    state.sccs
-}
-
-fn strongconnect(v: usize, deps: &[Vec<usize>], state: &mut TarjanState) {
-    state.index[v] = Some(state.index_counter);
-    state.lowlink[v] = state.index_counter;
-    state.index_counter += 1;
-    state.stack.push(v);
-    state.on_stack[v] = true;
-
-    for &w in &deps[v] {
-        if state.index[w].is_none() {
-            strongconnect(w, deps, state);
-            state.lowlink[v] = state.lowlink[v].min(state.lowlink[w]);
-        } else if state.on_stack[w] {
-            state.lowlink[v] = state.lowlink[v].min(state.index[w].unwrap());
-        }
-    }
-
-    if state.lowlink[v] == state.index[v].unwrap() {
-        let mut scc = Vec::new();
-        loop {
-            let w = state.stack.pop().unwrap();
-            state.on_stack[w] = false;
-            scc.push(w);
-            if w == v {
-                break;
+        path.push((root, 0));
+        while let Some((v, followed)) = path.last_mut() {
+            let v = *v;
+            if *followed == 0 {
+                index[v] = Some(next_index);
+                lowlink[v] = next_index;
+                next_index += 1;
+                open.push(v);
+                is_open[v] = true;
+            }
+            if let Some(&w) = deps[v].get(*followed) {
+                *followed += 1;
+                match index[w] {
+                    None => path.push((w, 0)),
+                    Some(i) if is_open[w] => lowlink[v] = lowlink[v].min(i),
+                    Some(_) => {}
+                }
+                continue;
+            }
+            path.pop();
+            if let Some(&(parent, _)) = path.last() {
+                lowlink[parent] = lowlink[parent].min(lowlink[v]);
+            }
+            if Some(lowlink[v]) == index[v] {
+                let mut component = Vec::new();
+                while let Some(w) = open.pop() {
+                    is_open[w] = false;
+                    component.push(w);
+                    if w == v {
+                        break;
+                    }
+                }
+                components.push(component);
             }
         }
-        state.sccs.push(scc);
     }
+
+    components
 }
 
 #[cfg(test)]
@@ -354,7 +355,7 @@ mod tests {
         // 0 → 1, 1 → 0, 2 → 1
         // SCCs: {0,1} and {2}
         let deps = vec![vec![1], vec![0], vec![1]];
-        let sccs = tarjan_scc(3, &deps);
+        let sccs = strong_components(&deps);
         assert_eq!(sccs.len(), 2);
     }
 
@@ -362,7 +363,17 @@ mod tests {
     fn test_tarjan_no_edges() {
         // 3 independent nodes → 3 SCCs
         let deps = vec![vec![], vec![], vec![]];
-        let sccs = tarjan_scc(3, &deps);
+        let sccs = strong_components(&deps);
         assert_eq!(sccs.len(), 3);
+    }
+
+    /// A long chain of references needs no stack, and comes out with what each
+    /// refers to first.
+    #[test]
+    fn a_long_chain_of_references_is_sorted() {
+        let n = 200_000;
+        let deps: Vec<Vec<usize>> = (0..n).map(|i| (i + 1..n).take(1).collect()).collect();
+        let components = strong_components(&deps);
+        assert!(components.into_iter().flatten().eq((0..n).rev()));
     }
 }

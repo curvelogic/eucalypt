@@ -9,7 +9,7 @@ use crate::core::binding::{BoundVar, Scope, Var};
 use crate::core::demand::{Cardinality, Demand};
 use crate::core::expr::*;
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// Prune definitions from all let bindings that are unused.
@@ -26,7 +26,7 @@ pub fn prune(expr: &RcExpr) -> RcExpr {
 pub fn prune_keeping(expr: &RcExpr, keep: &dyn Fn(Smid) -> bool) -> RcExpr {
     let markable_expression = RcMarkExpr::from(expr);
     let mut tracker = ScopeTracker::new(keep);
-    tracker.mark_reachable(&markable_expression);
+    tracker.mark_used(&markable_expression);
     tracker.blank_unseen(&markable_expression)
 }
 
@@ -109,9 +109,10 @@ impl From<&RcMarkExpr> for RcExpr {
 }
 
 impl RcMarkExpr {
+    /// Mark this as used, returning whether that is news.
     pub fn mark(&self) -> bool {
         let old = self.data.seen.get();
-        if old == SeenState::Unseen {
+        if matches!(old, SeenState::Unseen | SeenState::SoftSeen) {
             self.data.seen.set(SeenState::Seen);
             true
         } else {
@@ -201,43 +202,84 @@ impl BlockAccessTracker {
     }
 }
 
+/// A scope the traversal is inside.
+struct ScopeFrame<'expr> {
+    /// The let or lambda whose scope it is
+    expr: &'expr RcMarkExpr,
+    /// The bindings of a let found to be used since it was entered, by
+    /// position, whose values have still to be traversed
+    pending: Vec<usize>,
+}
+
+/// Finds what is used in one traversal.
+///
+/// The value of a binding can refer only to that binding's own let and those
+/// around it. So when a let's body has been traversed, and then the value of
+/// each binding found to be used, until no more are found, nothing further
+/// inside that let can turn out to be used, and the traversal never comes back
+/// to it. A node is visited at most twice: when looking in an unused value for
+/// a definition to keep, and again if that value proves to be used after all.
 struct ScopeTracker<'expr> {
     /// Which definitions to treat as used, by the location of their values.
     keep: &'expr dyn Fn(Smid) -> bool,
-    scopes: VecDeque<&'expr RcMarkExpr>,
+    /// The scopes around the current node, innermost last
+    scopes: Vec<ScopeFrame<'expr>>,
+    /// Whether the current node is in a value that is used
     reachable: bool,
-    marked_count: usize,
     block_tracker: BlockAccessTracker,
+    /// Number of nodes visited, counting again each time: the measure of the
+    /// work of marking.
+    visits: usize,
 }
 
 impl<'expr> ScopeTracker<'expr> {
     fn new(keep: &'expr dyn Fn(Smid) -> bool) -> Self {
         ScopeTracker {
             keep,
-            scopes: VecDeque::new(),
+            scopes: Vec::new(),
             reachable: false,
-            marked_count: 0,
             block_tracker: BlockAccessTracker::default(),
+            visits: 0,
         }
     }
 
-    pub fn mark_reachable(&mut self, expr: &'expr RcMarkExpr) {
+    /// Mark what the program `expr` uses.
+    pub fn mark_used(&mut self, expr: &'expr RcMarkExpr) {
         Self::mark_body(expr);
-        while self.pass(expr) > 0 {}
-    }
-
-    pub fn pass(&mut self, expr: &'expr RcMarkExpr) -> usize {
-        self.marked_count = 0;
         self.traverse(expr);
-        self.marked_count
     }
 
     fn enter(&mut self, expr: &'expr RcMarkExpr) {
-        self.scopes.push_front(expr);
+        self.scopes.push(ScopeFrame {
+            expr,
+            pending: Vec::new(),
+        });
     }
 
     fn exit(&mut self) {
-        self.scopes.pop_front();
+        self.scopes.pop();
+    }
+
+    /// The scope a variable is bound in.
+    fn frame_of(&mut self, bound_var: &BoundVar) -> &mut ScopeFrame<'expr> {
+        let index = self.scopes.len() - 1 - bound_var.scope as usize;
+        &mut self.scopes[index]
+    }
+
+    /// Mark the binding a variable refers to as used, if it is a let's,
+    /// returning what identifies it.
+    fn use_binding(&mut self, bound_var: &BoundVar) -> Option<BindingId> {
+        let frame = self.frame_of(bound_var);
+        let Expr::Let(_, scope, _) = &*frame.expr.inner else {
+            return None;
+        };
+        let binder = bound_var.binder as usize;
+        let value = &scope.pattern[binder].expr;
+        value.data.increment_use();
+        if value.mark() {
+            frame.pending.push(binder);
+        }
+        Some(Rc::as_ptr(&value.inner))
     }
 
     /// Mark the innermost let body as Seen so we traverse from there.
@@ -263,24 +305,13 @@ impl<'expr> ScopeTracker<'expr> {
 
     /// Encounter a variable via a bare reference (not through Lookup).
     ///
-    /// If we are in a reachable region and the corresponding scope
-    /// binding has not yet been marked as seen or traversed, mark it
-    /// seen and return true. Also disqualifies the binding from
-    /// block-level DCE since a bare reference means the entire block
-    /// value escapes.
+    /// If we are in a reachable region, mark the binding it refers to as used,
+    /// and disqualify it from block-level DCE, since a bare reference means the
+    /// entire block value escapes.
     fn encounter(&mut self, bound_var: &BoundVar) {
         if self.reachable {
-            let expr = self.scopes[bound_var.scope as usize];
-            if let Expr::Let(_, scope, _) = &*expr.inner {
-                let rc = &scope.pattern[bound_var.binder as usize].expr;
-                // Disqualify from block-level DCE on bare access
-                let id: BindingId = Rc::as_ptr(&rc.inner);
+            if let Some(id) = self.use_binding(bound_var) {
                 self.block_tracker.disqualify(id);
-                // Increment the usage counter for cardinality tracking (W9 Phase 3).
-                rc.data.increment_use();
-                if rc.mark() {
-                    self.marked_count += 1
-                }
             }
         }
     }
@@ -291,17 +322,9 @@ impl<'expr> ScopeTracker<'expr> {
     /// the member access for block-level DCE instead of disqualifying.
     fn encounter_lookup(&mut self, bound_var: &BoundVar, member: &str) {
         if self.reachable {
-            let expr = self.scopes[bound_var.scope as usize];
-            if let Expr::Let(_, scope, _) = &*expr.inner {
-                let rc = &scope.pattern[bound_var.binder as usize].expr;
-                let id: BindingId = Rc::as_ptr(&rc.inner);
-                // Increment usage counter for static lookups too (W9 Phase 3).
-                rc.data.increment_use();
+            if let Some(id) = self.use_binding(bound_var) {
                 if self.block_tracker.is_candidate(id) {
                     self.block_tracker.record_access(id, member.to_owned());
-                }
-                if rc.mark() {
-                    self.marked_count += 1
                 }
             }
         }
@@ -329,8 +352,8 @@ impl<'expr> ScopeTracker<'expr> {
             types = match &*expr.inner {
                 Expr::Let(_, scope, _) => {
                     for b in &scope.pattern {
-                        if is_string(&b.expr) && b.expr.mark() {
-                            self.marked_count += 1;
+                        if is_string(&b.expr) {
+                            b.expr.mark();
                         }
                     }
                     Some(&scope.body)
@@ -341,32 +364,41 @@ impl<'expr> ScopeTracker<'expr> {
         }
     }
 
-    /// When usage of one expression implies usage of another higher
-    /// up the tree (e.g. its metadata), we
-    /// propagate seen flags using this.
-    ///
-    /// Warning: ensure the dependancy has not already been traversed!
-    fn depend(&mut self, dependant: &RcMarkExpr, dependancy: &RcMarkExpr) {
-        if dependant.state() == SeenState::Seen && dependancy.mark() {
-            self.marked_count += 1
+    /// Mark a let as holding something used, if its `binding` is, so that it
+    /// is not blanked. Nothing else in it is used on that account.
+    fn soft_depend(binding: &RcMarkExpr, containing_let: &RcMarkExpr) {
+        if !binding.unseen() {
+            containing_let.mark_soft();
         }
     }
 
-    /// When usage of one expression implies usage of another higher
-    /// up the tree (e.g. a containing let), we mark the dependency
-    /// so that the higher node will not be blanked but only softly so
-    /// the seen state will not be propagated down into all sub expressions.
-    ///
-    /// Warning: ensure the dependancy has not already been traversed!
-    fn soft_depend(&mut self, dependant: &RcMarkExpr, dependancy: &RcMarkExpr) {
-        if (dependant.state() == SeenState::Seen || dependant.state() == SeenState::SoftSeen)
-            && dependancy.mark_soft()
-        {
-            self.marked_count += 1
+    /// Traverse a let in a value that is not itself known to be used.
+    fn traverse_unused_let(&mut self, expr: &'expr RcMarkExpr, scope: &'expr LetScope<RcMarkExpr>) {
+        self.enter(expr);
+        self.traverse(&scope.body);
+        self.traverse_pending(scope);
+        for b in &scope.pattern {
+            // This traverses a value to keep, and looks for any inside the
+            // others. Those can use a binding of this let.
+            self.traverse(&b.expr);
+            self.traverse_pending(scope);
+        }
+        self.exit();
+        for b in &scope.pattern {
+            Self::soft_depend(&b.expr, expr);
+        }
+    }
+
+    /// Traverse the values of the bindings found to be used in `scope`, the
+    /// innermost, and of those that they use in turn.
+    fn traverse_pending(&mut self, scope: &'expr LetScope<RcMarkExpr>) {
+        while let Some(binder) = self.scopes.last_mut().and_then(|f| f.pending.pop()) {
+            self.traverse(&scope.pattern[binder].expr);
         }
     }
 
     fn traverse(&mut self, expr: &'expr RcMarkExpr) {
+        self.visits += 1;
         if expr.state() == SeenState::Traversed {
             return;
         }
@@ -393,13 +425,17 @@ impl<'expr> ScopeTracker<'expr> {
                         b.expr.mark();
                     }
                 }
-                self.enter(expr);
-                for b in &scope.pattern {
-                    self.soft_depend(&b.expr, expr);
-                    self.traverse(&b.expr);
+                if self.reachable {
+                    self.enter(expr);
+                    for b in &scope.pattern {
+                        Self::soft_depend(&b.expr, expr);
+                        self.traverse(&b.expr);
+                    }
+                    self.traverse(&scope.body);
+                    self.exit();
+                } else {
+                    self.traverse_unused_let(expr, scope);
                 }
-                self.traverse(&scope.body);
-                self.exit();
             }
             Expr::Lam(_, _, scope) => {
                 self.enter(expr);
@@ -435,7 +471,6 @@ impl<'expr> ScopeTracker<'expr> {
                 }
             }
             Expr::Meta(_, e, m) => {
-                self.depend(e, m);
                 if self.reachable || m.state() == SeenState::Seen {
                     self.keep_type_aliases(m);
                 }
@@ -1140,5 +1175,81 @@ pub mod tests {
             }
             other => panic!("expected outer Let, got: {other:?}"),
         }
+    }
+
+    /// How many nodes `expr` has, and how many pruning visits to mark them.
+    fn nodes_and_visits(expr: &RcExpr) -> (usize, usize) {
+        let mut nodes = 0;
+        expr.any_node(|_| {
+            nodes += 1;
+            false
+        });
+        let marked = RcMarkExpr::from(expr);
+        let mut tracker = ScopeTracker::new(&|_| false);
+        tracker.mark_used(&marked);
+        (nodes, tracker.visits)
+    }
+
+    /// However long a chain of definitions is, and whichever way round it is
+    /// written, pruning visits each node at most twice (eu-92f0m.9).
+    #[test]
+    fn a_chain_of_definitions_is_pruned_in_one_traversal() {
+        let name = |i: usize| format!("a{i}");
+        let n = 300;
+        let value = |i: usize| match i {
+            0 => num(1),
+            _ => app(bif("ADD"), vec![var(name(i - 1)), num(1)]),
+        };
+        let forwards: Vec<_> = (0..n).map(|i| (name(i), value(i))).collect();
+        let backwards: Vec<_> = forwards.iter().rev().cloned().collect();
+        let nested = forwards
+            .iter()
+            .rev()
+            .fold(var(name(n - 1)), |body, b| let_(vec![b.clone()], body));
+
+        for expr in [
+            let_(forwards, var(name(n - 1))),
+            let_(backwards, var(name(n - 1))),
+            nested,
+        ] {
+            let (nodes, visits) = nodes_and_visits(&expr);
+            assert!(visits <= 2 * nodes, "{visits} visits to {nodes} nodes");
+            // Each is used, so each stays.
+            assert_eq!(strip_demands(&prune(&expr)), expr);
+        }
+    }
+
+    /// A block that holds a definition to keep is kept with it, and keeps what
+    /// that uses; if the block is itself used later, so is all it uses.
+    #[test]
+    fn a_kept_definition_keeps_what_it_uses() {
+        let at = Smid::from(7);
+        let kept = || RcExpr::from(Expr::List(at, vec![var(free("used"))]));
+        let program = |other: RcExpr, unused: RcExpr, body: RcExpr| {
+            let_(
+                vec![
+                    (free("used"), num(1)),
+                    (free("other"), other),
+                    (free("unused"), unused),
+                    (
+                        free("holder"),
+                        let_(vec![(free("kept"), kept())], var(free("other"))),
+                    ),
+                ],
+                body,
+            )
+        };
+        let gone = || RcExpr::from(Expr::ErrEliminated);
+        let keep = |smid| smid == at;
+        let prune = |expr| strip_demands(&prune_keeping(&expr, &keep));
+
+        assert_eq!(
+            prune(program(num(2), num(3), num(4))),
+            program(gone(), gone(), num(4))
+        );
+        assert_eq!(
+            prune(program(num(2), num(3), var(free("holder")))),
+            program(num(2), gone(), var(free("holder")))
+        );
     }
 }
