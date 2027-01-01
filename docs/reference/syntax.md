@@ -342,6 +342,10 @@ parsed as block-mode (declarations); if not, they are parsed as expression-mode
 This means the same bracket pair can be used in either mode depending on the
 content.
 
+A bracket pair is in scope wherever its name is: in the block or file that
+declares it, in a file that imports that one, and in the command-line inputs
+after it. Of two with the same brackets, the inner or later one counts.
+
 If no `.return_expr` follows, the block uses **implicit return**: the desugarer
 synthesises `return({ a: a, b: b })` automatically, collecting all bound names
 (except `_`) into a block.
