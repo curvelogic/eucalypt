@@ -34,9 +34,9 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::common::sourcemap::Smid;
-use crate::core::binding::{CoreBinding, Var};
+use crate::core::binding::{BoundVar, CoreBinding, Var};
 use crate::core::error::CoreError;
-use crate::core::expr::{close_let_scope, free_vars, open_let_scope_full, Expr, LetType, RcExpr};
+use crate::core::expr::{close_let_scope, free_vars, Expr, LetScope, LetType, RcExpr};
 
 /// A hoistable member: namespace name, member name, and the open (free-var)
 /// expression to bind at the top level.
@@ -68,93 +68,149 @@ fn is_hoistable_kind(expr: &RcExpr) -> bool {
     )
 }
 
-/// Collect hoistable members from a single `DefaultBlockLet` binding value.
-///
-/// `ns_name` is the name of the binding (e.g. `"str"`).  `ns_expr` is the
-/// binding's value, which may be a `DefaultBlockLet` optionally wrapped in
-/// one or more `Meta` nodes (the desugarer adds metadata wrappers for doc
-/// and type annotations).
-///
-/// Returns `None` if `ns_expr` (after stripping metadata) is not a
-/// `DefaultBlockLet`.  Returns `Some(vec)` with the members safe to hoist.
-fn collect_hoistable_from_ns(ns_name: &str, ns_expr: &RcExpr) -> Option<Vec<Hoistable>> {
-    // Strip any metadata wrapper added by the desugarer before checking the
-    // expression kind — namespace bindings in the prelude are often
-    // `Meta(smid, Let(..., DefaultBlockLet), doc_block)`.
-    let inner = strip_meta(ns_expr);
-    let Expr::Let(_, inner_scope, LetType::DefaultBlockLet) = &*inner.inner else {
-        return None;
-    };
+/// Collects the hoistable members of the namespaces in an expression.
+#[derive(Default)]
+struct Collector<'e> {
+    /// The scopes around the current expression, innermost last
+    scopes: Vec<Around<'e>>,
+    found: Vec<Hoistable>,
+}
 
-    // Open the inner scope so members are in free-variable form.
-    let (open_bindings, _body) = open_let_scope_full(inner_scope);
+/// A scope around an expression.
+struct Around<'e> {
+    /// The block whose binding values the expression is in. What is hoisted
+    /// refers to that block's bindings by name. It is `None` for a scope that
+    /// what is hoisted still refers to by position.
+    opened: Option<&'e LetScope<RcExpr>>,
+    /// How many of the scopes from the outermost to this one are `opened`
+    opened_to_here: u32,
+}
 
-    // The sibling names are all binding names in this scope.
-    let sibling_names: HashSet<&str> = open_bindings.iter().map(|(n, _)| n.as_str()).collect();
-
-    let mut hoistable = Vec::new();
-
-    for (member_name, member_expr) in &open_bindings {
-        // Only hoist inlinable lambdas and intrinsics (stripping any metadata
-        // wrappers that the desugarer adds for doc/type annotations).
-        if !is_hoistable_kind(member_expr) {
-            continue;
-        }
-
-        // Skip members whose free variables include any sibling name —
-        // these are self-referential and cannot be lifted without also
-        // rewriting their bodies.
-        let fvs = free_vars(member_expr);
-        let self_referential = fvs.iter().any(|fv| sibling_names.contains(fv.as_str()));
-        if self_referential {
-            continue;
-        }
-
-        // Strip metadata wrappers from the hoisted expression: the hoisted
-        // binding should be the raw lambda or intrinsic so that the inliner's
-        // `inlinable()` check recognises it and distributes it to call sites.
-        hoistable.push(Hoistable {
-            ns: ns_name.to_string(),
-            member: member_name.clone(),
-            expr: strip_meta(member_expr).clone(),
+impl<'e> Collector<'e> {
+    fn enter(&mut self, opened: Option<&'e LetScope<RcExpr>>) {
+        let before = self.scopes.last().map_or(0, |s| s.opened_to_here);
+        self.scopes.push(Around {
+            opened,
+            opened_to_here: before + u32::from(opened.is_some()),
         });
     }
 
-    Some(hoistable)
-}
+    fn exit(&mut self) {
+        self.scopes.pop();
+    }
 
-/// Walk `expr` and collect all hoistable namespace members.
-///
-/// The result maps `(ns_name, member_name)` → generated hoisted name.
-fn collect_all_hoistable(expr: &RcExpr) -> Vec<Hoistable> {
-    let mut result = Vec::new();
-    collect_all_hoistable_rec(expr, &mut result);
-    result
-}
+    /// `expr`, `depth` scopes inside the current expression, with the bindings
+    /// of the opened scopes around it as free variables.
+    ///
+    /// This is done to a member once it is known to be hoistable. Opening each
+    /// block to look at its members would cost the size of everything in it, at
+    /// every level.
+    fn open(&self, depth: u32, expr: &RcExpr) -> RcExpr {
+        let Expr::Var(s, Var::Bound(bv)) = &*expr.inner else {
+            let depth = expr.inner.depth_inside(depth);
+            return expr.walk(|e| self.open(depth, e));
+        };
+        let Some(scope) = bv.scope.checked_sub(depth) else {
+            return expr.clone();
+        };
+        let all_opened = self.scopes.last().map_or(0, |s| s.opened_to_here);
+        let index = self.scopes.len().checked_sub(1 + scope as usize);
+        let (opened, opened_to_there) = index.map_or((None, 0), |i| {
+            (self.scopes[i].opened, self.scopes[i].opened_to_here)
+        });
+        let var = match opened {
+            Some(block) => Var::Free(block.pattern[bv.binder as usize].name.clone()),
+            None => Var::Bound(BoundVar {
+                scope: bv.scope - (all_opened - opened_to_there),
+                ..bv.clone()
+            }),
+        };
+        RcExpr::from(Expr::Var(*s, var))
+    }
 
-fn collect_all_hoistable_rec(expr: &RcExpr, result: &mut Vec<Hoistable>) {
-    match &*expr.inner {
-        Expr::Let(_, scope, LetType::DefaultBlockLet) => {
-            // Open the outer scope to inspect binding values.
-            let (open_bindings, _body) = open_let_scope_full(scope);
+    /// Collect hoistable members from a single `DefaultBlockLet` binding value.
+    ///
+    /// `ns_name` is the name of the binding (e.g. `"str"`).  `ns_expr` is the
+    /// binding's value, which may be a `DefaultBlockLet` optionally wrapped in
+    /// one or more `Meta` nodes (the desugarer adds metadata wrappers for doc
+    /// and type annotations). Any other value has none.
+    fn collect_members(&mut self, ns_name: &str, ns_expr: &'e RcExpr) {
+        // Namespace bindings in the prelude are often
+        // `Meta(smid, Let(..., DefaultBlockLet), doc_block)`.
+        let Expr::Let(_, scope, LetType::DefaultBlockLet) = &*strip_meta(ns_expr).inner else {
+            return;
+        };
+        // Only hoist inlinable lambdas and intrinsics (stripping any metadata
+        // wrappers that the desugarer adds for doc/type annotations).
+        let mut members = scope
+            .pattern
+            .iter()
+            .filter(|b| is_hoistable_kind(&b.expr))
+            .peekable();
+        if members.peek().is_none() {
+            return;
+        }
 
-            for (ns_name, ns_expr) in &open_bindings {
-                if let Some(members) = collect_hoistable_from_ns(ns_name, ns_expr) {
-                    result.extend(members);
-                }
-                // Recurse into the binding value (handles nesting).
-                collect_all_hoistable_rec(ns_expr, result);
+        let sibling_names: HashSet<&str> = scope.pattern.iter().map(|b| b.name.as_str()).collect();
+
+        self.enter(Some(scope));
+        for member in members {
+            let expr = self.open(0, &member.expr);
+
+            // Skip members whose free variables include any sibling name —
+            // these are self-referential and cannot be lifted without also
+            // rewriting their bodies.
+            let fvs = free_vars(&expr);
+            if fvs.iter().any(|fv| sibling_names.contains(fv.as_str())) {
+                continue;
             }
 
-            // Recurse into the body too.
-            collect_all_hoistable_rec(&scope.body, result);
+            // Strip metadata wrappers from the hoisted expression: the hoisted
+            // binding should be the raw lambda or intrinsic so that the inliner's
+            // `inlinable()` check recognises it and distributes it to call sites.
+            self.found.push(Hoistable {
+                ns: ns_name.to_string(),
+                member: member.name.clone(),
+                expr: strip_meta(&expr).clone(),
+            });
         }
-        // Namespace bindings in the prelude are wrapped in metadata, which this
-        // goes through as through anything else.
-        _ => expr
-            .inner
-            .each_child(|e| collect_all_hoistable_rec(e, result)),
+        self.exit();
     }
+
+    /// Collect the hoistable members of every namespace in `expr`.
+    fn collect(&mut self, expr: &'e RcExpr) {
+        match &*expr.inner {
+            Expr::Let(_, scope, LetType::DefaultBlockLet) => {
+                self.enter(Some(scope));
+                for b in &scope.pattern {
+                    self.collect_members(&b.name, &b.expr);
+                    // Recurse into the binding value (handles nesting).
+                    self.collect(&b.expr);
+                }
+                self.exit();
+
+                // Recurse into the body too.
+                self.enter(None);
+                self.collect(&scope.body);
+                self.exit();
+            }
+            Expr::Let(..) | Expr::Lam(..) => {
+                self.enter(None);
+                expr.inner.each_child(|e| self.collect(e));
+                self.exit();
+            }
+            // Namespace bindings in the prelude are wrapped in metadata, which
+            // this goes through as through anything else.
+            _ => expr.inner.each_child(|e| self.collect(e)),
+        }
+    }
+}
+
+/// Collect all hoistable namespace members in `expr`.
+fn collect_all_hoistable(expr: &RcExpr) -> Vec<Hoistable> {
+    let mut collector = Collector::default();
+    collector.collect(expr);
+    collector.found
 }
 
 /// The generated name for a hoisted namespace member.
@@ -326,6 +382,11 @@ mod tests {
         ))
     }
 
+    /// What is hoisted from `namespace`, bound in a block.
+    fn members_of(namespace: RcExpr) -> Vec<Hoistable> {
+        collect_all_hoistable(&acore::default_let(vec![("ns".to_string(), namespace)]))
+    }
+
     fn make_identity_lam() -> RcExpr {
         make_inline_lam(
             vec!["x".to_string()],
@@ -389,7 +450,7 @@ mod tests {
             ("upper".to_string(), upper_lam),
             ("lower".to_string(), lower_lam),
         ]);
-        let ns_members = collect_hoistable_from_ns("str", &inner).expect("expected Some");
+        let ns_members = members_of(inner);
         // "upper" references "lower" (sibling) → skip.
         // "lower" references only "x" (its own param) → hoist.
         let names: Vec<&str> = ns_members.iter().map(|h| h.member.as_str()).collect();
@@ -421,10 +482,47 @@ mod tests {
             ),
         ));
         let inner = acore::default_let(vec![("apply".to_string(), non_inline)]);
-        let ns_members = collect_hoistable_from_ns("ns", &inner).expect("expected Some");
+        let ns_members = members_of(inner);
         assert!(
             ns_members.is_empty(),
             "non-inlinable member should not be hoisted"
         );
+    }
+
+    /// What is hoisted from inside other blocks refers to their bindings by
+    /// name, and to those of any other scope by position.
+    #[test]
+    fn a_hoisted_member_keeps_what_it_refers_to() {
+        let member = |outer: RcExpr, other: RcExpr| {
+            make_inline_lam(
+                vec!["x".to_string()],
+                acore::app(acore::var("x".to_string()), vec![outer, other]),
+            )
+        };
+        let named = |name: &str| acore::var(name.to_string());
+        let ns = acore::default_let(vec![("m".to_string(), member(named("k"), named("p")))]);
+        let blocks = acore::default_let(vec![
+            ("k".to_string(), acore::num(1)),
+            ("ns".to_string(), ns),
+        ]);
+        let program = acore::lam(vec!["p".to_string()], blocks);
+
+        let hoisted = collect_all_hoistable(&program);
+        let [only] = hoisted.as_slice() else {
+            panic!("expected one member, got {}", hoisted.len());
+        };
+        assert_eq!((only.ns.as_str(), only.member.as_str()), ("ns", "m"));
+
+        // `p` is the lambda's, which is not opened, and is one scope out from
+        // the member once the two blocks between them are.
+        let p = RcExpr::from(Expr::Var(
+            Smid::default(),
+            Var::Bound(BoundVar {
+                scope: 0,
+                binder: 0,
+                name: Some("p".to_string()),
+            }),
+        ));
+        assert_eq!(only.expr, member(named("k"), p));
     }
 }

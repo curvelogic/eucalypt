@@ -485,6 +485,22 @@ fn rsplit_line_col(s: &str) -> Option<&str> {
     Some(path)
 }
 
+/// Write the path in a codespan header (`┌─ path:LINE:COL`) with `/`, given
+/// the separator the platform uses.
+///
+/// Windows joins the `-L` directory and an imported file's name with `\`, so
+/// a location in an imported file reads `tests\harness\...` there. Only
+/// headers are rewritten: a backslash anywhere else is part of the message or
+/// of the source excerpt. Where the separator is `/` nothing changes, since a
+/// backslash in a path is then part of a name.
+pub fn header_path_with_slashes(line: &str, separator: char) -> String {
+    if separator != '/' && line.trim_start().starts_with("┌─") {
+        line.replace(separator, "/")
+    } else {
+        line.to_string()
+    }
+}
+
 /// True for a codespan gutter line that carries an excerpt of source text,
 /// e.g. `1391 │ nth(n, l): ...` or `     │        ^^^`.
 fn is_gutter_line(line: &str) -> bool {
@@ -552,11 +568,11 @@ pub fn prelude_excerpt_lines(raw_normalised: &str) -> usize {
 
 /// Turn raw `eu` stderr into snapshot-stable text.
 ///
-/// Everything removed here is either machine-specific (absolute paths, thread
-/// ids), or churns without carrying diagnostic meaning (prelude line numbers,
-/// prelude source excerpts, `rustc` panic line numbers, the MiB a heap-limit
-/// error found needed). Anything else a user would read as part of the
-/// diagnostic is preserved verbatim.
+/// Everything removed here is either machine-specific (absolute paths, path
+/// separators in location headers, thread ids), or churns without carrying
+/// diagnostic meaning (prelude line numbers, prelude source excerpts, `rustc`
+/// panic line numbers, the MiB a heap-limit error found needed). Anything else
+/// a user would read as part of the diagnostic is preserved verbatim.
 pub fn normalise(raw: &str, cwd: &Path) -> String {
     let mut text = strip_ansi(raw);
     // Absolute paths: fixtures are always invoked with repo-relative paths, so
@@ -566,6 +582,10 @@ pub fn normalise(raw: &str, cwd: &Path) -> String {
             text = text.replace(root, "<root>");
         }
     }
+    text = text
+        .split_inclusive('\n')
+        .map(|l| header_path_with_slashes(l, std::path::MAIN_SEPARATOR))
+        .collect();
     text = suppress_prelude_paths(&text);
     text = suppress_prelude_positions(&text);
     let (text, _) = suppress_prelude_excerpts(&text);
@@ -1160,42 +1180,7 @@ pub fn render_divergence_doc(snapshots: &[Snapshot]) -> String {
             snap.source.facts.trace_user_frames,
         ));
     }
-    s.push_str(&engine_scope_note());
     s
-}
-
-/// Static scope caveat, appended after the (per-run-computed) divergence
-/// table above: which engine that table's figures actually cover.
-///
-/// The blob-vs-source table only ever exercises the **default** engine
-/// (bytecode, pre-decoded dispatch) — `eu_binary()` in
-/// `tests/diagnostics_snapshots.rs` spawns the release `eu` this test binary
-/// was built alongside, with no `EU_PREDECODE` override. The one non-default
-/// dispatch path left (`EU_PREDECODE=0`, byte-dispatch) is a separate,
-/// already-tracked issue (eu-l51r7): asserted nowhere in this corpus, and it
-/// diverges from these same goldens on a further, disjoint set of fixtures.
-/// Recorded by hand (not computed from a live run of every dispatch path)
-/// because capturing that would need another full corpus sweep; update the
-/// count here whenever eu-l51r7's own inventory moves. Tagged eu-1hcw: when
-/// that bead deletes the byte-dispatch path, this note (and eu-l51r7's
-/// remaining half) goes with it.
-fn engine_scope_note() -> String {
-    "\n## Engine scope\n\n\
-     The table above is for the **default engine** (bytecode, pre-decoded \
-     dispatch) only — the shipped default, and the only dispatch path this \
-     gate exercises with a real blob. It says nothing about the non-default \
-     byte-dispatch path.\n\n\
-     `EU_PREDECODE=0` is not asserted against these goldens at all, and it \
-     diverges from them on its own set of fixtures — a separate, \
-     already-known issue, not part of the count above (eu-l51r7; eu-1hcw \
-     tracks this path's eventual deletion). As of eu-l51r7's most recent \
-     count: 6 fixtures diverge under `EU_PREDECODE=0`. In every case the \
-     difference is one `while evaluating (outermost first):` note frame \
-     missing, duplicating the primary label's own file:line:col — never a \
-     wrong location or a missing primary. See eu-l51r7 for the full \
-     inventory; the owner ruled this does not block 0.14 (P2, characterised \
-     and pinned per-engine rather than fixed).\n"
-        .to_string()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

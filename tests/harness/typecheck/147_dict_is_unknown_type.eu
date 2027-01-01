@@ -1,0 +1,11 @@
+{ doc: "`Dict(T)`, the old name of `block(T)`, is an unknown type in an
+        annotation, an alias, a field's type and a contract (eu-oaz72.210)."
+  types: { Scores: s"Dict(number)" } }
+
+` { type: "Dict(number)" }
+scores: { alice: 95 bob: 87 }
+
+` { type: s"{results: Dict(number)}" }
+year: { results: scores }
+
+ok: scores match?(s"Dict(number)" as-spec)

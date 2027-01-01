@@ -506,10 +506,6 @@ all its field values share a common type. An open record, or a record
 annotated `block(T)`, is consistent with `block(T)` for gradual typing
 purposes.
 
-`Dict(T)` is the old spelling of `block(T)`. It is still accepted for one
-release and means the same type, but each annotation or alias that uses it
-draws a warning pointing to `block(T)`.
-
 ### dict(k, v)
 
 `dict(k, v)` — lowercase, with two parameters — is the type of a

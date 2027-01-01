@@ -764,7 +764,7 @@ origin: { x: 0, y: 0 }
 | `{k: T, ..r}`      | named row variable |
 | `{..r, ..s}`       | row concatenation |
 | `block`            | any block (no known shape), = `{..}`   |
-| `block(T)`         | homogeneous block — all values type T (`Dict(T)` deprecated) |
+| `block(T)`         | homogeneous block — all values type T |
 | `Name` (capitalised) | type alias — defined via `types: { Name: s"..." }` |
 | `"value"`          | literal string type (subtype of `string`); c-string escapes for the quotes: `c"\"value\""` |
 | `:name`            | literal symbol type (subtype of `symbol`)      |

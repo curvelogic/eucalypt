@@ -2,3 +2,7 @@ tests/conform/*.golden text eol=lf
 
 # All eucalypt sources (prelude, library, harness and others) must check out with LF endings: string values must not depend on core.autocrlf.
 **/*.eu text eol=lf
+
+# The diagnostic snapshots and the divergence inventory are compared with what the test run renders, which ends lines with LF.
+tests/diagnostics/snapshots/** text eol=lf
+tests/diagnostics/DIVERGENCE.md text eol=lf

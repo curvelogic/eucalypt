@@ -6,7 +6,7 @@
        through the same serialise/deserialise codec the fork path uses, so
        this genuinely gates the codec and the combinator wiring. The real
        COW-fork path is validated out of process by
-       test_pp_fork_path_equivalence_both_dispatch_configs in harness_test.rs.
+       test_pp_fork_path_equivalence in harness_test.rs.
 
        RESULT is computed from every check, so a divergence fails `cargo test`." }
 

@@ -13805,10 +13805,6 @@ all its field values share a common type. An open record, or a record
 annotated `block(T)`, is consistent with `block(T)` for gradual typing
 purposes.
 
-`Dict(T)` is the old spelling of `block(T)`. It is still accepted for one
-release and means the same type, but each annotation or alias that uses it
-draws a warning pointing to `block(T)`.
-
 ### dict(k, v)
 
 `dict(k, v)` — lowercase, with two parameters — is the type of a
@@ -17478,7 +17474,7 @@ binding warns and registers nothing.
 | `{..r, ..s}`       | row concatenation (union of r and s)   |
 | `{k: T}`           | closed record — no other field allowed |
 | `block`            | any block (no known shape), = `{..}`   |
-| `block(T)`         | homogeneous block — all values type T (`Dict(T)` deprecated) |
+| `block(T)`         | homogeneous block — all values type T |
 | `"value"`          | literal string — subtype of `string`; c-string escapes for the quotes: `c"\"value\""` |
 | `:name`            | literal symbol — subtype of `symbol`   |
 | `A -> B`           | function                               |
@@ -19869,8 +19865,7 @@ collector has no code to scan.
 The byte array is the form in which code is stored. Before it runs,
 `predecode.rs` decodes it once into an array of fixed-size instructions, so
 that the main loop reads fields and not bytes. Source locations move to a
-table beside it and take no step to run. `EU_PREDECODE=0` runs from the bytes
-instead. That path gives the same results and is due to be removed.
+table beside it and take no step to run.
 
 ### The machine
 
@@ -21365,7 +21360,7 @@ origin: { x: 0, y: 0 }
 | `{k: T, ..r}`      | named row variable |
 | `{..r, ..s}`       | row concatenation |
 | `block`            | any block (no known shape), = `{..}`   |
-| `block(T)`         | homogeneous block — all values type T (`Dict(T)` deprecated) |
+| `block(T)`         | homogeneous block — all values type T |
 | `Name` (capitalised) | type alias — defined via `types: { Name: s"..." }` |
 | `"value"`          | literal string type (subtype of `string`); c-string escapes for the quotes: `c"\"value\""` |
 | `:name`            | literal symbol type (subtype of `symbol`)      |
