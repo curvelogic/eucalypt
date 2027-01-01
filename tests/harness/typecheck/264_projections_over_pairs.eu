@@ -206,3 +206,5 @@ wrong-out-of-block: ps { k: 1 }.(sort-by(second, before))
 
 lifted: map(fallible)
 wrong-fallible-by-name: rows-of-numbers lifted map(inc)
+
+in-function-of-block: { f(k): filter(first ; (_ = k)) }.(f)

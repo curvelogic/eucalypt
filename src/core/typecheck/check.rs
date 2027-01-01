@@ -1094,7 +1094,11 @@ impl Checker {
                 }
                 let body_type = self.synthesise(&scope.body);
                 if let Some(mut call) = self.partial_call.take() {
-                    self.take_out_of_scope(&mut call);
+                    // One left from a function defined here has names that are
+                    // no longer in scope.
+                    if call.is_of(&scope.body) {
+                        self.take_out_of_scope(&mut call);
+                    }
                     self.partial_call = Some(call);
                 }
                 self.pop_scope();
