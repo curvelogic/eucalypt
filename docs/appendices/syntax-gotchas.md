@@ -120,15 +120,7 @@ always use parentheses around the pipeline or bind it to a name first.
 **Problem**: `=` is the equality operator. `total = 3` declares nothing, and
 what it does depends on where it is:
 
-<!-- doctest file=equals.eu
-xs: [1, 2, 3]
-n: count = 3
-settings: {
-  xs = 4
-  depth: 2
-}
--->
-```eu,warns
+```eu,warns,file=equals.eu
 xs: [1, 2, 3]
 
 n: count = 3     # false: `count` is a function, and is no number
@@ -142,18 +134,18 @@ settings: {
 ```console
 $ eu equals.eu
 warning: 'count' is a function, so comparing it with a number is always false
-  ┌─ equals.eu:2:10
+  ┌─ equals.eu:3:10
   │
-2 │ n: count = 3
+3 │ n: count = 3     # false: `count` is a function, and is no number
   │          ^
   │
   = '=' compares; to declare 'count', write 'count: …'
   = '=' binds more tightly than a pipeline; to compare a result of 'count', use parentheses, as in '(x count) = …'
 
 warning: 'xs = …' declares nothing: at the start of a block it is taken as metadata
-  ┌─ equals.eu:4:6
+  ┌─ equals.eu:6:6
   │
-4 │   xs = 4
+6 │   xs = 4         # metadata of the block, which has no `xs`
   │      ^
   │
   = '=' compares; to declare 'xs', write 'xs: …'

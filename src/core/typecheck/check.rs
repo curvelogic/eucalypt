@@ -1894,14 +1894,19 @@ impl Checker {
         if self.prelude_equality(func) != Some(true) {
             return;
         }
-        let Some((name, may_be_block)) = self.defined_function(left) else {
+        let len = self.scope_stack.len();
+        let (Some(name), Some((_, ty))) = (
+            var_name(left),
+            self.defined_function(left, len, self.frame_of(func, len), 16),
+        ) else {
             return;
         };
         let right_type = without_failure(self.synthesise_once(right));
         let Some(kind) = kind_of_value(&right_type) else {
             return;
         };
-        if may_be_block && kind == "a block" {
+        // A block can have a function type, such as `{..} → {..}`.
+        if kind == "a block" && ty.as_ref().is_some_and(may_be_block) {
             return;
         }
         let warning = TypeWarning::new(format!(
@@ -1916,25 +1921,65 @@ impl Checker {
         self.warnings.push(warning);
     }
 
-    /// The name that `expr` is, if it is defined, by the prelude or the
-    /// program, as a function, and whether its value may be a block, which can
-    /// have a function type such as `{..} → {..}`.
-    ///
-    /// A parameter has no definition, whatever its type.
-    fn defined_function<'e>(&self, expr: &'e RcExpr) -> Option<(&'e str, bool)> {
-        let name = var_name(expr)?;
-        let expr = peel_meta(expr);
-        if let Expr::Var(_, Var::Bound(bv)) = &*expr.inner {
-            match self.bound_body_or_beyond(bv, self.scope_stack.len()) {
-                Some(Some(body)) if matches!(&*body.inner, Expr::Lam(..)) => {
-                    return Some((name, false));
-                }
-                Some(None) => return None,
-                _ => {}
-            }
+    /// The anchored index of the frame that binds `expr`, under a scope stack
+    /// of `stack_len` frames. `None` for a free name, or one bound beyond the
+    /// stack root.
+    fn frame_of(&self, expr: &RcExpr, stack_len: usize) -> Option<usize> {
+        match &*peel_meta(expr).inner {
+            Expr::Var(_, Var::Bound(bv)) => stack_len.checked_sub(1 + bv.scope as usize),
+            _ => None,
         }
-        let ty = self.lookup_scheme_for_expr(expr)?.body;
-        matches!(ty, Type::Function(..)).then(|| (name, may_be_block(&ty)))
+    }
+
+    /// How many arguments `expr` takes, if its definition shows that it is a
+    /// function, and its type if it is made from one of the prelude's.
+    ///
+    /// That is a name for a lambda, for a function of the prelude, or for
+    /// another such name; or a call of one with too few arguments. The type of
+    /// any other call, or of a parameter, is not proof: what the checker infers
+    /// may be wrong where an argument has an unknown type.
+    ///
+    /// `expr` is resolved under a scope stack of `stack_len` frames, in which
+    /// `prelude` is the prelude's. `steps` limits how many definitions are
+    /// followed, as they may go round in a circle.
+    fn defined_function(
+        &self,
+        expr: &RcExpr,
+        stack_len: usize,
+        prelude: Option<usize>,
+        steps: usize,
+    ) -> Option<(usize, Option<Type>)> {
+        let steps = steps.checked_sub(1)?;
+        let expr = peel_meta(expr);
+        match &*expr.inner {
+            Expr::Lam(_, _, scope) => Some((scope.pattern.len(), None)),
+            Expr::App(_, func, args) => {
+                let (arity, ty) = self.defined_function(func, stack_len, prelude, steps)?;
+                let arity = arity.checked_sub(args.len()).filter(|left| *left > 0)?;
+                Some((arity, ty.and_then(|ty| peel_arrows(ty, args.len()))))
+            }
+            Expr::Var(..) => {
+                let name = var_name(expr)?;
+                let frame = self.frame_of(expr, stack_len);
+                if let (Some(anchored), true) = (frame, frame != prelude) {
+                    let body = self.binding_bodies.get(&(anchored, name.to_string()))?;
+                    return self.defined_function(body, anchored + 1, prelude, steps);
+                }
+                let scheme = match frame {
+                    Some(anchored) => {
+                        let index = self.scope_stack.len().checked_sub(1 + anchored)?;
+                        self.scope_stack.get(index)?.get(name)
+                    }
+                    None => self.scope_stack.iter().find_map(|frame| frame.get(name)),
+                };
+                let ty = scheme?.body.clone();
+                match count_arrows(&ty) {
+                    0 => None,
+                    arity => Some((arity, Some(ty))),
+                }
+            }
+            _ => None,
+        }
     }
 
     /// Synthesise an argument for a precise typing path that may fall through

@@ -15,3 +15,10 @@ i: xs any?(inc = 2)
 ` { doc: "Not declared: the line is part of `k`" export: :suppress }
 k: 1
 count = :done
+
+total: foldl(+, 0)
+m: total = 3
+
+add(y, z): y + z
+add-two: add(2)
+o: add-two = 3

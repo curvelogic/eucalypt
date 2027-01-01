@@ -22,3 +22,16 @@ own-equals: {
   (l = r): [l, r]
   pair: count = 3
 }
+
+` "`last` is 3, though the checker infers a function: `pick` may return anything."
+pick(x, acc): x
+last: foldr(pick, inc, [3])
+inferred: last = 3
+
+` "Neither name has a value, and the checker must not go round for ever."
+circle: {
+  a: b
+  b: a
+  ` :suppress
+  c: a = 3
+}
