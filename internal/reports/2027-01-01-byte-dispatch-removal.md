@@ -1,7 +1,7 @@
 # Speed before and after the removal of byte dispatch (eu-1hcw)
 
 The change deletes the older dispatch path. The path that remains, the default
-since 0.13, should cost the same as before. It does: the deterministic counts
+since 0.13.1, should cost the same as before. It does: the deterministic counts
 are identical, and the times are within a few per cent.
 
 ## Method
