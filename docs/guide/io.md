@@ -1,9 +1,10 @@
 # IO and Shell Commands
 
-<!-- description: The IO monad, `io.shell`/`io.exec`, `{ :io ... }` blocks, and the `--allow-io` safety gate -->
+<!-- description: The IO monad, `io.shell`/`io.exec`, reading files and directories, `{ :io ... }` blocks, and the `--allow-io` safety gate -->
 
-Eucalypt can run shell commands and other programs, pass data to them and
-use what they print. It does so through the *IO monad*.
+Eucalypt can read files and directories, run shell commands and other
+programs, pass data to them and use what they print. It does so through the
+*IO monad*.
 
 Eucalypt is a small, lazy, pure functional language for transforming and
 templating semi-structured data, not a scripting language. Use IO to
@@ -12,8 +13,8 @@ jobs to a script that calls `eu`.
 
 The runtime performs IO operations strictly in sequence.
 
-**All IO operations that run a command require the `--allow-io` / `-I`
-flag.** `io.fail` performs nothing, so it stops with its message with or
+**All IO operations that run a command or read a file require the
+`--allow-io` / `-I` flag.** `io.fail` performs nothing, so it stops with its message with or
 without the flag. Nor does `io.env` need it: any `.eu` file, an imported one
 included, can read the environment variables that `eu` was started with.
 
@@ -26,9 +27,9 @@ other. Making one does nothing. The runtime performs it at the right time
 and hands its result to the steps that follow, so that code without IO
 stays pure.
 
-An action runs a shell command or a program. Its input and output are not
-streamed but held whole in memory, so this does not suit large data
-pipelines.
+An action runs a shell command or a program, or reads files. The input and
+output of a command, and the text of a file, are not streamed but held whole
+in memory, so this does not suit large data pipelines.
 
 The monad provides several ways to create IO actions, and
 string them together. When you run a eucalypt program, if the value of
@@ -303,6 +304,114 @@ greeting: "echo hello world" io.shell io.checked io.map(.stdout)
 
 ---
 
+## Reading files and directories
+
+Five actions read the file system without running a command, so they work in
+the same way on every platform. They only read: nothing here writes, moves or
+deletes a file.
+
+[Imports](imports.md) are the usual way to read data whose path is known when
+the program is written. Use these when the path is calculated, or to find out
+what files there are.
+
+`io.read-file` gives the text of a file, which must be UTF-8:
+
+<!-- doctest file=conf/app.json
+{"port": 8080}
+-->
+<!-- doctest file=conf/db/main.json
+{"host": "localhost", "pool": 10}
+-->
+
+```eu,io
+` :main
+port: "conf/app.json" io.read-file io.map(parse-as(:json) ; (.port))
+```
+
+```yaml
+8080
+```
+
+`io.stat` describes one file or directory, as a block:
+
+| Field | Value |
+|-------|-------|
+| `path` | The path to open it by |
+| `name` | The last name in the path |
+| `type` | `:file`, `:dir`, `:symlink` or `:other` |
+| `size` | Its size in bytes, as the operating system gives it |
+| `modified` | When its contents last changed, a date-time in UTC |
+
+`io.ls` gives a list of such blocks, one for each thing in a directory, in
+order of name. `io.walk` gives one for everything below a directory, however
+deep, with each directory before what it holds:
+
+```eu,io
+` :main
+main: { :io
+  entries: io.walk("conf")
+}.(entries map(select[:path, :type]))
+```
+
+```yaml
+- path: conf/app.json
+  type: file
+- path: conf/db
+  type: dir
+- path: conf/db/main.json
+  type: file
+```
+
+`io.walk` reads a directory only when the list is used that far. A large tree
+need not fit in memory, and `take` or `head` stops the reading early.
+
+`io.glob` gives the paths that match a pattern, in order, or `[]` if none do:
+
+| In a pattern | Matches |
+|--------------|---------|
+| `*` | Any characters in one name |
+| `?` | One character |
+| `[abc]`, `[a-z]`, `[!abc]` | One character of those given, or one that is not |
+| `**` as a whole name | Any number of directories, or none; at the end, everything below |
+| `/` at the end | Directories only |
+
+This reads every JSON file below `conf`, and keys each by its path:
+
+```eu,io
+` :main
+configs: { :io
+  paths: io.glob("conf/**/*.json")
+  texts: paths io.map-m(io.read-file)
+}.(texts map(parse-as(:json)) with-keys(paths map(sym)))
+```
+
+```yaml
+conf/app.json:
+  port: 8080
+conf/db/main.json:
+  host: localhost
+  pool: 10
+```
+
+Some details to know:
+
+- **Paths** are relative to the directory `eu` was started in, and not to the
+  `.eu` file. A path given back is the one you gave, then `/` and the names
+  below it, on every platform.
+- **Hidden files** are listed and matched like any others.
+- **Symbolic links** are described themselves: `io.stat` gives `:symlink`, not
+  the type of what the link points to. `io.walk` and `**` list links and do not
+  follow them, so a link that points back up the tree does no harm.
+  `io.read-file` does follow a link.
+- **Errors** stop the program, like those of `io.fail`: a file that is not
+  there or may not be read, a directory given to `io.read-file`, or a name that
+  is not UTF-8. To find out if a file exists, use `io.glob` and see if the list
+  is empty.
+- **Size**: `--heap-limit-mib` limits the size of a file that `io.read-file`
+  will read.
+
+---
+
 ## Extending the IO monad
 
 You can derive additional combinators or extend with domain-specific
@@ -310,7 +419,7 @@ operations via catenation:
 
 ```eu,io
 app-io: monad{bind: io.bind, return: io.return} {
-  read-file(path): io.exec["cat", path]
+  count-lines(path): io.exec["wc", "-l", path]
   write-line(text): io.exec["echo", text]
 }
 
@@ -415,6 +524,11 @@ The functions used most:
 | `io.return(a)` | Wrap a pure value in the IO monad |
 | `io.bind(action, f)` | Sequence two IO actions |
 | `io.map(f, action)` | Apply pure function `f` to the result of an IO action |
+| `io.read-file(path)` | The text of a file |
+| `io.stat(path)` | Describe a file or directory |
+| `io.ls(path)` | Describe everything in a directory |
+| `io.walk(path)` | Describe everything below a directory, read as it is used |
+| `io.glob(pattern)` | The paths that match a pattern |
 | `io.check(result)` | Fail if `exit-code` is non-zero; otherwise return result |
 | `io.checked(action)` | Apply `io.check` to the result of an action |
 | `io.fail(message)` | Stop with an error message |

@@ -1,0 +1,3 @@
+exit: 1
+stderr: "io.read-file: cannot read 'no/such/file.txt': no such file or directory"
+location: 2:7

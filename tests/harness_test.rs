@@ -958,6 +958,11 @@ pub fn test_harness_116() {
 }
 
 #[test]
+pub fn test_harness_370() {
+    run_test(&io_opts("370_io_files.eu"));
+}
+
+#[test]
 pub fn test_harness_117() {
     run_test(&io_opts("117_io_exec.eu"));
 }
@@ -11114,6 +11119,41 @@ pub fn test_error_688_field_missing_from_value_taken_apart() {
 #[test]
 pub fn test_error_693_nested_block_anaphora_in_monadic_block() {
     run_error_test(&error_opts("693_nested_block_anaphora_in_monadic_block.eu"));
+}
+
+#[test]
+pub fn test_error_694_io_read_missing_file() {
+    run_error_test(&io_error_opts("694_io_read_missing_file.eu"));
+}
+
+#[test]
+pub fn test_error_695_io_read_directory() {
+    run_error_test(&io_error_opts("695_io_read_directory.eu"));
+}
+
+#[test]
+pub fn test_error_696_io_read_not_utf8() {
+    run_error_test(&io_error_opts("696_io_read_not_utf8.eu"));
+}
+
+#[test]
+pub fn test_error_697_io_walk_file() {
+    run_error_test(&io_error_opts("697_io_walk_file.eu"));
+}
+
+#[test]
+pub fn test_error_698_io_ls_list_path() {
+    run_error_test(&io_error_opts("698_io_ls_list_path.eu"));
+}
+
+#[test]
+pub fn test_error_699_io_glob_bad_pattern() {
+    run_error_test(&io_error_opts("699_io_glob_bad_pattern.eu"));
+}
+
+#[test]
+pub fn test_error_700_io_read_file_not_permitted() {
+    run_error_test(&error_opts("700_io_read_file_not_permitted.eu"));
 }
 
 #[test]

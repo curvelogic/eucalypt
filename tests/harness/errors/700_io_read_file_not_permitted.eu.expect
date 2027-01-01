@@ -1,0 +1,3 @@
+exit: 1
+stderr: "IO operations are not permitted"
+location: 2:7

@@ -194,8 +194,9 @@
   (#eq? @operator ".")
   (#any-of? @keyword.member
     "RANDOM_SEED" "and-then" "args" "bind" "check" "checked" "env"
-    "epoch-time" "exec" "exec-with" "fail" "filter-m" "join" "map" "map-m"
-    "random" "return" "sequence" "shell" "shell-with" "then"))
+    "epoch-time" "exec" "exec-with" "fail" "filter-m" "glob" "join" "ls"
+    "map" "map-m" "random" "read-file" "return" "sequence" "shell"
+    "shell-with" "stat" "then" "walk"))
 
 ((soup
   (name (identifier) @keyword) .

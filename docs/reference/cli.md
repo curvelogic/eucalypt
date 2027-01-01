@@ -478,8 +478,8 @@ This sets `io.RANDOM_SEED` and seeds the `io.random` stream. See
 ## IO Monad Operations
 
 By default, eucalypt is a pure functional language with no side effects. To
-enable IO monad operations — specifically shell command execution — you must
-pass the `--allow-io` / `-I` flag:
+enable IO monad operations, which run commands or read files, you must pass
+the `--allow-io` / `-I` flag:
 
 ```sh
 eu -I script.eu
@@ -502,9 +502,9 @@ error: IO operations are not permitted; use the --allow-io (-I) flag to enable
 
 The flag is a deliberate security measure. Eucalypt files are often used as
 configuration or data templates, and it would be unsafe for arbitrary `.eu`
-files loaded from the filesystem or network to execute shell commands without
-explicit consent. The `--allow-io` flag is your explicit acknowledgement that
-the program you are running may perform shell execution.
+files loaded from the filesystem or network to execute shell commands, or read
+files of their choosing, without explicit consent. The `--allow-io` flag is your explicit acknowledgement that
+the program you are running may do so.
 
 ### Usage with IO targets
 

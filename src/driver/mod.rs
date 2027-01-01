@@ -15,6 +15,8 @@ pub mod io;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod io_common;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod io_files;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod lsp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod options;

@@ -907,6 +907,8 @@ The prelude IO functions are typed:
 | Function         | Type                              |
 |------------------|-----------------------------------|
 | `io.shell(cmd)`  | `string -> IO(block)`             |
+| `io.read-file(p)` | `string -> IO(string)`           |
+| `io.glob(p)`     | `string -> IO([string])`          |
 | `io.return(a)`   | `a -> IO(a)`                      |
 | `io.bind(a, c)`  | `IO(a) -> (a -> IO(b)) -> IO(b)` |
 | `io.map(f, a)`   | `(a -> b) -> IO(a) -> IO(b)`     |

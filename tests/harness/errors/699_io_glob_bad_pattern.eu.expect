@@ -1,0 +1,3 @@
+exit: 1
+stderr: "io.glob: 'a.' is not a pattern"
+location: 2:7

@@ -648,6 +648,10 @@ either operand is an array. Scalar broadcasting is supported.
 | `io.shell-with(opts, cmd)` | Run `cmd` with extra options (e.g. `{stdin: s, timeout: 60}`). Pipeline: `"cmd" shell-with(opts)` |
 | `io.exec([cmd : args])` | Run `cmd` directly (no shell); argument is a list `[cmd, arg1, arg2, ...]` |
 | `io.exec-with(opts, [cmd : args])` | Run `cmd` directly with extra options. Pipeline: `["git", "log"] exec-with(opts)` |
+| `io.read-file(path)` | The text of a UTF-8 file |
+| `io.stat(path)` | `{path, name, type, size, modified}`; `type` is `:file`, `:dir`, `:symlink` or `:other` |
+| `io.ls(path)` / `io.walk(path)` | The same for everything in / below a directory (`walk` is lazy) |
+| `io.glob(pattern)` | Paths that match a pattern with `*`, `?`, `[…]` or `**` |
 | `io.check(result)` | Fail with stderr if `exit-code` is non-zero; otherwise return result |
 | `io.map(f, action)` | Apply pure function to result of IO action (fmap) |
 

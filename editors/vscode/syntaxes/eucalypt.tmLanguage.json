@@ -752,7 +752,7 @@
           }
         },
         {
-          "match": "(?<![\\p{Alphabetic}\\p{N}_$?!\\-*•.])(io)(\\.)(?:(shell\\-with|exec\\-with|and\\-then|filter\\-m|sequence|check|map\\-m|shell|exec|fail|join|then|map)|(RANDOM_SEED|epoch\\-time|checked|random|return|args|bind|env))(?![\\p{Alphabetic}\\p{N}_$?!\\-*])",
+          "match": "(?<![\\p{Alphabetic}\\p{N}_$?!\\-*•.])(io)(\\.)(?:(shell\\-with|exec\\-with|read\\-file|and\\-then|filter\\-m|sequence|check|map\\-m|shell|exec|fail|glob|join|stat|then|walk|map|ls)|(RANDOM_SEED|epoch\\-time|checked|random|return|args|bind|env))(?![\\p{Alphabetic}\\p{N}_$?!\\-*])",
           "captures": {
             "1": {
               "name": "support.variable.prelude.eucalypt"

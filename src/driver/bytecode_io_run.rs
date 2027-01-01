@@ -22,20 +22,29 @@ use std::collections::HashMap;
 
 use crate::common::sourcemap::Smid;
 use crate::driver::io_common::{run_spec, ActionSpec, IoRunError, SpecField};
+use crate::driver::io_files::{file_action_from_fields, file_action_name, FileAction};
 use crate::eval::bytecode::{BcValue, BytecodeMachine};
 use crate::eval::error::ExecutionError;
 use crate::eval::intrinsics;
 use crate::eval::memory::infotable::InfoTable;
+use crate::eval::memory::syntax::Native;
+use crate::eval::stg::stream::register_producer;
 use crate::eval::stg::tags::DataConstructor;
 
 // ─── Spec-block evaluation ────────────────────────────────────────────────────
 
-/// Build an [`ActionSpec`] from an `IoAction` spec block by forcing it to WHNF
+/// An action, ready to perform.
+enum Action {
+    Command(ActionSpec),
+    File(FileAction),
+}
+
+/// Build an [`Action`] from an `IoAction` spec block by forcing it to WHNF
 /// (a `Block`, metadata stripped) and evaluating each field.
 fn evaluate_spec_block(
     machine: &mut BytecodeMachine<'_>,
     spec_block: BcValue,
-) -> Result<ActionSpec, IoRunError> {
+) -> Result<Action, IoRunError> {
     // Recover the spec block's meta tag (`io-shell` / `io-exec` / `io-fail`)
     // statically, BEFORE forcing strips the `Meta` wrapper, so that dispatch
     // follows the actual tag even when a spec's field set disagrees with it
@@ -101,6 +110,7 @@ fn evaluate_spec_block(
                         return Err(non_scalar_error(
                             call_site,
                             tag.as_deref(),
+                            &eval_fields,
                             &raw_fields,
                             key,
                             Some(i),
@@ -124,6 +134,7 @@ fn evaluate_spec_block(
                     return Err(non_scalar_error(
                         call_site,
                         tag.as_deref(),
+                        &eval_fields,
                         &raw_fields,
                         key,
                         None,
@@ -135,10 +146,45 @@ fn evaluate_spec_block(
         eval_fields.insert(key.clone(), field);
     }
 
+    if let Some(action) = file_action_from_fields(&eval_fields, call_site)? {
+        return Ok(Action::File(action));
+    }
+
     // Hand the recovered tag and evaluated fields to the policy, which owns tag
     // dispatch, timeout / stdin handling, required-cmd errors, and io-fail
     // wording.
     crate::driver::io_common::action_spec_from_fields(tag.as_deref(), &eval_fields, call_site)
+        .map(Action::Command)
+}
+
+/// Perform a file action and put its result on the heap: for `io.read-file` and
+/// `io.stat` the one value, and for the others a list, evaluated as far as its
+/// first element.
+fn file_result(
+    machine: &mut BytecodeMachine<'_>,
+    action: &FileAction,
+    size_limit: Option<usize>,
+) -> Result<BcValue, IoRunError> {
+    let handle = register_producer(action.perform(size_limit)?);
+    let idx = intrinsics::index("PRODUCER_NEXT")
+        .ok_or_else(|| panic(machine, "PRODUCER_NEXT intrinsic not found in registry"))?;
+    let next = machine.global_value(idx)?;
+    let handle = machine.build_data(
+        DataConstructor::BoxedNumber.tag(),
+        &[BcValue::Native(Native::Num(handle.into()))],
+    )?;
+    let list = machine.build_apply1(next, handle)?;
+    // The application is not updatable, so it is evaluated here, once, and not
+    // where the result is used.
+    let list = machine.evaluate_to_whnf_for_io(list)?;
+    if action.gives_list() {
+        return Ok(list);
+    }
+    let (elements, _) = machine.list_element_values(&list)?;
+    elements
+        .into_iter()
+        .next()
+        .ok_or_else(|| panic(machine, "a file action gave no value"))
 }
 
 /// Push the raw (unevaluated) elements of `list`, which is in WHNF, onto the
@@ -195,6 +241,7 @@ fn stash_list_elements(
 fn non_scalar_error(
     call_site: Smid,
     tag: Option<&str>,
+    eval_fields: &HashMap<String, SpecField>,
     raw_fields: &[(String, BcValue)],
     field: &str,
     element: Option<usize>,
@@ -202,6 +249,10 @@ fn non_scalar_error(
 ) -> IoRunError {
     let has = |k: &str| raw_fields.iter().any(|(key, _)| key == k);
     let action = match tag {
+        // `file-op` comes before the path, so it has been evaluated.
+        _ if file_action_name(eval_fields).is_some() => {
+            file_action_name(eval_fields).unwrap_or("io")
+        }
         Some("io-exec") => "io.exec",
         Some("io-shell") => "io.shell",
         Some("io-fail") => "io.fail",
@@ -337,18 +388,20 @@ pub fn io_run(
                 // shell execution below.
                 machine.stash_push(world);
 
-                let spec = evaluate_spec_block(machine, spec_block)?;
-
-                // Capture the source annotation before the shell call so
-                // timeout / command errors carry a source location.
-                let ann = machine.annotation();
-                let result = run_spec(&spec, output_limit, ann)?;
-
-                // Build the result block { stdout, stderr, exit-code }. World is
-                // still stashed as a GC root.
-                let result_c = machine
-                    .build_io_result_block(&result.stdout, &result.stderr, result.exit_code)
-                    .map_err(IoRunError::from)?;
+                // World is still stashed as a GC root while the result is
+                // built.
+                let result_c = match evaluate_spec_block(machine, spec_block)? {
+                    Action::Command(spec) => {
+                        // Capture the source annotation before the shell call so
+                        // timeout / command errors carry a source location.
+                        let ann = machine.annotation();
+                        let result = run_spec(&spec, output_limit, ann)?;
+                        machine
+                            .build_io_result_block(&result.stdout, &result.stderr, result.exit_code)
+                            .map_err(IoRunError::from)?
+                    }
+                    Action::File(action) => file_result(machine, &action, output_limit)?,
+                };
 
                 // Wrap in IoReturn(world, result_block) and resume. Pop world
                 // (GC-updated) only now that all allocation is complete.
