@@ -290,12 +290,11 @@ impl<'smap> Desugarer<'smap> {
         self.bracket_pairs.extend(pairs.clone());
     }
 
-    /// The bracket pairs that the input after `input`, which has been
-    /// translated, can use: those of `before`, which this one was given, and
-    /// those among the names that `input` declares or imports.
-    pub fn bracket_pairs_after(&self, input: &Input, before: &BracketPairs) -> BracketPairs {
+    /// The bracket pairs that `input`, which has been translated, gives to the
+    /// inputs after it: those among the names that it declares or imports.
+    pub fn bracket_pairs_of(&self, input: &Input) -> BracketPairs {
         if input.name().is_some() {
-            return before.clone();
+            return BracketPairs::new();
         }
         let own = self
             .find_content(input)
@@ -303,11 +302,7 @@ impl<'smap> Desugarer<'smap> {
             .unwrap_or_default();
         self.bracket_pairs
             .iter()
-            .filter(|(name, _)| {
-                before.contains_key(*name)
-                    || own.contains(name)
-                    || self.import_scope.names.contains_key(*name)
-            })
+            .filter(|(name, _)| own.contains(name) || self.import_scope.names.contains_key(*name))
             .map(|(name, pair)| (name.clone(), pair.clone()))
             .collect()
     }

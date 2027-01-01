@@ -249,9 +249,13 @@ pub fn check(opt: &EucalyptOptions) -> Result<i32, String> {
             let opt = opt.clone().with_explicit_inputs(vec![(*file).clone()]);
             let mut result = run_type_checker(&opt, None, CheckScope::OneOfNamedFiles);
             // A file sees the names of those before it, so without them a type
-            // warning can be wrong, and is left until the mistake is mended.
+            // warning can be wrong, and so can an error that a bracket pair is
+            // not for blocks. Both are left until the mistake is mended.
             if let (1.., Ok(result)) = (i, &mut result) {
                 result.warnings.clear();
+                result
+                    .core_errors
+                    .retain(|error| !matches!(error, CoreError::NoMonadSpec(..)));
             }
             report.add(result, std::slice::from_ref(file));
         }
