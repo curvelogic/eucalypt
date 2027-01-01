@@ -4,7 +4,7 @@
 //! instead of direct pattern matching on data structures.
 
 use super::{
-    desugarable::Desugarable,
+    desugarable::{Desugarable, ReservedName},
     desugarer::{BracketPair, Desugarer, MonadSpec},
     pattern::{bind_params, hidden_names, is_hidden_name, parse_pattern, Destructuring, Pattern},
     rowan_disembed::core_from_rowan_embedding,
@@ -1762,10 +1762,50 @@ fn import_names(syntax: &SyntaxNode) -> Vec<String> {
         .collect()
 }
 
+/// The unquoted names at or below `syntax` that begin with `λ`, which 0.18
+/// reserves for lambdas.
+///
+/// A name in a string (`"{λ}"`) is not among them: it cannot be quoted, and
+/// stays as it is.
+fn names_with_lambda(syntax: &SyntaxNode) -> Vec<ReservedName> {
+    let mut names: Vec<ReservedName> = Vec::new();
+    for token in syntax
+        .descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+    {
+        if token.kind() != SyntaxKind::UNQUOTED_IDENTIFIER
+            || !lex::is_reserved_for_lambda(token.text())
+        {
+            continue;
+        }
+        let takes_arguments = token.next_token().is_some_and(|next| {
+            matches!(
+                next.kind(),
+                SyntaxKind::OPEN_PAREN_APPLY
+                    | SyntaxKind::OPEN_SQUARE_APPLY
+                    | SyntaxKind::OPEN_BRACE_APPLY
+            )
+        });
+        match names.iter_mut().find(|known| known.name == token.text()) {
+            Some(known) => known.takes_arguments |= takes_arguments,
+            None => names.push(ReservedName {
+                name: token.text().to_string(),
+                span: text_range_to_span(token.text_range()),
+                takes_arguments,
+            }),
+        }
+    }
+    names
+}
+
 /// Soup desugaring
 impl Desugarable for rowan_ast::Soup {
     fn bound_names(&self) -> Vec<String> {
         import_names(self.syntax())
+    }
+
+    fn reserved_names(&self) -> Vec<ReservedName> {
+        names_with_lambda(self.syntax())
     }
 
     fn desugar(&self, desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {
@@ -3119,6 +3159,10 @@ impl Desugarable for rowan_ast::Unit {
                 .map(|(name, _)| name),
         );
         names
+    }
+
+    fn reserved_names(&self) -> Vec<ReservedName> {
+        names_with_lambda(self.syntax())
     }
 
     fn desugar(&self, desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {

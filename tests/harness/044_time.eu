@@ -13,7 +13,7 @@ tests: {
   θ: cal.parse("2020-01-01T10:20:00.123") cal.fields matches({y: 2020 m: 1 d: 1 H: 10 M: 20 S: 0.123})
   ι: cal.parse("2020-01-01T10:20:00.123+01:00") cal.fields matches({y: 2020 m: 1 d: 1 H: 10 M: 20 S: 0.123 Z: "+0100"})
   κ: cal.parse("2020-01-01T10:20:00.123Z") cal.fields matches({y: 2020 m: 1 d: 1 H: 10 M: 20 S: 0.123 Z: "+0000"})
-  λ: cal.parse("20200101T102000") cal.fields matches({y: 2020 m: 1 d: 1 H: 10 M: 20 S: 0})
+  'λ': cal.parse("20200101T102000") cal.fields matches({y: 2020 m: 1 d: 1 H: 10 M: 20 S: 0})
   μ: cal.parse("20200101T1020") cal.fields matches({y: 2020 m: 1 d: 1 H: 10 M: 20})
   ν: (cal.parse("20200101T1020") cal.fields)."{d:%02d}/{m:%02d}/{y:%04d}" //= "01/01/2020"
   ξ: cal.parse("2019-03-30") cal.format //= "2019-03-30T00:00:00+00:00"

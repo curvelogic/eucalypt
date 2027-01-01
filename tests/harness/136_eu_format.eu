@@ -51,6 +51,13 @@ tests: {
     pass: result str.contains?(":ok")
   }
 
+  ` "render-as(:eu) quotes a key that starts with λ, which eu warns of without
+     quotes, but not a symbol or a key with λ inside it (eu-3sks9)"
+  eu-lambda-names: {
+    result: {'λk': :λs fooλ: 1} render-as(:eu) str.trim
+    pass: result = "{{ 'λk': :λs, fooλ: 1 }}"
+  }
+
   ` "render-as(:eu) on a long list does not nest per element: freeing the
      laid-out document recursed once per element. test_harness_136 runs this
      file on a small stack, so a regression overflows it (eu-sll1u)"

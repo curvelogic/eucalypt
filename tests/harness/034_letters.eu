@@ -16,7 +16,7 @@ code-point-tests: {
   θ: str.from-code-points[233, 8594, 128512] //= "é→😀"
   ι: "héllo, wörld → 😀" str.code-points str.from-code-points //= "héllo, wörld → 😀"
   κ: [0, 55295, 57344, 1114111] str.from-code-points str.code-points //= [0, 55295, 57344, 1114111]
-  λ: ch.code-point("a") //= 97
+  'λ': ch.code-point("a") //= 97
   μ: ch.code-point("😀") //= 128512
   ν: ch.code-point("a") str.of //= "97"
   ξ: ch.of-code-point(97) //= "a"

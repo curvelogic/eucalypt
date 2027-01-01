@@ -11652,6 +11652,11 @@ A **normal identifier**:
 
 So `x-2`, `x*2` and `done!` are each one name, and `2x` is not a name.
 
+A name that starts with `λ` gives a warning: 0.18 will reserve `λ` there, for
+lambdas. Quote the name, as in `'λ': 1`, or, if it is called with arguments,
+give it another, as a quoted name cannot be followed by them. `λ` stays usable
+after the first character (`fooλ`), in a symbol (`:λ`) and in a string.
+
 An **operator identifier** is made of any of `. ! @ % ^ & * | > < / + = - ~ ;`
 and `\`, and any other Unicode symbol or punctuation character that is not a
 bracket or a quotation mark. `$` and `?` can appear in one, but not first. It

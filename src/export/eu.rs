@@ -71,6 +71,18 @@ pub fn is_plain_name(name: &str) -> bool {
     chars.next().is_some_and(lex::is_normal_start) && chars.all(lex::is_normal_continuation)
 }
 
+/// `name` as it is written where it is declared, quoted if need be.
+///
+/// A name that starts with `λ` needs no quotes yet, but gives a warning
+/// without them.
+pub fn declared_name(name: &str) -> String {
+    if is_plain_name(name) && !lex::is_reserved_for_lambda(name) {
+        name.to_string()
+    } else {
+        format!("'{name}'")
+    }
+}
+
 /// A string literal that is read as `s`.
 ///
 /// It is a plain string if one can hold the text, as it has no escapes, and a
@@ -210,12 +222,7 @@ fn eu_to_doc(val: &EuValue, hidden: Hidden) -> RcDoc<'static> {
             let docs = pairs
                 .iter()
                 .map(|(k, v)| {
-                    let key = if is_plain_name(k) {
-                        format!("{k}: ")
-                    } else {
-                        format!("'{k}': ")
-                    };
-                    RcDoc::text(key).append(eu_to_doc(v, hidden))
+                    RcDoc::text(format!("{}: ", declared_name(k))).append(eu_to_doc(v, hidden))
                 })
                 .collect();
             bracketed("{", docs, RcDoc::line(), "}")
