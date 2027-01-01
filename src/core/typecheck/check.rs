@@ -1093,6 +1093,10 @@ impl Checker {
                     self.record_pattern_types(&scope.pattern);
                 }
                 let body_type = self.synthesise(&scope.body);
+                if let Some(mut call) = self.partial_call.take() {
+                    self.take_out_of_scope(&mut call);
+                    self.partial_call = Some(call);
+                }
                 self.pop_scope();
                 self.aliases.enter(outer);
                 body_type
@@ -2186,7 +2190,11 @@ impl Checker {
         let mut call = match (prefix_call, self.partial_call.take()) {
             (Some(call), _) => call,
             (None, Some(mut call)) if call.shown == func_type => {
-                call.is_settled |= !call.is_of(func);
+                if !call.is_of(func) {
+                    // One of several that `func` may be, accepted as it is.
+                    call.is_settled = true;
+                    call.warnings.clear();
+                }
                 call
             }
             _ => PartialCall::new(func_type),
@@ -2221,6 +2229,7 @@ impl Checker {
             arg: arg.clone(),
             ty: None,
             projector: None,
+            reported: Vec::new(),
             func_name: func_name.map(str::to_owned),
             call_site,
         };
@@ -2253,10 +2262,46 @@ impl Checker {
             }
             given.ty = Some(ty);
         }
+        let reported = is_typed_by_param.then(|| self.warned_annotation_smids.clone());
         let ty = std::mem::replace(&mut call.ty, Type::Any);
         call.ty = self.apply_to_given(ty, &given, found, &mut call.subst);
         call.warnings.extend(self.warnings.drain(warnings..));
+        if let Some(reported) = reported {
+            let now = self.warned_annotation_smids.difference(&reported);
+            given.reported = now.copied().collect();
+        }
         call.given.push(given);
+    }
+
+    /// Make `call` fit to be typed again outside the scope that it was written
+    /// in, by giving each argument that the parameter's type was needed for the
+    /// type that it has without it.
+    fn take_out_of_scope(&mut self, call: &mut PartialCall) {
+        if call.is_settled {
+            return;
+        }
+        if !call.has_projector() {
+            call.is_settled = call.given.iter().any(|given| given.ty.is_none());
+            return;
+        }
+        for given in &mut call.given {
+            if let Some(Projector::Call(inner)) = &mut given.projector {
+                self.take_out_of_scope(inner);
+            }
+            if given.ty.is_some() {
+                continue;
+            }
+            // What is wrong within it has been found already.
+            let warnings = self.warnings.len();
+            let reported = self.warned_annotation_smids.clone();
+            let lambda_params = self.lambda_params.clone();
+            given.ty = Some(self.synthesise(&given.arg));
+            self.warnings.truncate(warnings);
+            self.warned_annotation_smids = reported;
+            self.lambda_params = lambda_params;
+            // A name has no more to it than its type.
+            given.arg = RcExpr::from(Expr::Name(given.arg.smid(), String::new()));
+        }
     }
 
     /// Apply a function of type `ty` to the argument `given`, taken to be of type
@@ -2310,8 +2355,10 @@ impl Checker {
         as_lists.warnings.extend(self.warnings.drain(start..));
 
         let mut best = None;
-        if !call.is_settled && call.given.iter().any(|given| given.projector.is_some()) {
+        if !call.is_settled && call.has_projector() {
             let missing = self.missing_items;
+            let is_typed_again = call.given.iter().any(|given| given.ty.is_none());
+            let lambda_params = is_typed_again.then(|| self.lambda_params.clone());
             let (types, is_guess) = self.types_for_pairs(call);
             let warnings: Vec<_> = self.warnings.drain(start..).collect();
             if self.missing_items > missing {
@@ -2323,14 +2370,14 @@ impl Checker {
                     typed
                 });
                 // One that rests on a guess has to be better.
-                best =
-                    best.filter(|best| !is_guess || best.warnings.len() < as_lists.warnings.len());
+                let (most, guess) = (as_lists.warnings.len(), usize::from(is_guess));
+                best = best.filter(|best| best.warnings.len() + guess <= most);
+            }
+            if let (None, Some(lambda_params)) = (&best, lambda_params) {
+                self.lambda_params = lambda_params;
             }
         }
-        let best = match best {
-            Some(best) if best.warnings.len() <= as_lists.warnings.len() => best,
-            _ => as_lists,
-        };
+        let best = best.unwrap_or(as_lists);
         call.shown = apply_subst(&best.ty, &best.subst);
         if !best.warnings.is_empty() {
             // Each is given once, whatever the call is applied to next.
@@ -2394,6 +2441,10 @@ impl Checker {
         is_whole: bool,
     ) -> Option<Attempt> {
         let warnings = self.warnings.len();
+        // An annotation in a lambda typed again is to be warned of again.
+        for smid in call.given.iter().flat_map(|given| &given.reported) {
+            self.warned_annotation_smids.remove(smid);
+        }
         let mut ty = call.start.clone();
         let mut subst = Substitution::new();
         let mut params = Vec::new();
@@ -2403,6 +2454,8 @@ impl Checker {
                 if !is_whole && !types.contains_key(&place) {
                     let Type::Function(param, result) = ty else {
                         self.warnings.truncate(warnings);
+                        let reported = call.given.iter().flat_map(|given| &given.reported);
+                        self.warned_annotation_smids.extend(reported);
                         return None;
                     };
                     params.push((place, *param));
@@ -2416,6 +2469,8 @@ impl Checker {
         for constraint in &call.constraints {
             self.discharge_constraint(constraint, &subst, call.smid);
         }
+        let reported = call.given.iter().flat_map(|given| &given.reported);
+        self.warned_annotation_smids.extend(reported);
         Some(Attempt {
             ty,
             subst,
@@ -2437,10 +2492,7 @@ impl Checker {
         }
         let projector = call
             .filter(|call| {
-                call.is_of(expr)
-                    && !call.is_settled
-                    && call.shown == ty
-                    && call.given.iter().any(|given| given.projector.is_some())
+                call.is_of(expr) && !call.is_settled && call.shown == ty && call.has_projector()
             })
             .map(|call| Projector::Call(Box::new(call)));
         (ty, projector)
@@ -2485,6 +2537,7 @@ impl Checker {
                         arg: expr.clone(),
                         ty: Some((**param).clone()),
                         projector: None,
+                        reported: Vec::new(),
                         func_name: None,
                         call_site: CallSite::new(expr.smid(), expr.smid()),
                     };
@@ -4881,10 +4934,19 @@ impl PartialCall {
         }
     }
 
-    /// Whether this is the call that `expr` is, and not one within it, whose
-    /// names may mean something else where `expr` is.
+    /// Whether this is the call that `expr` is, and not one of several that it
+    /// may be.
     fn is_of(&self, expr: &RcExpr) -> bool {
-        matches!(&*peel_meta(expr).inner, Expr::App(_, _, args) if args.as_ptr() as usize == self.id)
+        match &*expr.inner {
+            Expr::App(_, _, args) => args.as_ptr() as usize == self.id,
+            Expr::Meta(_, inner, _) => self.is_of(inner),
+            Expr::Let(_, scope, _) => self.is_of(&scope.body),
+            _ => false,
+        }
+    }
+
+    fn has_projector(&self) -> bool {
+        self.given.iter().any(|given| given.projector.is_some())
     }
 }
 
@@ -4896,6 +4958,8 @@ struct GivenArgument {
     /// to find it.
     ty: Option<Type>,
     projector: Option<Projector>,
+    /// The annotations warned of when the parameter's type was needed.
+    reported: Vec<Smid>,
     func_name: Option<String>,
     call_site: CallSite,
 }

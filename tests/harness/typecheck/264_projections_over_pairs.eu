@@ -196,3 +196,13 @@ wrong-place-in-partial: pick(third, one-pair)
 wrong-list-of-functions: run(second ; first, named-orders, [first], named-orders)
 wrong-anaphor: one-pair pick(first, ["a", 1], (_ + 1))
 wrong-constraint: greatest(first, [["a", 1], 1], [["b", 2], 2])
+
+wrong-annotation-within: pick(second, one-pair, { ` { type: "numbr[" } q: • }, one-pair)
+out-of-block: ps { z: 1 }.(sort-by(first, before))
+anaphor-out-of-block: one-pair { k: 1 z: 2 }.(pick(second, one-pair, (_ + k)))
+out-of-two-blocks: ps { k: 1 }.({ j: 2 }.(map((_ + k + j) ∘ second)))
+wrong-once-out-of-block: "s" { z: 1 }.(tag(first, one-pair))
+wrong-out-of-block: ps { k: 1 }.(sort-by(second, before))
+
+lifted: map(fallible)
+wrong-fallible-by-name: rows-of-numbers lifted map(inc)
