@@ -8,4 +8,4 @@ scores: { alice: 95 bob: 87 }
 ` { type: s"{results: Dict(number)}" }
 year: { results: scores }
 
-ok: scores match?(s"Dict(number)")
+ok: scores match?(s"Dict(number)" as-spec)

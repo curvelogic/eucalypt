@@ -99,7 +99,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The prelude's own helpers can no longer be called** (see *Changed*): names such as `__take` and `_block`, which were never documented, are now `:internal`.
 - **`eu doc --prelude` and `--output-dir` do not take a file** (see *Changed*): one that was named was ignored, and is now a usage error.
 - **A parameter pattern with a part that is no name, list or block pattern is an error** (see *Fixed*): `f([1], y)` and `g([])` were accepted, without that parameter.
-- **The type name `Dict(T)` is gone**: write `block(T)`, its name since 0.16.0. `Dict` is now an unknown type like any other: an annotation that uses it still gives a warning, but that part of the type is no longer checked. A program may declare a type of its own called `Dict`.
+- **The type name `Dict(T)` is gone**: write `block(T)`, its name since 0.16.0. `Dict` is now an unknown type like any other: an annotation that uses it still gives a warning. Until it is changed to `block(T)`, the values it describes are not checked as a block, and further type warnings can follow from it. A program may declare a type of its own called `Dict`.
 
 ### Changed
 

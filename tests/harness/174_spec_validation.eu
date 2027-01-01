@@ -308,8 +308,7 @@ test-type-str: {
   ` "The block type's constructor is `:block`; its old name `:Dict` is like any
     other unknown one (eu-oaz72.210)."
   t21: (s"block(number)" to-data from-data) = s"block(number)"
-  t22: ([:t-app, [:t-con, :Dict], s"number" to-data] type-str)
-         = ([:t-app, [:t-con, :Other], s"number" to-data] type-str str.replace("Other", "Dict"))
+  t22: ([:t-app, [:t-con, :Dict], s"number" to-data] type-str) = "Dict number"
   t23: (s"block(number)" to-data second) = [:t-con, :block]
 
   RESULT: [t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15,
