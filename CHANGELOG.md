@@ -118,6 +118,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Fixed
 
+- **An operator may bind more tightly than a call** — with a precedence above 90, `f(2) ⊞ 3` and `f(2)‽` stopped with an internal panic, and `ns.k ⊞ 3` with an internal compiler error. They now work on the result of the call or lookup, as they do at any lower precedence.
 - **Output heeds every layer of a value's metadata** — it read only the outermost, though `meta` combines them all. So a doc string on a declaration hid the YAML tag of its value (`` ` "Doc" z: { p: 1 } // { tag: "!T" } `` was written with no tag), and `{ p: 1 } // { export: :suppress }` was written out under a declaration with any metadata. The outermost layer that has a `tag`, or an `export`, now decides, as in `meta`.
 - **`lookup-or` evaluates its default only when it is needed** — a recursive function that passed the default along evaluated it first, so a default that was an error, or did not end, stopped the run even when the block had the key.
 - **A loop keeps only its last state** — when the state came from `%`, `&`, `str.of`, `not`, `=` or most other built-ins that give a number, string, symbol, date-time or boolean, every state kept the one before it: about 1 GB for a million steps. The same built-ins now run as soon as their value is needed, so `seq`, `foldl-strict`, `scanl` and `iterate` report an error in one, as their documentation says; it was passed over if nothing used the value.

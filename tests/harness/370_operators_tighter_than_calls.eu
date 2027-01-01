@@ -1,0 +1,33 @@
+{ doc: "370 operators that bind more tightly than a call or a lookup (eu-xind0.36)" }
+
+` { associates: :left precedence: 95 }
+(l ⊟ r): l - r
+
+` { associates: :right precedence: 95 }
+(l ⊠ r): l - r
+
+` { precedence: 95 }
+(x ‽): x + 100
+
+double(x): x * 2
+scale(x, y): x * y
+adder(x, y): x + y
+
+ns: { k: 7 triple(x): x * 3 }
+
+` { target: :test doc: "The operator works on the result of the call or lookup to its left" }
+test: {
+  checks: {
+    call: double(5) ⊟ 3 = 7
+    call-right-associative: double(5) ⊠ 3 ⊠ 1 = 8
+    call-two-arguments: scale(2, 5) ⊟ 3 ⊟ 1 = 6
+    call-in-two-steps: adder(1)(9) ⊟ 3 = 7
+    call-postfix: double(5)‽ = 110
+    lookup: ns.k ⊟ 3 = 4
+    lookup-postfix: ns.k‽ = 107
+    lookup-call: ns.triple(5) ⊟ 3 = 12
+    lookup-of-expression: ns.(k) ⊟ 3 = 4
+    under-product: 2 * ns.k ⊟ 3 = 8
+  }
+  RESULT: checks values all-true? then(:PASS, :FAIL)
+}
