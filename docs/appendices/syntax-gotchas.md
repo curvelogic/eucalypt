@@ -115,6 +115,58 @@ as `map(_ nth(0) = 1)`, it states the parse but suggests no parentheses:
 **Rule of thumb**: If a pipeline result feeds into an infix operator,
 always use parentheses around the pipeline or bind it to a name first.
 
+### `=` Compares, `:` Declares
+
+**Problem**: `=` is the equality operator. `total = 3` declares nothing, and
+what it does depends on where it is:
+
+```eu,warns,file=equals.eu
+xs: [1, 2, 3]
+
+n: count = 3     # false: `count` is a function, and is no number
+
+settings: {
+  xs = 4         # metadata of the block, which has no `xs`
+  depth: 2
+}
+```
+
+```console
+$ eu equals.eu
+warning: 'count' is a function, so comparing it with a number is always false
+  ┌─ equals.eu:3:10
+  │
+3 │ n: count = 3     # false: `count` is a function, and is no number
+  │          ^
+  │
+  = '=' compares; to declare 'count', write 'count: …'
+  = '=' binds more tightly than a pipeline; to compare a result of 'count', use parentheses, as in '(x count) = …'
+
+warning: 'xs = …' declares nothing: at the start of a block it is taken as metadata
+  ┌─ equals.eu:6:6
+  │
+6 │   xs = 4         # metadata of the block, which has no `xs`
+  │      ^
+  │
+  = '=' compares; to declare 'xs', write 'xs: …'
+
+---
+xs:
+  - 1
+  - 2
+  - 3
+n: false
+settings:
+  depth: 2
+```
+
+After another declaration, `xs = 4` is the end of that declaration's value,
+because a declaration may run over several lines. Where the name is defined
+nowhere, `total = 3` is an error.
+
+**Rule**: Write `name: value` to declare. To compare the result of a pipeline,
+put it in parentheses: `(xs count) = 3`.
+
 ## Anaphora and Function Syntax
 
 ### Lambda Syntax Does Not Exist
@@ -677,7 +729,8 @@ more than one block. (The files are still loaded, so a missing one is an
 error.)
 
 The same goes for any other expression at the start of a file or block.
-`count = 3` above the first declaration is read as metadata, with a warning.
+`count = 3` above the first declaration is read as metadata, with a warning
+(see [`=` Compares, `:` Declares](#-compares--declares)).
 A file that holds only `[1, 2] map(inc)` is `{}`, also with a warning: name
 the result (`result: [1, 2] map(inc)`) or use `eu -e`.
 

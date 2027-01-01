@@ -2113,6 +2113,13 @@ b: iterate(+ 3, 0) nth(1000) //=> 3000                              # constant s
 
 See the [Advent of Code cookbook](../guide/advent-of-code.md#loops-with-a-lazy-accumulator).
 
+### 5.25 `=` Compares, `:` Declares
+
+`count = 3` declares nothing. At the start of a file or block it is taken as
+metadata, and in `r: count = 3` it is `false`, because `count` is a function;
+`eu` warns of both. Write `count: 3` to declare, and `(xs count) = 3` to
+compare a pipeline's result: `xs count = 3` is `xs (count = 3)`.
+
 ---
 
 ## 6. Quick CLI Reference

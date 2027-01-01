@@ -1,0 +1,37 @@
+{ doc: "Comparisons that are not a function's name, `=` and a value that is no function (eu-oaz72.138)" }
+
+xs: [1, 2]
+
+pipeline: (xs count) = 2
+section: xs filter(= 2)
+functions: count = inc
+value-first: 3 = count
+unequal: count != 3
+unknown(x): inc = x
+
+` { type: s"(number -> number) -> bool" }
+parameter(k): k = 3
+
+` { type: s"{..} -> {..}" }
+settings: { a: 1 }
+block-as-function: settings = { a: 1 }
+
+shadowed: { count: 4 same: count = 4 }
+
+own-equals: {
+  (l = r): [l, r]
+  pair: count = 3
+}
+
+` "`last` is 3, though the checker infers a function: `pick` may return anything."
+pick(x, acc): x
+last: foldr(pick, inc, [3])
+inferred: last = 3
+
+` "Neither name has a value, and the checker must not go round for ever."
+circle: {
+  a: b
+  b: a
+  ` :suppress
+  c: a = 3
+}
